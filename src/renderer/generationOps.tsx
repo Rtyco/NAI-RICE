@@ -6,6 +6,8 @@ import { Img2ImgDialog } from './components/Img2ImgDialog';
 import { LineFixDialog } from './components/LineFixDialog';
 import { SceneSetDialog } from './components/SceneSetDialog';
 import { FREE_PROJECT_ID } from '../core/model/defaults';
+import { cleanupTargets, keptCoverIds } from '../core/model/resultCleanup';
+import { libraryApi } from './desktop';
 import { deleteGenerations, emotionRecords, run, toast, useStore } from './store';
 import { patchSettings } from './views/settings/patchSettings';
 
@@ -63,18 +65,24 @@ export async function deleteShownResult(
   if ((await deleteResults(projectId, [record])) && neighbor) show(neighbor.id);
 }
 
-/** 씬과 대표 이미지는 남긴다. */
+/** 씬과 대표 이미지(없으면 최신 1장)는 남긴다. */
 export async function clearEmotionResults(
   projectId: string,
   emotions: Array<{ id: string; name: string }>,
 ): Promise<boolean> {
-  const all = useStore.getState().generations[projectId];
-  const favorites = favoriteIds(projectId);
+  const state = useStore.getState();
+  const all = state.generations[projectId];
+  const project = state.library?.projects.find((item) => item.id === projectId);
   const records = emotions.flatMap((emotion) => emotionRecords(all, emotion.id));
-  const targets = records.filter((record) => !favorites.has(record.id));
-  const kept = records.length - targets.length;
+  const kept = keptCoverIds(records, project?.favorites ?? {});
+  const targets = records.filter((record) => !kept.has(record.id));
+  const keptCount = records.length - targets.length;
   if (!targets.length) {
-    toast(kept ? '대표 이미지를 제외하면 삭제할 결과가 없습니다.' : '삭제할 결과가 없습니다.');
+    toast(
+      keptCount
+        ? '대표 이미지(없으면 최신)를 제외하면 삭제할 결과가 없습니다.'
+        : '삭제할 결과가 없습니다.',
+    );
     return false;
   }
   const names = emotions.slice(0, 6).map((emotion) => emotion.name);
@@ -85,7 +93,7 @@ export async function clearEmotionResults(
         {names.join(', ')}
         {emotions.length > names.length ? ` 외 ${emotions.length - names.length}개` : ''} 씬의 결과{' '}
         {targets.length}장을 Windows 휴지통으로 이동합니다(전체 캔버스 포함). 씬은 그대로 둡니다.
-        {kept > 0 && ` 대표 이미지 ${kept}장은 남깁니다.`}
+        {keptCount > 0 && ` 대표 이미지(없으면 최신) ${keptCount}장은 남깁니다.`}
       </p>
     ),
     confirmLabel: '삭제',
@@ -98,6 +106,44 @@ export async function clearEmotionResults(
       targets.map((record) => record.id),
     ),
   );
+  return true;
+}
+
+/** 작업 전체에서 씬별 대표 이미지(없으면 최신 1장)를 제외한 결과를 모두 휴지통으로 보낸다. */
+export async function clearProjectResults(projectId: string): Promise<boolean> {
+  const state = useStore.getState();
+  const project = state.library?.projects.find((item) => item.id === projectId);
+  if (!project) return false;
+  const records = state.generations[projectId] ?? (await libraryApi().listGenerations(projectId));
+  const targets = cleanupTargets(records, project);
+  const keptCount = records.length - targets.length;
+  if (!targets.length) {
+    toast(
+      keptCount
+        ? '대표 이미지(없으면 최신)를 제외하면 삭제할 결과가 없습니다.'
+        : '삭제할 결과가 없습니다.',
+    );
+    return false;
+  }
+  const ok = await confirmDialog({
+    title: '대표 외 결과 삭제',
+    message: (
+      <p>
+        이 작업의 대표 이미지(없으면 최신) {keptCount}장을 제외한 결과 {targets.length}장을 Windows
+        휴지통으로 이동합니다(전체 캔버스 포함).
+      </p>
+    ),
+    confirmLabel: '삭제',
+    danger: true,
+  });
+  if (!ok) return false;
+  await run('결과를 삭제하는 중', () =>
+    deleteGenerations(
+      projectId,
+      targets.map((record) => record.id),
+    ),
+  );
+  toast(`결과 ${targets.length}장을 휴지통으로 이동했습니다.`);
   return true;
 }
 

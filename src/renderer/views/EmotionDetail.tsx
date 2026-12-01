@@ -22,9 +22,10 @@ import { useResultBrowser } from '../components/useResultBrowser';
 import { useResultGrid } from '../components/useResultGrid';
 import { Menu } from '../components/ui';
 import { deleteEmotion, duplicateEmotionIn, patchEmotion } from '../emotionOps';
-import { openDirectorToolDialog } from '../generationOps';
+import { clearEmotionResults, openDirectorToolDialog } from '../generationOps';
 import { sendToFreeImg2Img, sendToSceneImg2Img, type ImageTarget } from '../freeImageOps';
 import {
+  coverRecord,
   emotionRecords,
   openEmotion,
   projectMedia,
@@ -286,6 +287,11 @@ export function EmotionDetail({
             },
             'divider',
             {
+              label: '결과만 삭제',
+              disabled: !records.length,
+              onSelect: () => void clearEmotionResults(project.id, [emotion]),
+            },
+            {
               label: '씬 삭제',
               danger: true,
               onSelect: () => void deleteEmotion(set.id, emotion, project.id),
@@ -374,15 +380,16 @@ export function EmotionDetail({
                 <div className="header-spacer" />
                 <button
                   className="link-button"
-                  onClick={() =>
+                  onClick={() => {
+                    const keepId = coverRecord(records, favoriteId)?.id;
                     picking.selectAll(
-                      records
-                        .filter((record) => record.id !== favoriteId)
-                        .map((record) => record.id),
-                    )
-                  }
+                      records.filter((record) => record.id !== keepId).map((record) => record.id),
+                    );
+                  }}
                 >
-                  대표 제외 모두 선택
+                  {favoriteId && records.some((record) => record.id === favoriteId)
+                    ? '대표 제외 모두 선택'
+                    : '최신 제외 모두 선택'}
                 </button>
               </>
             }

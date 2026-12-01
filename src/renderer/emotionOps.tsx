@@ -301,7 +301,7 @@ export function emotionMenu(
     {
       label: '결과만 삭제',
       accessKey: 'W',
-      hint: '대표 이미지는 남김',
+      hint: '대표(없으면 최신) 남김',
       disabled: !records.length,
       onSelect: () => void clearEmotionResults(projectId, [emotion]),
     },
@@ -386,7 +386,7 @@ export function emotionsMenu(projectId: string, set: EmotionSet, emotions: Emoti
     {
       label: '결과만 삭제',
       accessKey: 'W',
-      hint: '대표 이미지는 남김',
+      hint: '대표(없으면 최신) 남김',
       disabled: !covers.length,
       onSelect: () => void clearEmotionResults(projectId, emotions),
     },

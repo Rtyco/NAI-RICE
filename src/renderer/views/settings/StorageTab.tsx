@@ -9,6 +9,7 @@ import type {
 import { Modal } from '../../components/Dialogs';
 import { confirmDialog, openDialog } from '../../components/dialogStack';
 import { FREE_PROJECT_ID } from '../../../core/model/defaults';
+import { cleanupTargets } from '../../../core/model/resultCleanup';
 import { Card, NumberField } from '../../components/ui';
 import { fileApi, libraryApi, queueApi, storageApi } from '../../desktop';
 import { importFromPicker } from '../../importers';
@@ -17,19 +18,6 @@ import { deleteProject } from '../../projectOps';
 import { deleteGenerations, loadGenerations, run, toast, useLibrary, useStore } from '../../store';
 import { moveWorkspaceTo } from '../../workspaceMove';
 import { patchSettings } from './patchSettings';
-
-/** 대표 이미지를 뺀다. before가 있으면 그날(포함) 이전만. */
-function cleanupTargets(
-  records: GenerationSummary[],
-  project: Pick<Project, 'favorites'> | undefined,
-  before?: string,
-): GenerationSummary[] {
-  const favorites = new Set(Object.values(project?.favorites ?? {}));
-  const until = before ? new Date(`${before}T23:59:59.999`).toISOString() : undefined;
-  return records.filter(
-    (record) => !favorites.has(record.id) && (!until || record.createdAt <= until),
-  );
-}
 
 /** 영구 삭제는 여기서만 고를 수 있다. */
 function CleanupDialog({
@@ -154,8 +142,8 @@ function CleanupDialog({
       }
     >
       <p>
-        대표(★) 이미지를 제외한 생성 결과를 삭제합니다. 결과 이미지, 썸네일, 해당 결과의 전체
-        캔버스가 함께 삭제됩니다.
+        씬마다 대표(★) 이미지(없으면 최신 1장)를 제외한 생성 결과를 삭제합니다. 결과 이미지, 썸네일,
+        해당 결과의 전체 캔버스가 함께 삭제됩니다.
       </p>
       <label className="toggle-field">
         <input

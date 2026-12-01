@@ -455,7 +455,7 @@ export function GalleryView({
             </button>
             <button
               className="with-icon"
-              title="생성 결과를 휴지통으로 (씬·대표 이미지는 남김)"
+              title="생성 결과를 휴지통으로 (씬·대표 또는 최신 이미지는 남김)"
               onClick={() =>
                 void clearEmotionResults(
                   project.id,

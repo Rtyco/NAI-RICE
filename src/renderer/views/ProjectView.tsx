@@ -43,6 +43,7 @@ import { Stepper } from '../components/Stepper';
 import { useShortcut } from '../useShortcut';
 import { Menu } from '../components/ui';
 import { deleteProject, duplicateProject, openProjectFolder } from '../projectOps';
+import { clearProjectResults } from '../generationOps';
 import { queueBarShownOf, topBarShownOf, useLayout } from '../layout';
 import {
   openEmotion,
@@ -416,6 +417,10 @@ export function ProjectView({ projectId }: { projectId: string }) {
               onSelect: openPreview,
             },
             { label: '작업 폴더 열기', onSelect: () => openProjectFolder(project.id) },
+            {
+              label: '대표 외 결과 삭제',
+              onSelect: () => void clearProjectResults(project.id),
+            },
             'divider',
             { label: '작업 복제 (같은 조합)', onSelect: () => duplicateProject(project) },
             { label: '작업 삭제', danger: true, onSelect: () => void deleteProject(project) },
