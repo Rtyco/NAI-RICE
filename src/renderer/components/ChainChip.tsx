@@ -122,6 +122,7 @@ function ChecklistPopover(props: {
   anchor: HTMLElement;
   close: () => void;
   title: string;
+  headAction?: ReactNode;
   children: ReactNode;
   options?: ReactNode;
   footer?: ReactNode;
@@ -174,6 +175,7 @@ function ChecklistPopover(props: {
     >
       <div className="checklist-head">
         <b>{props.title}</b>
+        {props.headAction}
       </div>
       {props.query && (
         <input
@@ -244,6 +246,8 @@ export function ChecklistChip(props: {
   checked: string[];
   multi?: boolean;
   onPick: (id: string) => void;
+  /** 있으면 고르기 창 머리줄에 「전체 해제」 단추를 둔다. */
+  onClear?: () => void;
   /** `order`는 1부터 */
   rowTools?: (id: string, order: number) => ReactNode;
   editSection?: LibrarySection;
@@ -354,6 +358,18 @@ export function ChecklistChip(props: {
           anchor={anchor}
           close={close}
           title={props.pickTitle ?? `${title} 선택`}
+          headAction={
+            props.onClear && (
+              <button
+                type="button"
+                className="link-button checklist-clear"
+                disabled={!props.checked.length}
+                onClick={() => props.onClear?.()}
+              >
+                전체 해제
+              </button>
+            )
+          }
           query={props.items.length >= SEARCH_FROM ? { value: query, change: setQuery } : undefined}
           options={props.options}
           footer={

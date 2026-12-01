@@ -137,6 +137,10 @@ export function PostProcessChip({
       ]}
       checked={[...(lineOn ? ['line'] : []), ...(refineOn ? ['refine'] : [])]}
       onPick={(id) => (id === 'line' ? setAutoLineFix(project, !lineOn) : target.setOn(!refineOn))}
+      onClear={() => {
+        if (lineOn) setAutoLineFix(project, false);
+        if (refineOn) target.setOn(false);
+      }}
     />
   );
 }

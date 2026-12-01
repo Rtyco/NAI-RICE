@@ -74,6 +74,7 @@ export function CharacterChip(props: {
       checked={checked}
       multi
       onPick={toggle}
+      onClear={props.optional ? () => onChange([]) : undefined}
       editSection="characters"
       empty="라이브러리에 캐릭터가 없습니다."
       rowTools={(characterId, order) => {

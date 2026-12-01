@@ -94,6 +94,7 @@ export function AidChip(props: {
       onPick={(id) =>
         patch({ [field]: ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id] })
       }
+      onClear={() => patch({ [field]: [] })}
       editSection={section}
       pickTitle={`${label} 선택`}
       empty={`라이브러리에 ${label}가 없습니다.`}
