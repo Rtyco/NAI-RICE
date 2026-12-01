@@ -58,6 +58,33 @@ describe('analyzePrompt', () => {
     expect(weightAt(report, text.indexOf('jeans'))).toBe(1);
     expect(messages('{a|b')).toEqual(['닫히지 않은 {']);
   });
+
+  it('NovelAI 지원 문법(||a|b||, artist:, rating:, Text:, V5 특수 태그)을 인식하고 오류를 잡아', () => {
+    const ok = analyzePrompt(
+      'fur dataset, artist:wlop, rating:general, ||red|blue||, high complexity, alpha transparency, year 2026, Text: Hello',
+    );
+    expect(ok.issues).toEqual([]);
+    expect(ok.tokens.map((token) => token.kind)).toEqual([
+      'nai-tag',
+      'artist',
+      'nai-tag',
+      'choice',
+      'choice',
+      'choice',
+      'nai-tag',
+      'nai-tag',
+      'nai-tag',
+      'nai-tag',
+    ]);
+
+    expect(messages('||red|blue')).toEqual(['닫히지 않은 ||']);
+    expect(messages('artist:, smile')).toEqual(['작가 이름이 비어 있음 (artist:)']);
+    expect(messages('rating:safe')).toEqual([
+      '지원되는 rating 값: general, sensitive, questionable, explicit',
+    ]);
+    expect(messages('source#, smile')).toEqual(['상호작용 태그 뒤에 행동이 없음']);
+    expect(messages('Text:   ')).toEqual(['Text: 뒤에 표시할 문구가 없음']);
+  });
 });
 
 describe('weightAt', () => {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { NaiTagFamily, QualityLevel, UcPresetId } from '../../../core/domain/types';
+import { NAI_V5_TAG_GROUPS } from '../../../core/prompts/NaiSpecialTags';
 import {
   NAI_MODELS,
   NAI_TAGS,
@@ -60,6 +61,17 @@ export function TagsTab() {
           .map((id) => (
             <TagLine key={id} label={UC_PRESET_LABELS[id]} text={entry.uc[id]} negative />
           ))}
+      </Card>
+      <Card title="NovelAI V5 지원 태그 · 문법">
+        {NAI_V5_TAG_GROUPS.map((group) => (
+          <div key={group.label} className="tag-line">
+            <b>{group.label}</b>
+            <div className="nai-tag-group">
+              <pre className="prompt-code small">{group.tags.join(', ')}</pre>
+              {group.note && <small className="hint">{group.note}</small>}
+            </div>
+          </div>
+        ))}
       </Card>
     </>
   );

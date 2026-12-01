@@ -164,6 +164,12 @@
 .tag-line.unsupported .hint {
   padding-top: 6px;
 }
+.nai-tag-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
 .delay-row {
   display: grid;
   grid-template-columns: 1fr 140px;

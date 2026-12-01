@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { NAI_AUTOCOMPLETE_TAGS } from '../../src/core/prompts/NaiSpecialTags';
 import {
   formatTagCount,
+  mergeNaiTags,
   parseTagCsv,
   separatorAfter,
   tagQueryAt,
@@ -183,5 +185,19 @@ describe('inserting', () => {
     expect(formatTagCount(52_300)).toBe('52k');
     expect(formatTagCount(9_000)).toBe('9.0k');
     expect(formatTagCount(25)).toBe('25');
+  });
+
+  it('merges NovelAI special tags without duplicates and handles prefix separators', () => {
+    const merged = mergeNaiTags(
+      parseTagCsv('transparent_background,0,180725,\nwlop,1,9000,'),
+      NAI_AUTOCOMPLETE_TAGS,
+    );
+    expect(merged.filter((tag) => tag.name === 'transparent background')).toHaveLength(1);
+    const index = new TagIndex(merged);
+    expect(index.search('high comp').map((match) => match.tag.name)).toContain('high complexity');
+    expect(index.search('has al').map((match) => match.tag.name)).toContain('has alpha');
+    expect(index.search('rating:g').map((match) => match.tag.name)).toContain('rating:general');
+    expect(separatorAfter('source', 6, 'source#')).toBe('');
+    expect(separatorAfter('Text', 4, 'Text:')).toBe(' ');
   });
 });

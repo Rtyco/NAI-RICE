@@ -1,4 +1,5 @@
-import { parseTagCsv, TagIndex, type TagMatch } from '../core/prompts/TagSearch';
+import { NAI_AUTOCOMPLETE_TAGS } from '../core/prompts/NaiSpecialTags';
+import { mergeNaiTags, parseTagCsv, TagIndex, type TagMatch } from '../core/prompts/TagSearch';
 import type { TagSearchRequest } from './tagWorker';
 
 type Searcher = (query: string) => Promise<TagMatch[]>;
@@ -32,7 +33,9 @@ function searchOnPage(): Searcher {
   let loading: Promise<TagIndex> | undefined;
   return (query) => {
     loading ??= import('./data/danbooru-tags.csv?raw')
-      .then((module) => new TagIndex(parseTagCsv(module.default)))
+      .then(
+        (module) => new TagIndex(mergeNaiTags(parseTagCsv(module.default), NAI_AUTOCOMPLETE_TAGS)),
+      )
       .catch((error: unknown) => {
         loading = undefined;
         throw error;

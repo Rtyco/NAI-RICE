@@ -197,6 +197,12 @@ textarea.syntax-input::selection {
 .syn-interaction {
   color: var(--green-text);
 }
+.syn-artist {
+  color: var(--red-text);
+}
+.syn-nai-tag {
+  color: var(--teal-text);
+}
 /* 굵기·기울임은 글자 폭이 바뀌어 입력 칸 글자와 어긋난다. 색만 바꾼다. */
 .syn-comment {
   color: var(--faint);
@@ -826,4 +832,7 @@ textarea.syntax-input::selection {
 }
 .tag-cat-5 .tag-suggest-name {
   color: var(--orange-text);
+}
+.tag-cat-6 .tag-suggest-name {
+  color: var(--teal-text);
 }

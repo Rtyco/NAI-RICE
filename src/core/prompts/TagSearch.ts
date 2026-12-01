@@ -2,8 +2,8 @@
  * 태그 목록은 a1111-sd-webui-tagcomplete의 danbooru.csv(`이름,분류,게시물 수,"별칭,별칭"`, 게시물 수 순). NovelAI는 밑줄 대신 띄어쓰기를 쓴다.
  */
 
-/** 0 일반, 1 작가, 3 작품, 4 캐릭터, 5 메타 */
-export type TagCategory = 0 | 1 | 3 | 4 | 5;
+/** 0 일반, 1 작가, 3 작품, 4 캐릭터, 5 메타, 6 NovelAI 전용 */
+export type TagCategory = 0 | 1 | 3 | 4 | 5 | 6;
 
 export type Tag = {
   name: string;
@@ -170,7 +170,16 @@ export function tagQueryAt(text: string, caret: number): TagQuery | null {
   return { start, end, text: query };
 }
 
-export function separatorAfter(text: string, end: number): string {
+/** 기존 목록에 없는 NovelAI 전용 태그를 앞에 덧붙인다. */
+export function mergeNaiTags(tags: Tag[], extra: readonly Tag[]): Tag[] {
+  const existing = new Set(tags.map((tag) => tag.name.toLowerCase()));
+  const added = extra.filter((tag) => !existing.has(tag.name.toLowerCase()));
+  return added.length ? [...added, ...tags] : tags;
+}
+
+export function separatorAfter(text: string, end: number, inserted?: string): string {
+  if (inserted?.endsWith('#')) return '';
+  if (inserted === 'Text:') return ' ';
   const rest = text.slice(end).replace(/^[ \t]+/, '');
   if (!rest || rest.startsWith('\n')) return ', ';
   if (/^[,}\]|]/.test(rest) || rest.startsWith('::')) return '';

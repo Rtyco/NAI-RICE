@@ -137,7 +137,7 @@ LGPLv3로 표시된 라이브러리는 LGPLv2/LGPLv2.1의 "any later version" �
 
 프롬프트 칸의 태그 자동완성은
 [DraconicDragon/dbr-e621-lists-archive](https://github.com/DraconicDragon/dbr-e621-lists-archive)의
-`tag-lists/danbooru/danbooru_2026-10-01_pt20-ia-dd.csv`(2026-10-01)에서 게시물 25개 이상인 태그만 골라 씁니다.
+`tag-lists/danbooru/danbooru_2026-11-03_pt20-ia-dd.csv`(2026-11-03, 게시물 20개 이상)를 씁니다.
 태그 이름·분류·게시물 수·별칭은 [Danbooru](https://danbooru.donmai.us)에서 모은 것입니다. 파일은
 `src/renderer/data/danbooru-tags.csv`에 있습니다. 이 목록은 퍼블릭 도메인(The Unlicense)입니다.
 

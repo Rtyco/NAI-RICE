@@ -189,6 +189,7 @@ const CATEGORY_LABELS: Record<number, string> = {
   3: '작품',
   4: '캐릭터',
   5: '메타',
+  6: 'NovelAI',
 };
 
 /** 입력 칸 밖으로 넘쳐도 잘리지 않게 body에 띄운다. */
@@ -247,7 +248,9 @@ function TagSuggestions({
             {tagText(match.tag)}
             {match.alias && <small> ← {match.alias}</small>}
           </span>
-          <small className="tag-suggest-count">{formatTagCount(match.tag.count)}</small>
+          <small className="tag-suggest-count">
+            {match.tag.category === 6 ? 'NAI' : formatTagCount(match.tag.count)}
+          </small>
         </div>
       ))}
     </div>,
@@ -326,7 +329,10 @@ export function PromptTextarea({
   const suggestFor = (text: string, position: number) => {
     const id = ++request.current;
     const query = autocomplete ? tagQueryAt(text, position) : null;
-    if (!query || normalizeTagQuery(query.text).replace(/^artist:\s*/, '').length < 2) {
+    const normalized = query ? normalizeTagQuery(query.text) : '';
+    const artistMode = normalized.startsWith('artist:');
+    const body = artistMode ? normalized.slice('artist:'.length).trimStart() : normalized;
+    if (!query || body.length < (artistMode ? 1 : 2)) {
       setSuggestions(null);
       return;
     }
@@ -342,7 +348,8 @@ export function PromptTextarea({
     const textarea = area.current;
     if (!textarea || !suggestions) return;
     const { start, end } = suggestions.query;
-    const insert = tagText(match.tag) + separatorAfter(textarea.value, end);
+    const picked = tagText(match.tag);
+    const insert = picked + separatorAfter(textarea.value, end, picked);
     closeSuggestions();
     textarea.focus();
     textarea.setSelectionRange(start, end);

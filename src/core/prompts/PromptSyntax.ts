@@ -3,8 +3,8 @@
  * - `{}` ×1.05, `[]` ÷1.05, 중첩하면 곱한다.
  * - `1.5::텍스트 ::` 가중치. 음수는 V4.5부터. 닫지 않으면 끝까지.
  * - 숫자 없는 `::`는 열린 가중치와 괄호를 모두 닫는다.
- * - `|` 캐릭터 구분자는 캐릭터 프롬프트 칸과 함께 쓸 수 없다.
- * - `source#`·`target#`·`mutual#` 상호작용 태그, `<세트.조각>` 이 앱의 조각 참조.
+ * - `||a|b||` NovelAI 무작위 선택, `|` 캐릭터 구분자는 캐릭터 프롬프트 칸과 함께 쓸 수 없다.
+ * - `source#`·`target#`·`mutual#` 상호작용 태그, `artist:`·`rating:`·`Text:`·V5 특수 태그, `<세트.조각>` 이 앱의 조각 참조.
  * - SDStudio 문법: `##주석##`(보내기 전에 지운다), `{a|b}`(후보 하나를 고른다).
  */
 
@@ -16,10 +16,12 @@ export type SyntaxKind =
   | 'piece'
   | 'pipe'
   | 'interaction'
+  | 'artist'
+  | 'nai-tag'
   | 'comment'
   /** 칸에 `|`만 있으면 씬 프롬프트가 들어갈 자리(SDStudio). */
   | 'marker'
-  /** `{a|b}`의 중괄호와 `|`. 강조가 아니다. */
+  /** `{a|b}`와 `||a|b||`의 구분자. 강조가 아니다. */
   | 'choice';
 
 export type SyntaxToken = {
@@ -48,6 +50,13 @@ export type SyntaxReport = {
 const WEIGHT = /^-?(?:\d+(?:\.\d*)?|\.\d+)::/;
 const PIECE = /^<([^<>.\n]+)\.([^<>\n]+)>/;
 const INTERACTION = /^(?:source|target|mutual)#/;
+const ARTIST = /^artist:/i;
+const RATING = /^rating:([a-z]*)/i;
+const VALID_RATINGS = new Set(['general', 'sensitive', 'questionable', 'explicit']);
+const TEXT_COMMAND = /^Text:/;
+const NAI_SPECIAL_TAG =
+  /^(?:(?:low|medium|high|ultra) complexity|transparent background|has alpha|alpha transparency|fur dataset|background dataset|no text|reference inset|year \d{4})(?=[ \t]*(?:[,\n}\]|]|::|$))/i;
+const TAG_END = /^[ \t]*(?:[,\n}\]|]|::|$)/;
 /** PromptComposer의 `|` 자리와 같은 조건 */
 const MARKER_BEFORE = /(?:^|[,\n])[ \t]*$/;
 const MARKER_AFTER = /^[ \t]*(?:[,\n]|$)/;
@@ -157,8 +166,25 @@ export function analyzePrompt(
     }
 
     const open = stack.at(-1);
+    const isNaiChoiceOpen =
+      open !== undefined &&
+      tokens[open].kind === 'choice' &&
+      tokens[open].end - tokens[open].start === 2;
+
+    if (char === '|' && text[i + 1] === '|') {
+      if (isNaiChoiceOpen && open !== undefined) {
+        const index = push({ kind: 'choice', start: i, end: i + 2, pair: open });
+        tokens[open].pair = index;
+        stack.pop();
+      } else {
+        stack.push(push({ kind: 'choice', start: i, end: i + 2 }));
+      }
+      i += 2;
+      continue;
+    }
+
     if (char === '|' && open !== undefined && ['brace', 'choice'].includes(tokens[open].kind)) {
-      tokens[open].kind = 'choice';
+      if (tokens[open].kind === 'brace') tokens[open].kind = 'choice';
       push({ kind: 'choice', start: i, end: i + 1 });
       i += 1;
       continue;
@@ -187,8 +213,63 @@ export function analyzePrompt(
 
     const interaction = wordStart && /[stm]/.test(char) ? INTERACTION.exec(rest) : null;
     if (interaction) {
-      push({ kind: 'interaction', start: i, end: i + interaction[0].length });
-      i += interaction[0].length;
+      const end = i + interaction[0].length;
+      const empty = TAG_END.test(text.slice(end, end + 8));
+      push({
+        kind: 'interaction',
+        start: i,
+        end,
+        problem: empty ? 'warning' : undefined,
+      });
+      if (empty)
+        issues.push({ level: 'warning', start: i, message: '상호작용 태그 뒤에 행동이 없음' });
+      i = end;
+      continue;
+    }
+
+    const artist = wordStart && /[aA]/.test(char) ? ARTIST.exec(rest) : null;
+    if (artist) {
+      const end = i + artist[0].length;
+      const empty = TAG_END.test(text.slice(end, end + 8));
+      push({ kind: 'artist', start: i, end, problem: empty ? 'warning' : undefined });
+      if (empty)
+        issues.push({ level: 'warning', start: i, message: '작가 이름이 비어 있음 (artist:)' });
+      i = end;
+      continue;
+    }
+
+    const rating = wordStart && /[rR]/.test(char) ? RATING.exec(rest) : null;
+    if (rating) {
+      const end = i + rating[0].length;
+      const valid =
+        VALID_RATINGS.has(rating[1].toLowerCase()) && TAG_END.test(text.slice(end, end + 8));
+      push({ kind: 'nai-tag', start: i, end, problem: valid ? undefined : 'warning' });
+      if (!valid)
+        issues.push({
+          level: 'warning',
+          start: i,
+          message: '지원되는 rating 값: general, sensitive, questionable, explicit',
+        });
+      i = end;
+      continue;
+    }
+
+    if (wordStart && char === 'T' && TEXT_COMMAND.test(rest)) {
+      const end = i + 5;
+      const empty = !text.slice(end).trim();
+      push({ kind: 'nai-tag', start: i, end, problem: empty ? 'warning' : undefined });
+      if (empty)
+        issues.push({ level: 'warning', start: i, message: 'Text: 뒤에 표시할 문구가 없음' });
+      i = end;
+      continue;
+    }
+
+    const special =
+      wordStart && /[lmhutafbnryLMHUTAFBNRY]/.test(char) ? NAI_SPECIAL_TAG.exec(rest) : null;
+    if (special) {
+      const end = i + special[0].length;
+      push({ kind: 'nai-tag', start: i, end });
+      i = end;
       continue;
     }
 
@@ -204,6 +285,9 @@ export function analyzePrompt(
         start: token.start,
         message: `닫히지 않은 ${text.slice(token.start, token.end)} · 끝까지 적용`,
       });
+    } else if (token.kind === 'choice' && token.end - token.start === 2) {
+      token.problem = 'error';
+      issues.push({ level: 'error', start: token.start, message: '닫히지 않은 ||' });
     } else {
       token.problem = 'error';
       issues.push({
