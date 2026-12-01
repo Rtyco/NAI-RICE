@@ -115,6 +115,44 @@ describe('composeSeparatedPrompts', () => {
       characterPositive: 'girl, silver hair',
     });
   });
+
+  it('transparent background를 고른 위치에 넣고 이미 있으면 중복하지 않아', () => {
+    const withBoth = composeSeparatedPrompts({
+      commonPositive: 'cinematic',
+      qualityTags: 'very aesthetic',
+      characterPositive: '1girl, silver hair',
+      referenceInset: { enabled: true, position: 'common-start' },
+      transparentBackground: { enabled: true, position: 'common-start' },
+    });
+    expect(withBoth.commonPositive).toBe(
+      'reference inset, transparent background, cinematic, very aesthetic',
+    );
+
+    const atEnd = composeSeparatedPrompts({
+      commonPositive: 'cinematic',
+      qualityTags: 'very aesthetic',
+      referenceInset: { enabled: false, position: 'common-start' },
+      transparentBackground: { enabled: true, position: 'common-end' },
+    });
+    expect(atEnd.commonPositive).toBe('cinematic, transparent background, very aesthetic');
+
+    const atCharStart = composeSeparatedPrompts({
+      commonPositive: 'cinematic',
+      characterPositive: '1girl, red eyes',
+      referenceInset: { enabled: true, position: 'character-start' },
+      transparentBackground: { enabled: true, position: 'character-start' },
+    });
+    expect(atCharStart.characterPositive).toBe(
+      '1girl, reference inset, transparent background, red eyes',
+    );
+
+    const weighted = composeSeparatedPrompts({
+      commonPositive: '2.1::transparent background::, cinematic',
+      referenceInset: { enabled: false, position: 'common-start' },
+      transparentBackground: { enabled: true, position: 'common-start' },
+    });
+    expect(weighted.commonPositive).toBe('2.1::transparent background::, cinematic');
+  });
 });
 
 describe('SDStudio 상위·추가·중간·하위', () => {

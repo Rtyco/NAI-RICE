@@ -23,6 +23,7 @@ import type {
   Project,
   Rect,
   Reference,
+  ReferenceInsetPosition,
   RefineSettings,
   Txt2ImgJobSnapshot,
 } from '../domain/types';
@@ -38,6 +39,7 @@ import {
   joinFragments,
   referenceInsetCount,
   removeReferenceInset,
+  transparentBackgroundCount,
 } from '../prompts/PromptComposer';
 import { expandPieces } from '../prompts/PromptPieces';
 import { comboPrompts, sceneCombos, type ComboPrompts } from '../model/sceneCombos';
@@ -48,6 +50,7 @@ import {
   maxCharactersFor,
   modelLabel,
   supportsReferenceAid,
+  supportsTransparentBackground,
   supportsV5ReferenceOptions,
   naiTagText,
   usesMedium,
@@ -162,6 +165,17 @@ export function composeRequestPrompts(
     negative: character.negative,
   }));
   const insetWritten = extraCharacters.some((character) => referenceInsetCount(character.prompt));
+  const transparentWritten = extraCharacters.some((character) =>
+    transparentBackgroundCount(character.prompt),
+  );
+  const resolveInsertPosition = (position: ReferenceInsetPosition): ReferenceInsetPosition =>
+    characters.length
+      ? position
+      : position === 'character-start'
+        ? 'common-start'
+        : position === 'character-end'
+          ? 'common-end'
+          : position;
   const prompts = composeSeparatedPrompts({
     commonPositive,
     extraPrompt: expand(context.extraPrompt ?? ''),
@@ -176,13 +190,15 @@ export function composeRequestPrompts(
         : undefined,
     referenceInset: {
       enabled: settings.referenceInset && kind === 'inpaint' && !insetWritten,
-      position: characters.length
-        ? settings.referenceInsetPosition
-        : settings.referenceInsetPosition === 'character-start'
-          ? 'common-start'
-          : settings.referenceInsetPosition === 'character-end'
-            ? 'common-end'
-            : settings.referenceInsetPosition,
+      position: resolveInsertPosition(settings.referenceInsetPosition),
+    },
+    transparentBackground: {
+      enabled:
+        settings.transparentBackground &&
+        supportsTransparentBackground(settings.model) &&
+        (kind === 'inpaint' || kind === 'txt2img') &&
+        !transparentWritten,
+      position: resolveInsertPosition(settings.transparentBackgroundPosition),
     },
   });
   // 자동 nsfw는 완성된 포지티브를 보고 정한다.

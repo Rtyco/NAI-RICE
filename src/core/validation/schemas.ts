@@ -44,6 +44,10 @@ export const generationSettingsSchema = z.object({
   referenceInsetPosition: z
     .enum(['common-start', 'common-end', 'character-start', 'character-end'])
     .default('common-start'),
+  transparentBackground: z.boolean().default(false),
+  transparentBackgroundPosition: z
+    .enum(['common-start', 'common-end', 'character-start', 'character-end'])
+    .default('common-start'),
   emotionPosition: emotionPositionSchema.default('character-end'),
   width: z.number().int().min(256).max(2048).multipleOf(64).default(832),
   height: z.number().int().min(256).max(2048).multipleOf(64).default(1216),

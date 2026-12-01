@@ -46,6 +46,9 @@ export type GenerationSettings = {
   /** 직접 쓴 태그가 있으면 넣지 않고, 꺼도 지우지 않는다. */
   referenceInset: boolean;
   referenceInsetPosition: ReferenceInsetPosition;
+  /** V5 전용. 직접 쓴 태그가 있으면 넣지 않고, 꺼도 지우지 않는다. */
+  transparentBackground: boolean;
+  transparentBackgroundPosition: ReferenceInsetPosition;
   emotionPosition: EmotionPosition;
   /** txt2img 결과 크기. 인페인트는 참고 이미지 캔버스 크기를 쓴다. */
   width: number;

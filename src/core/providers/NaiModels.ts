@@ -189,6 +189,11 @@ export function supportsV5ReferenceOptions(id: string): boolean {
   return modelInfo(id)?.generation === 'v5';
 }
 
+/** 알파 채널 투명 배경(`transparent background`)은 V5 모델 전용. */
+export function supportsTransparentBackground(id: string): boolean {
+  return modelInfo(id)?.generation === 'v5';
+}
+
 export function supportsReferenceAid(id: string, kind: AidMode = 'character'): boolean {
   return kind === 'vibe' ? supportsVibe(id) : supportsCharacterReference(id);
 }

@@ -232,6 +232,7 @@ export function TemplateField(props: {
 export function Toggle(props: {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (value: boolean) => void;
 }) {
   return (
@@ -239,6 +240,7 @@ export function Toggle(props: {
       <input
         type="checkbox"
         checked={props.checked}
+        disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.checked)}
       />
       <span>{props.label}</span>

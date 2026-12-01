@@ -20,6 +20,8 @@ const settings: GenerationSettings = {
   qualityLevel: 'standard',
   referenceInset: true,
   referenceInsetPosition: 'common-start',
+  transparentBackground: false,
+  transparentBackgroundPosition: 'common-start',
   emotionPosition: 'character-end',
   ucPreset: 'none',
   width: 832,

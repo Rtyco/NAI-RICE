@@ -180,6 +180,8 @@ describe('GenerationRequests', () => {
       ucPreset: 'none',
       referenceInset: true,
       referenceInsetPosition: 'common-start',
+      transparentBackground: false,
+      transparentBackgroundPosition: 'common-start',
       emotionPosition: 'character-end',
       width: 832,
       height: 1216,

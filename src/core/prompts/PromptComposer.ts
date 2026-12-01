@@ -3,6 +3,7 @@ import { blankComments } from './PromptPieces';
 import { normalizeTagQuery } from './TagSearch';
 
 export const REFERENCE_INSET = 'reference inset';
+export const TRANSPARENT_BACKGROUND = 'transparent background';
 
 export type SeparatedPromptParts = {
   /** 상위 프롬프트 */
@@ -11,7 +12,7 @@ export type SeparatedPromptParts = {
   extraPrompt?: string;
   /** 하위 프롬프트 */
   backPositive?: string;
-  /** reference inset은 이보다 앞에 둔다. */
+  /** 자동 추가 태그(`reference inset`, `transparent background`)는 이보다 앞에 둔다. */
   qualityTags?: string;
   characterPositive?: string;
   emotion?: string;
@@ -21,6 +22,8 @@ export type SeparatedPromptParts = {
   characterScene?: string;
   /** 없으면 상위 프롬프트 맨 앞. */
   referenceInset?: { enabled: boolean; position: ReferenceInsetPosition };
+  /** 없으면 비활성. */
+  transparentBackground?: { enabled: boolean; position: ReferenceInsetPosition };
 };
 
 /** girl, boy, other, 1girl, 2boys … */
@@ -80,13 +83,17 @@ export function insertAfterGenderTag(prompt: string, tag: string): string {
   return pieces.filter(Boolean).join(', ');
 }
 
-/** 사용자가 쓴 reference inset은 그대로 두고, 아직 없을 때만 고른 위치에 넣는다. */
+/** 사용자가 쓴 reference inset·transparent background는 그대로 두고, 아직 없을 때만 고른 위치에 넣는다. */
 export function composeSeparatedPrompts(parts: SeparatedPromptParts): {
   commonPositive: string;
   characterPositive: string;
 } {
   const inset = parts.referenceInset ?? { enabled: true, position: 'common-start' };
-  // 순서: 상위, 추가, 씬(중간일 때), 하위, reference inset(끝 위치일 때), 품질 태그.
+  const transparent = parts.transparentBackground ?? {
+    enabled: false,
+    position: 'common-start',
+  };
+  // 순서: 상위, 추가, 씬(중간일 때), 하위, 자동 태그(끝 위치일 때), 품질 태그.
   const position = parts.emotionPosition ?? 'character-end';
   const front = joinFragments(parts.commonPositive, parts.extraPrompt);
   const common = joinFragments(
@@ -99,23 +106,34 @@ export function composeSeparatedPrompts(parts: SeparatedPromptParts): {
     joinFragments(position === 'character-end' ? parts.emotion : undefined, parts.characterScene),
   );
   const quality = cleanFragment(parts.qualityTags);
-  const written = referenceInsetCount(common) + referenceInsetCount(character) > 0;
-  const where = inset.enabled && !written ? inset.position : undefined;
+  const insetWritten = referenceInsetCount(common) + referenceInsetCount(character) > 0;
+  const insetWhere = inset.enabled && !insetWritten ? inset.position : undefined;
+  const transparentWritten =
+    transparentBackgroundCount(common) + transparentBackgroundCount(character) > 0;
+  const transparentWhere =
+    transparent.enabled && !transparentWritten ? transparent.position : undefined;
 
   const composedCommon = [
-    where === 'common-start' ? REFERENCE_INSET : '',
+    insetWhere === 'common-start' ? REFERENCE_INSET : '',
+    transparentWhere === 'common-start' ? TRANSPARENT_BACKGROUND : '',
     common,
-    where === 'common-end' ? REFERENCE_INSET : '',
+    insetWhere === 'common-end' ? REFERENCE_INSET : '',
+    transparentWhere === 'common-end' ? TRANSPARENT_BACKGROUND : '',
     quality,
   ]
     .filter(Boolean)
     .join(', ');
 
   let characterPositive = character;
-  if (where === 'character-start')
-    characterPositive = insertAfterGenderTag(character, REFERENCE_INSET);
-  if (where === 'character-end')
-    characterPositive = [character, REFERENCE_INSET].filter(Boolean).join(', ');
+  // 둘 다 character-start이면 reference inset이 먼저 오도록 transparent background부터 넣는다.
+  if (transparentWhere === 'character-start')
+    characterPositive = insertAfterGenderTag(characterPositive, TRANSPARENT_BACKGROUND);
+  if (insetWhere === 'character-start')
+    characterPositive = insertAfterGenderTag(characterPositive, REFERENCE_INSET);
+  if (insetWhere === 'character-end')
+    characterPositive = [characterPositive, REFERENCE_INSET].filter(Boolean).join(', ');
+  if (transparentWhere === 'character-end')
+    characterPositive = [characterPositive, TRANSPARENT_BACKGROUND].filter(Boolean).join(', ');
 
   return { commonPositive: composedCommon, characterPositive };
 }
@@ -130,6 +148,10 @@ export function removeReferenceInset(prompt: string): string {
 
 export function referenceInsetCount(prompt: string): number {
   return prompt.split(',').filter((piece) => piece.trim().toLowerCase() === REFERENCE_INSET).length;
+}
+
+export function transparentBackgroundCount(prompt: string): number {
+  return prompt.split(',').filter((piece) => tagKey(piece) === TRANSPARENT_BACKGROUND).length;
 }
 
 /** 강조 괄호와 `1.2::태그::` 가중치를 뺀 태그. 밑줄·공백과 대소문자는 같게 본다. */

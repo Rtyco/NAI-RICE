@@ -87,6 +87,13 @@ export function PresetEditor({ preset }: { preset: Preset }) {
     (item) => item.width === width && item.height === height,
   );
   const [customSize, setCustomSize] = useState(!sizePreset);
+  const autoTagHint = (position: 'common-start' | 'common-end') => {
+    const tags: string[] = [];
+    if (g.referenceInset && g.referenceInsetPosition === position) tags.push('reference inset');
+    if (isV5 && g.transparentBackground && g.transparentBackgroundPosition === position)
+      tags.push('transparent background');
+    return tags.length ? `${tags.join(', ')} 자동 추가` : undefined;
+  };
 
   // 새 모델에 없는 품질 태그 단계·UC 프리셋은 쓸 수 있는 값으로 맞춘다.
   const changeModel = (next: string) => {
@@ -112,11 +119,7 @@ export function PresetEditor({ preset }: { preset: Preset }) {
           <div className="prompt-stack">
             <PromptField
               label="상위 프롬프트"
-              hint={
-                g.referenceInset && g.referenceInsetPosition === 'common-start'
-                  ? 'reference inset 자동 추가'
-                  : undefined
-              }
+              hint={autoTagHint('common-start')}
               value={preset.commonPositive}
               rows={4}
               placeholder="화풍, 품질 등 모든 캐릭터에 공통으로 쓸 태그"
@@ -126,11 +129,7 @@ export function PresetEditor({ preset }: { preset: Preset }) {
             <ScenePlaceNote name="씬 프롬프트" middle={g.emotionPosition === 'middle'} />
             <PromptField
               label="하위 프롬프트"
-              hint={
-                g.referenceInset && g.referenceInsetPosition === 'common-end'
-                  ? 'reference inset 자동 추가'
-                  : undefined
-              }
+              hint={autoTagHint('common-end')}
               value={preset.backPositive}
               rows={3}
               placeholder="씬 프롬프트 뒤에 붙일 태그"
@@ -161,6 +160,28 @@ export function PresetEditor({ preset }: { preset: Preset }) {
               label: INSET_POSITIONS[value],
             }))}
             onChange={(referenceInsetPosition) => setting({ referenceInsetPosition })}
+          />
+        </div>
+        <div className="inset-row">
+          <Toggle
+            label={
+              isV5
+                ? 'transparent background 자동 추가'
+                : 'transparent background 자동 추가 (V5 전용)'
+            }
+            checked={g.transparentBackground}
+            disabled={!isV5}
+            onChange={(transparentBackground) => setting({ transparentBackground })}
+          />
+          <SelectField
+            label="넣을 위치"
+            value={g.transparentBackgroundPosition}
+            disabled={!isV5}
+            options={(Object.keys(INSET_POSITIONS) as ReferenceInsetPosition[]).map((value) => ({
+              value,
+              label: INSET_POSITIONS[value],
+            }))}
+            onChange={(transparentBackgroundPosition) => setting({ transparentBackgroundPosition })}
           />
         </div>
         <div className="inset-row">

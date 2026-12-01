@@ -460,6 +460,37 @@ describe('여러 캐릭터', () => {
     expect(job.extraCharacters).toBeUndefined();
   });
 
+  it('transparentBackground는 V5의 일반 생성·인페인트에만 자동 추가하고, 비-V5나 i2i에서는 넣지 않아', () => {
+    const { preset, characters } = cast();
+    const sets = characters.map((item) => item.promptSet);
+    const v5Preset = {
+      ...preset,
+      generation: {
+        ...preset.generation,
+        model: 'nai-diffusion-5-full-inpainting',
+        referenceInset: false,
+        transparentBackground: true,
+        transparentBackgroundPosition: 'common-start' as const,
+      },
+    };
+    expect(composeRequestPrompts(v5Preset, sets, 'smile', { sets: [] }, 'txt2img').prompt).toBe(
+      'transparent background, masterpiece',
+    );
+    expect(composeRequestPrompts(v5Preset, sets, 'smile', { sets: [] }, 'inpaint').prompt).toBe(
+      'transparent background, masterpiece',
+    );
+    expect(composeRequestPrompts(v5Preset, sets, 'smile', { sets: [] }, 'img2img').prompt).toBe(
+      'masterpiece',
+    );
+    const v45Preset = {
+      ...v5Preset,
+      generation: { ...v5Preset.generation, model: 'nai-diffusion-4-5-full-inpainting' },
+    };
+    expect(composeRequestPrompts(v45Preset, sets, 'smile', { sets: [] }, 'txt2img').prompt).toBe(
+      'masterpiece',
+    );
+  });
+
   it('두 번째 캐릭터 칸만 채운 씬도 생성 대상이고, 빈 칸의 캐릭터에는 아무것도 붙이지 않아', () => {
     const { preset, project, emotionSet, characters } = cast();
     emotionSet.emotions[1].extraPrompts = ['waving'];
