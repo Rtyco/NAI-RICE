@@ -55,7 +55,8 @@ const RATING = /^rating:([a-z]*)/i;
 const VALID_RATINGS = new Set(['general', 'sensitive', 'questionable', 'explicit']);
 const TEXT_COMMAND = /^Text:/;
 const NAI_SPECIAL_TAG =
-  /^(?:(?:low|medium|high|ultra) complexity|transparent background|has alpha|alpha transparency|fur dataset|background dataset|no text|reference inset|year \d{4})(?=[ \t]*(?:[,\n}\]|]|::|$))/i;
+  /^(?:(?:low|medium|high|ultra) complexity|transparent background|has alpha|alpha transparency|fur dataset|background dataset|no text|reference inset|year \d{4}|depthness|attractive male|meta:(?:novel|golden) era|visual novel (?:art|bg|cg|chibi|sprite))(?=[ \t]*(?:[,\n}\]|]|::|$))/i;
+const NAI_SPECIAL_TAG_START = /[abdfhlmnrtuvy]/i;
 const TAG_END = /^[ \t]*(?:[,\n}\]|]|::|$)/;
 /** PromptComposer의 `|` 자리와 같은 조건 */
 const MARKER_BEFORE = /(?:^|[,\n])[ \t]*$/;
@@ -265,7 +266,7 @@ export function analyzePrompt(
     }
 
     const special =
-      wordStart && /[lmhutafbnryLMHUTAFBNRY]/.test(char) ? NAI_SPECIAL_TAG.exec(rest) : null;
+      wordStart && NAI_SPECIAL_TAG_START.test(char) ? NAI_SPECIAL_TAG.exec(rest) : null;
     if (special) {
       const end = i + special[0].length;
       push({ kind: 'nai-tag', start: i, end });

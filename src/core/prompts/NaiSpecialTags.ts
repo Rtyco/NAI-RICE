@@ -17,6 +17,20 @@ export const NAI_V5_TAG_GROUPS: readonly NaiTagGroup[] = [
     tags: ['transparent background', 'has alpha', 'alpha transparency'],
   },
   {
+    label: '비주얼 노벨 (V5)',
+    tags: [
+      'visual novel art',
+      'visual novel bg',
+      'visual novel cg',
+      'visual novel chibi',
+      'visual novel sprite',
+    ],
+  },
+  {
+    label: '화풍 · 표현 (V5)',
+    tags: ['depthness', 'attractive male', 'meta:novel era', 'meta:golden era'],
+  },
+  {
     label: '품질',
     tags: [
       'masterpiece',
@@ -104,6 +118,15 @@ export const NAI_AUTOCOMPLETE_TAGS: readonly Tag[] = [
   naiTag('transparent background', ['tbg', 'transparent bg']),
   naiTag('has alpha', ['alpha']),
   naiTag('alpha transparency', ['alpha']),
+  naiTag('depthness', ['shading']),
+  naiTag('attractive male'),
+  naiTag('meta:novel era', ['novel era']),
+  naiTag('meta:golden era', ['golden era']),
+  naiTag('visual novel art', ['vn art']),
+  naiTag('visual novel bg', ['vn bg']),
+  naiTag('visual novel cg', ['vn cg']),
+  naiTag('visual novel chibi', ['vn chibi']),
+  naiTag('visual novel sprite', ['vn sprite']),
   naiTag('fur dataset', ['furry']),
   naiTag('background dataset'),
   naiTag('rating:general', ['sfw']),

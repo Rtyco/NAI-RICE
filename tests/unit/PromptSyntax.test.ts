@@ -61,7 +61,7 @@ describe('analyzePrompt', () => {
 
   it('NovelAI 지원 문법(||a|b||, artist:, rating:, Text:, V5 특수 태그)을 인식하고 오류를 잡아', () => {
     const ok = analyzePrompt(
-      'fur dataset, artist:wlop, rating:general, ||red|blue||, high complexity, alpha transparency, year 2026, Text: Hello',
+      'fur dataset, artist:wlop, rating:general, ||red|blue||, high complexity, alpha transparency, depthness, attractive male, meta:novel era, meta:golden era, visual novel sprite, year 2026, Text: Hello',
     );
     expect(ok.issues).toEqual([]);
     expect(ok.tokens.map((token) => token.kind)).toEqual([
@@ -71,6 +71,11 @@ describe('analyzePrompt', () => {
       'choice',
       'choice',
       'choice',
+      'nai-tag',
+      'nai-tag',
+      'nai-tag',
+      'nai-tag',
+      'nai-tag',
       'nai-tag',
       'nai-tag',
       'nai-tag',

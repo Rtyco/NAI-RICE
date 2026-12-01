@@ -196,6 +196,12 @@ describe('inserting', () => {
     const index = new TagIndex(merged);
     expect(index.search('high comp').map((match) => match.tag.name)).toContain('high complexity');
     expect(index.search('has al').map((match) => match.tag.name)).toContain('has alpha');
+    expect(index.search('depth').map((match) => match.tag.name)).toContain('depthness');
+    expect(index.search('meta:no').map((match) => match.tag.name)).toContain('meta:novel era');
+    expect(index.search('golden').map((match) => match.tag.name)).toContain('meta:golden era');
+    expect(index.search('visual novel sp').map((match) => match.tag.name)).toContain(
+      'visual novel sprite',
+    );
     expect(index.search('rating:g').map((match) => match.tag.name)).toContain('rating:general');
     expect(separatorAfter('source', 6, 'source#')).toBe('');
     expect(separatorAfter('Text', 4, 'Text:')).toBe(' ');
