@@ -83,6 +83,8 @@ describe('analyzePrompt', () => {
     ]);
 
     expect(messages('||red|blue')).toEqual(['닫히지 않은 ||']);
+    expect(messages('||red|blue}')).toEqual(['닫히지 않은 ||', '} 앞에 닫히지 않은 ||']);
+    expect(messages('||{red}|blue||')).toEqual([]);
     expect(messages('artist:, smile')).toEqual(['작가 이름이 비어 있음 (artist:)']);
     expect(messages('rating:safe')).toEqual([
       '지원되는 rating 값: general, sensitive, questionable, explicit',

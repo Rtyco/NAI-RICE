@@ -5,7 +5,11 @@ import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fitImage } from '../../electron/services/Images';
 import { Library } from '../../electron/services/Library';
-import { buildFreeAugmentJobs, buildFreeJobs } from '../../src/core/jobs/JobBuilder';
+import {
+  buildFreeAugmentJobs,
+  buildFreeJobs,
+  freePromptKind,
+} from '../../src/core/jobs/JobBuilder';
 import {
   createCharacter,
   createDefaultLibrary,
@@ -95,6 +99,56 @@ describe('자유 생성 i2i 작업', () => {
     });
     expect(whole.kind).toBe('img2img');
     expect(whole.prompt).toBe('masterpiece, smile');
+  });
+
+  it('V5 투명 배경 자동 추가는 자유 생성의 txt2img·마스크 인페인트에만 붙고 img2img에는 붙지 않아', () => {
+    const v5Preset = createPreset('V5', { commonPositive: 'masterpiece', commonNegative: '' });
+    v5Preset.generation = {
+      ...v5Preset.generation,
+      model: 'nai-diffusion-5-full-inpainting',
+      transparentBackground: true,
+    };
+    const [txt] = buildFreeJobs({ preset: v5Preset, prompt: 'smile', count: 1 });
+    expect(txt.prompt).toBe('transparent background, masterpiece, smile');
+
+    const [i2i] = buildFreeJobs({
+      preset: v5Preset,
+      prompt: 'smile',
+      count: 1,
+      image: { image, width: 640, height: 960, outputRect },
+    });
+    expect(i2i.kind).toBe('img2img');
+    expect(i2i.prompt).toBe('masterpiece, smile');
+
+    const [masked] = buildFreeJobs({
+      preset: v5Preset,
+      prompt: 'smile',
+      count: 1,
+      image: { image, mask, width: 640, height: 960, outputRect },
+    });
+    expect(masked.kind).toBe('inpaint');
+    expect(masked.prompt).toBe('transparent background, masterpiece, smile');
+
+    const dummyImage = {
+      name: 'a',
+      file: `${'c'.repeat(24)}.png`,
+      width: 64,
+      height: 64,
+      outputRect: { x: 0, y: 0, width: 64, height: 64 },
+    };
+    expect(freePromptKind({ mode: 'txt2img', inpaint: false })).toBe('txt2img');
+    expect(freePromptKind({ mode: 'img2img', inpaint: false, image: dummyImage })).toBe('img2img');
+    expect(freePromptKind({ mode: 'img2img', inpaint: true, image: dummyImage })).toBe('txt2img');
+    expect(
+      freePromptKind({
+        mode: 'img2img',
+        inpaint: true,
+        image: {
+          ...dummyImage,
+          fromReference: { referenceId: 'r', name: 'n', inpaintStrength: 0.7 },
+        },
+      }),
+    ).toBe('inpaint');
   });
 
   it('예전 자유 생성 이미지와 잘못된 fromReference를 읽어', () => {

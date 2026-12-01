@@ -457,13 +457,15 @@ export function freePromptPreset(
   return { ...preset, generation: { ...preset.generation, emotionPosition } };
 }
 
-/** 인페인트에서 불러온 이미지에 인페인팅할 때만 reference inset이 붙는다. */
+/** 인페인트에서 불러온 이미지에 인페인팅할 때만 reference inset이 붙고, 마스크 없는 img2img는 투명 배경 자동 추가를 뺀다. */
 export function freePromptKind(
   free: Pick<FreeGeneration, 'mode' | 'inpaint' | 'image'>,
 ): GenerationKind {
-  return free.mode === 'img2img' && free.inpaint && free.image?.fromReference
-    ? 'inpaint'
-    : 'txt2img';
+  if (free.mode === 'img2img' && free.image) {
+    if (!free.inpaint) return 'img2img';
+    return free.image.fromReference ? 'inpaint' : 'txt2img';
+  }
+  return 'txt2img';
 }
 
 export function buildFreeJobs(
@@ -480,6 +482,13 @@ export function buildFreeJobs(
   const now = input.now ?? (() => new Date());
   const randomSeed = input.randomSeed ?? (() => Math.floor(Math.random() * UINT32));
   const reference = input.image?.mask ? input.image.reference : undefined;
+  const promptKind: GenerationKind = !input.image
+    ? 'txt2img'
+    : !input.image.mask
+      ? 'img2img'
+      : reference
+        ? 'inpaint'
+        : 'txt2img';
   const jobs: Array<Txt2ImgJobSnapshot | InpaintJobSnapshot | Img2ImgJobSnapshot> = [];
   for (let variantIndex = 1; variantIndex <= input.count; variantIndex += 1) {
     const seed =
@@ -493,7 +502,7 @@ export function buildFreeJobs(
       characters.map((character) => character.promptSet),
       { prompt: input.prompt, negative: input.negative },
       { sets: input.pieceSets ?? [], seed },
-      reference ? 'inpaint' : 'txt2img',
+      promptKind,
     );
     if (missingPieces.length) {
       throw new Error(

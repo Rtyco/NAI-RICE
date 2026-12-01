@@ -65,6 +65,8 @@ const MARKER_AFTER = /^[ \t]*(?:[,\n]|$)/;
 const OPENERS: Record<string, 'brace' | 'bracket'> = { '{': 'brace', '[': 'bracket' };
 const CLOSERS: Record<string, 'brace' | 'bracket'> = { '}': 'brace', ']': 'bracket' };
 const LABEL = { brace: '{', choice: '{', bracket: '[' } as const;
+const isNaiChoice = (token: SyntaxToken | undefined): boolean =>
+  token?.kind === 'choice' && token.end - token.start === 2;
 
 export function analyzePrompt(
   text: string,
@@ -142,8 +144,9 @@ export function analyzePrompt(
     if (CLOSERS[char]) {
       const kind = CLOSERS[char];
       const top = stack.at(-1);
-      const opener = top === undefined ? undefined : tokens[top].kind;
-      const choice = kind === 'brace' && opener === 'choice';
+      const open = top === undefined ? undefined : tokens[top];
+      const opener = open?.kind;
+      const choice = kind === 'brace' && opener === 'choice' && !isNaiChoice(open);
       const index = push({ kind: choice ? 'choice' : kind, start: i, end: i + 1 });
       if (top !== undefined && (opener === kind || choice)) {
         stack.pop();
@@ -152,14 +155,15 @@ export function analyzePrompt(
         tokens[top].pair = index;
       } else {
         tokens[index].problem = 'error';
-        const open = top === undefined ? undefined : tokens[top];
+        const openLabel = isNaiChoice(open)
+          ? '||'
+          : open && open.kind in LABEL
+            ? LABEL[open.kind as keyof typeof LABEL]
+            : undefined;
         issues.push({
           level: 'error',
           start: i,
-          message:
-            open && open.kind in LABEL
-              ? `${char} 앞에 닫히지 않은 ${LABEL[open.kind as keyof typeof LABEL]}`
-              : `짝이 없는 ${char}`,
+          message: openLabel ? `${char} 앞에 닫히지 않은 ${openLabel}` : `짝이 없는 ${char}`,
         });
       }
       i += 1;
@@ -167,10 +171,7 @@ export function analyzePrompt(
     }
 
     const open = stack.at(-1);
-    const isNaiChoiceOpen =
-      open !== undefined &&
-      tokens[open].kind === 'choice' &&
-      tokens[open].end - tokens[open].start === 2;
+    const isNaiChoiceOpen = open !== undefined && isNaiChoice(tokens[open]);
 
     if (char === '|' && text[i + 1] === '|') {
       if (isNaiChoiceOpen && open !== undefined) {
@@ -286,7 +287,7 @@ export function analyzePrompt(
         start: token.start,
         message: `닫히지 않은 ${text.slice(token.start, token.end)} · 끝까지 적용`,
       });
-    } else if (token.kind === 'choice' && token.end - token.start === 2) {
+    } else if (isNaiChoice(token)) {
       token.problem = 'error';
       issues.push({ level: 'error', start: token.start, message: '닫히지 않은 ||' });
     } else {
