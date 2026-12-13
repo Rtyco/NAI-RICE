@@ -3,7 +3,12 @@ import {
   DEFAULT_EXPORT_FILENAME_TEMPLATE,
   DEFAULT_OUTPUT_FILENAME_TEMPLATE,
 } from '../output/OutputFilename';
-import { DEFAULT_DIVIDER, DEFAULT_LINE_FIX, DEFAULT_SETTINGS } from '../model/defaults';
+import {
+  DEFAULT_DIVIDER,
+  DEFAULT_EXPORT_PROCESSING,
+  DEFAULT_LINE_FIX,
+  DEFAULT_SETTINGS,
+} from '../model/defaults';
 import { splitAtLastMarker } from '../prompts/PromptComposer';
 
 export const rectSchema = z.object({
@@ -459,6 +464,16 @@ export const vibeSchema = z.object({
 
 const exportFormatSchema = z.enum(['png', 'webp', 'avif']);
 export const exportQualitySchema = z.number().int().min(1).max(100);
+export const exportProcessingSchema = z.object({
+  resizeMode: z.enum(['none', 'max-side', 'exact']).default(DEFAULT_EXPORT_PROCESSING.resizeMode),
+  maxSide: z.number().int().min(64).max(8192).default(DEFAULT_EXPORT_PROCESSING.maxSide),
+  width: z.number().int().min(64).max(8192).default(DEFAULT_EXPORT_PROCESSING.width),
+  height: z.number().int().min(64).max(8192).default(DEFAULT_EXPORT_PROCESSING.height),
+  fit: z.enum(['inside', 'cover']).default(DEFAULT_EXPORT_PROCESSING.fit),
+  trimAlpha: z.boolean().default(DEFAULT_EXPORT_PROCESSING.trimAlpha),
+  trimPadding: z.number().int().min(0).max(64).default(DEFAULT_EXPORT_PROCESSING.trimPadding),
+  stripMetadata: z.boolean().default(DEFAULT_EXPORT_PROCESSING.stripMetadata),
+});
 
 const appSettingsObjectSchema = z.object({
   outputFilenameTemplate: z.string().min(1).default(DEFAULT_OUTPUT_FILENAME_TEMPLATE),
@@ -471,8 +486,12 @@ const appSettingsObjectSchema = z.object({
       target: z.enum(['favorite', 'latest']),
       scope: z.enum(['scene', 'combo', 'all']).default('scene'),
       filenameTemplate: z.string().default(DEFAULT_EXPORT_FILENAME_TEMPLATE),
+      processing: exportProcessingSchema.default(() => ({ ...DEFAULT_EXPORT_PROCESSING })),
     })
-    .default(() => ({ ...DEFAULT_SETTINGS.export })),
+    .default(() => ({
+      ...DEFAULT_SETTINGS.export,
+      processing: { ...DEFAULT_EXPORT_PROCESSING },
+    })),
   // 예전 naiTags(직접 고친 품질 태그 문구)는 읽지 않는다.
   requestDelayMs: z.number().int().min(0).max(10_000).default(300),
   requestDelayRandom: z.boolean().catch(DEFAULT_SETTINGS.requestDelayRandom),
@@ -733,6 +752,7 @@ export const exportRequestSchema = z.object({
   format: exportFormatSchema,
   quality: exportQualitySchema,
   mode: z.enum(['folder', 'zip']),
+  processing: exportProcessingSchema.optional(),
 });
 
 export const projectPackageRequestSchema = z.object({

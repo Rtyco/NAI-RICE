@@ -1,6 +1,12 @@
 import { useMemo, useState } from 'react';
-import type { ExportFormat, ExportScope } from '../../core/domain/types';
-import type { ResolvedProject } from '../../core/model/defaults';
+import type {
+  ExportFormat,
+  ExportProcessing,
+  ExportResizeFit,
+  ExportResizeMode,
+  ExportScope,
+} from '../../core/domain/types';
+import { DEFAULT_EXPORT_PROCESSING, type ResolvedProject } from '../../core/model/defaults';
 import {
   DEFAULT_EXPORT_FILENAME_TEMPLATE,
   EXPORT_FILENAME_TOKENS,
@@ -21,7 +27,7 @@ import {
 } from '../store';
 import { Modal } from './Dialogs';
 import { ExportPickGrid } from './ExportPickGrid';
-import { NumberField, SelectField, TemplateField } from './ui';
+import { NumberField, SelectField, TemplateField, Toggle } from './ui';
 import { fileApi } from '../desktop';
 
 const SHEET_KEY = 'export-sheet';
@@ -60,6 +66,14 @@ export function ExportDialog({
   const [mode, setMode] = useState<'folder' | 'zip' | 'sheet'>('folder');
   const [sheet, setSheet] = useState(readSheetOptions);
   const [filenameTemplate, setFilenameTemplate] = useState(settings.export.filenameTemplate);
+  const [processing, setProcessing] = useState<ExportProcessing>(() => ({
+    ...DEFAULT_EXPORT_PROCESSING,
+    ...settings.export.processing,
+  }));
+  const patchProcessing = (patch: Partial<ExportProcessing>) =>
+    setProcessing((current) => ({ ...current, ...patch }));
+  const hasProcessing =
+    processing.resizeMode !== 'none' || processing.trimAlpha || processing.stripMetadata;
   const templateError = validateOutputFilenameTemplate(
     filenameTemplate,
     Object.keys(EXPORT_FILENAME_TOKENS),
@@ -116,7 +130,7 @@ export function ExportDialog({
         ...current,
         settings: {
           ...current.settings,
-          export: { format, quality, target, scope, filenameTemplate },
+          export: { format, quality, target, scope, filenameTemplate, processing },
         },
       }));
       if (mode === 'sheet') {
@@ -140,6 +154,7 @@ export function ExportDialog({
         format,
         quality,
         mode,
+        processing,
       });
       if (result) {
         toast(`${result.count}개 이미지를 내보냈습니다: ${result.path}`);
@@ -208,8 +223,97 @@ export function ExportDialog({
         />
       </div>
       <p className="hint">
-        {format === 'png' && mode !== 'sheet' ? '메타데이터 포함' : '메타데이터 없음'}
+        {format === 'png' && mode !== 'sheet' && !processing.stripMetadata
+          ? '메타데이터 포함'
+          : '메타데이터 없음'}
       </p>
+      {mode !== 'sheet' && (
+        <details className="export-processing" open={hasProcessing}>
+          <summary>
+            크기 · 여백 · 메타데이터
+            {hasProcessing && <small className="export-processing-badge">적용 중</small>}
+          </summary>
+          <div className="export-processing-body">
+            <div className="four-column-fields">
+              <SelectField<ExportResizeMode>
+                label="크기 조절"
+                value={processing.resizeMode}
+                options={[
+                  { value: 'none', label: '원본 그대로' },
+                  { value: 'max-side', label: '긴 변 제한' },
+                  { value: 'exact', label: '크기 지정' },
+                ]}
+                onChange={(resizeMode) => patchProcessing({ resizeMode })}
+              />
+              {processing.resizeMode === 'max-side' && (
+                <NumberField
+                  label="최대 길이"
+                  value={processing.maxSide}
+                  min={64}
+                  max={8192}
+                  integer
+                  suffix="px"
+                  onChange={(maxSide) => patchProcessing({ maxSide })}
+                />
+              )}
+              {processing.resizeMode === 'exact' && (
+                <>
+                  <NumberField
+                    label="폭"
+                    value={processing.width}
+                    min={64}
+                    max={8192}
+                    integer
+                    suffix="px"
+                    onChange={(width) => patchProcessing({ width })}
+                  />
+                  <NumberField
+                    label="높이"
+                    value={processing.height}
+                    min={64}
+                    max={8192}
+                    integer
+                    suffix="px"
+                    onChange={(height) => patchProcessing({ height })}
+                  />
+                  <SelectField<ExportResizeFit>
+                    label="맞춤"
+                    value={processing.fit}
+                    options={[
+                      { value: 'inside', label: '비율 유지' },
+                      { value: 'cover', label: '채워 자르기' },
+                    ]}
+                    onChange={(fit) => patchProcessing({ fit })}
+                  />
+                </>
+              )}
+            </div>
+            <div className="export-processing-toggles">
+              <Toggle
+                label="투명 여백 자르기"
+                checked={processing.trimAlpha}
+                onChange={(trimAlpha) => patchProcessing({ trimAlpha })}
+              />
+              {processing.trimAlpha && (
+                <NumberField
+                  label="바깥 여백"
+                  value={processing.trimPadding}
+                  min={0}
+                  max={64}
+                  integer
+                  suffix="px"
+                  onChange={(trimPadding) => patchProcessing({ trimPadding })}
+                />
+              )}
+              <Toggle
+                label="메타데이터 제거 (스텔스 알파 포함)"
+                checked={processing.stripMetadata}
+                onChange={(stripMetadata) => patchProcessing({ stripMetadata })}
+              />
+            </div>
+          </div>
+        </details>
+      )}
       {mode === 'sheet' ? (
         <>
           <div className="four-column-fields three">

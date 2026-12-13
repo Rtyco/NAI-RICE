@@ -423,6 +423,24 @@ export type RecordAid =
 
 export type ExportFormat = 'png' | 'webp' | 'avif';
 export type ExportScope = 'scene' | 'combo' | 'all';
+export type ExportResizeMode = 'none' | 'max-side' | 'exact';
+export type ExportResizeFit = 'inside' | 'cover';
+
+export type ExportProcessing = {
+  resizeMode: ExportResizeMode;
+  /** `max-side`일 때 긴 변 한도(px). 원본보다 크면 확대하지 않는다. */
+  maxSide: number;
+  /** `exact`일 때 목표 폭·높이(px). */
+  width: number;
+  height: number;
+  fit: ExportResizeFit;
+  /** 투명 테두리 자동 자르기 */
+  trimAlpha: boolean;
+  /** 자른 뒤 바깥 투명 여백(px, 0~64) */
+  trimPadding: number;
+  /** PNG 텍스트 청크·NovelAI 스텔스 알파·메타데이터 제거 */
+  stripMetadata: boolean;
+};
 
 export type NaiTagFamily =
   'v5' | 'v5-curated' | 'v4-5-full' | 'v4-5-curated' | 'v4-full' | 'v4-curated' | 'v3' | 'v3-furry';
@@ -452,6 +470,7 @@ export type AppSettings = {
     scope: ExportScope;
     /** 씬 내보내기 파일 이름. 토큰은 `EXPORT_FILENAME_TOKENS`. */
     filenameTemplate: string;
+    processing: ExportProcessing;
   };
   /** 0~10000ms */
   requestDelayMs: number;

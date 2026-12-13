@@ -8,6 +8,7 @@ import type {
   DividerLine,
   Emotion,
   EmotionSet,
+  ExportProcessing,
   GenerationKind,
   GenerationSettings,
   Library,
@@ -258,6 +259,17 @@ export const DEFAULT_LINE_FIX: LineFixSettings = {
   seedMode: 'random',
 };
 
+export const DEFAULT_EXPORT_PROCESSING: ExportProcessing = {
+  resizeMode: 'none',
+  maxSide: 768,
+  width: 512,
+  height: 768,
+  fit: 'inside',
+  trimAlpha: false,
+  trimPadding: 0,
+  stripMetadata: false,
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   outputFilenameTemplate: DEFAULT_OUTPUT_FILENAME_TEMPLATE,
   keepDiagnosticCanvas: true,
@@ -268,6 +280,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     target: 'favorite',
     scope: 'scene',
     filenameTemplate: DEFAULT_EXPORT_FILENAME_TEMPLATE,
+    processing: { ...DEFAULT_EXPORT_PROCESSING },
   },
   requestDelayMs: 300,
   requestDelayRandom: false,

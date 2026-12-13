@@ -1,5 +1,10 @@
 import sharp from 'sharp';
-import type { ExportFormat, Rect, StorageFormat } from '../../src/core/domain/types';
+import type {
+  ExportFormat,
+  ExportProcessing,
+  Rect,
+  StorageFormat,
+} from '../../src/core/domain/types';
 import { borderLineMask, detectBorderLines } from '../../src/core/imaging/BorderLines';
 import { DESK_METADATA_KEY } from '../../src/core/metadata/NaiMetadata';
 import {
@@ -168,6 +173,131 @@ export async function toPngWithText(buffer: Buffer): Promise<Buffer> {
     key === DESK_METADATA_KEY ? makeITextChunk(key, text) : makeTextChunk(key, text),
   );
   return Buffer.from(insertPngChunks(png, chunks));
+}
+
+function alphaBounds(
+  data: Buffer,
+  width: number,
+  height: number,
+): { left: number; top: number; width: number; height: number } | null {
+  let hasTransparent = false;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const alpha = data[(y * width + x) * 4 + 3];
+      if (alpha === 0) {
+        hasTransparent = true;
+      } else {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (!hasTransparent || maxX < minX || maxY < minY) return null;
+  if (minX === 0 && minY === 0 && maxX === width - 1 && maxY === height - 1) return null;
+  return { left: minX, top: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+/** NovelAI 스텔스 메타데이터는 알파 채널(불투명 이미지의 243~254 값·LSB)에 숨긴다. */
+async function scrubStealthAlpha(buffer: Buffer): Promise<Buffer> {
+  const { data, info } = await sharp(buffer)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let hasRealTransparency = false;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 240) {
+      hasRealTransparency = true;
+      break;
+    }
+  }
+  if (!hasRealTransparency) {
+    return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } })
+      .removeAlpha()
+      .png()
+      .toBuffer();
+  }
+  const cleaned = Buffer.from(data);
+  for (let i = 3; i < cleaned.length; i += 4) {
+    const a = cleaned[i];
+    cleaned[i] = a >= 250 ? 255 : a & 0xfe;
+  }
+  return sharp(cleaned, { raw: { width: info.width, height: info.height, channels: 4 } })
+    .png()
+    .toBuffer();
+}
+
+export async function exportImage(
+  buffer: Buffer,
+  format: ExportFormat,
+  quality: number,
+  processing?: ExportProcessing,
+): Promise<Buffer> {
+  const active =
+    processing &&
+    (processing.resizeMode !== 'none' || processing.trimAlpha || processing.stripMetadata);
+  if (!active) return convertImage(buffer, format, quality);
+
+  const savedMeta = format === 'png' && !processing.stripMetadata ? readImageText(buffer) : null;
+  let current = buffer;
+
+  if (processing.trimAlpha) {
+    const { data, info } = await sharp(current)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const bounds = alphaBounds(data, info.width, info.height);
+    if (bounds) {
+      let trimmed = sharp(current).extract(bounds);
+      const pad = Math.max(0, Math.min(64, Math.round(processing.trimPadding)));
+      if (pad > 0) {
+        trimmed = trimmed.extend({
+          top: pad,
+          bottom: pad,
+          left: pad,
+          right: pad,
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        });
+      }
+      current = await trimmed.png().toBuffer();
+    }
+  }
+
+  if (processing.resizeMode === 'max-side') {
+    const side = Math.max(64, Math.round(processing.maxSide));
+    current = await sharp(current)
+      .resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true })
+      .png()
+      .toBuffer();
+  } else if (processing.resizeMode === 'exact') {
+    current = await sharp(current)
+      .resize({
+        width: Math.max(64, Math.round(processing.width)),
+        height: Math.max(64, Math.round(processing.height)),
+        fit: processing.fit === 'cover' ? 'cover' : 'inside',
+        position: 'centre',
+      })
+      .png()
+      .toBuffer();
+  }
+
+  if (processing.stripMetadata) current = await scrubStealthAlpha(current);
+
+  if (format === 'png') {
+    const png = await sharp(current).png().toBuffer();
+    if (!savedMeta || !Object.keys(savedMeta).length) return png;
+    const chunks = Object.entries(savedMeta).map(([key, text]) =>
+      key === DESK_METADATA_KEY ? makeITextChunk(key, text) : makeTextChunk(key, text),
+    );
+    return Buffer.from(insertPngChunks(png, chunks));
+  }
+  if (format === 'webp') return sharp(current).webp({ quality }).toBuffer();
+  return sharp(current).avif({ quality }).toBuffer();
 }
 
 export async function convertImage(

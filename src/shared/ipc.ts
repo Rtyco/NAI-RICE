@@ -1,5 +1,6 @@
 import type {
   ExportFormat,
+  ExportProcessing,
   GenerationKind,
   GenerationRecord,
   GenerationSettings,
@@ -167,6 +168,7 @@ export type ExportRequest = {
   format: ExportFormat;
   quality: number;
   mode: 'folder' | 'zip';
+  processing?: ExportProcessing;
 };
 
 export type ExportResult = { path: string; count: number } | null;

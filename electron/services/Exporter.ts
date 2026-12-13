@@ -20,7 +20,7 @@ import type {
   SheetExportRequest,
 } from '../../src/shared/ipc';
 import { atomicWrite, exists } from './fsUtils';
-import { convertImage, formatFromExtension, toPngWithText } from './Images';
+import { convertImage, exportImage, formatFromExtension, toPngWithText } from './Images';
 import type { ExportSource, FileDialogs } from './ports';
 import { writeTar } from './TarFile';
 
@@ -153,7 +153,7 @@ export class Exporter {
       const source = await fs.readFile(
         await this.library.resolveProjectReal(request.projectId, items[index].record.file),
       );
-      return convertImage(source, request.format, request.quality);
+      return exportImage(source, request.format, request.quality, request.processing);
     };
 
     if (request.mode === 'zip') {
