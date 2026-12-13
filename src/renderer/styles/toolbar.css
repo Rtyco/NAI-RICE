@@ -139,14 +139,27 @@
 }
 
 /* ── 씬 검색 ───────────────────────────────── */
-/* 남는 폭만큼 늘고, 140px도 없으면 보기 단추가 다음 줄로 간다. */
+/* 남는 폭만큼 늘고, 자리가 부족하면 보기 단추가 다음 줄로 간다. */
 .scene-search-zone {
-  flex: 1 1 220px;
-  max-width: 360px;
+  flex: 1 1 260px;
+  max-width: 390px;
+}
+.scene-search {
+  display: flex;
+  flex: 1 1 140px;
+  align-items: center;
+  gap: 6px;
+  min-width: 120px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-1);
+  color: var(--muted);
 }
 .scene-filter {
+  width: auto;
   flex: none;
-  padding: 4px 8px;
+  padding: 5px 8px;
   font-size: 12px;
 }
 .scene-filter.active {
@@ -161,6 +174,7 @@
 }
 .gallery-progress {
   flex: none;
+  padding: 0 4px;
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -173,18 +187,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.scene-search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg-1);
-  color: var(--muted);
 }
 .scene-search:focus-within {
   border-color: var(--accent);

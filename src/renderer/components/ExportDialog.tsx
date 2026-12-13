@@ -72,8 +72,6 @@ export function ExportDialog({
   }));
   const patchProcessing = (patch: Partial<ExportProcessing>) =>
     setProcessing((current) => ({ ...current, ...patch }));
-  const hasProcessing =
-    processing.resizeMode !== 'none' || processing.trimAlpha || processing.stripMetadata;
   const templateError = validateOutputFilenameTemplate(
     filenameTemplate,
     Object.keys(EXPORT_FILENAME_TOKENS),
@@ -222,79 +220,72 @@ export function ExportDialog({
           onChange={setMode}
         />
       </div>
-      <p className="hint">
-        {format === 'png' && mode !== 'sheet' && !processing.stripMetadata
-          ? '메타데이터 포함'
-          : '메타데이터 없음'}
-      </p>
-      {mode !== 'sheet' && (
-        <details className="export-processing" open={hasProcessing}>
-          <summary>
-            크기 · 여백 · 메타데이터
-            {hasProcessing && <small className="export-processing-badge">적용 중</small>}
-          </summary>
-          <div className="export-processing-body">
-            <div className="four-column-fields">
-              <SelectField<ExportResizeMode>
-                label="크기 조절"
-                value={processing.resizeMode}
-                options={[
-                  { value: 'none', label: '원본 그대로' },
-                  { value: 'max-side', label: '긴 변 제한' },
-                  { value: 'exact', label: '크기 지정' },
-                ]}
-                onChange={(resizeMode) => patchProcessing({ resizeMode })}
+      {mode === 'sheet' ? (
+        <p className="hint">메타데이터 없음</p>
+      ) : (
+        <section className="export-processing" aria-label="크기 · 여백 · 메타데이터">
+          <div className="four-column-fields">
+            <SelectField<ExportResizeMode>
+              label="크기 조절"
+              value={processing.resizeMode}
+              options={[
+                { value: 'none', label: '원본 그대로' },
+                { value: 'max-side', label: '긴 변 제한' },
+                { value: 'exact', label: '크기 지정' },
+              ]}
+              onChange={(resizeMode) => patchProcessing({ resizeMode })}
+            />
+            {processing.resizeMode === 'max-side' && (
+              <NumberField
+                label="최대 길이"
+                value={processing.maxSide}
+                min={64}
+                max={8192}
+                integer
+                suffix="px"
+                onChange={(maxSide) => patchProcessing({ maxSide })}
               />
-              {processing.resizeMode === 'max-side' && (
+            )}
+            {processing.resizeMode === 'exact' && (
+              <>
                 <NumberField
-                  label="최대 길이"
-                  value={processing.maxSide}
+                  label="폭"
+                  value={processing.width}
                   min={64}
                   max={8192}
                   integer
                   suffix="px"
-                  onChange={(maxSide) => patchProcessing({ maxSide })}
+                  onChange={(width) => patchProcessing({ width })}
                 />
-              )}
-              {processing.resizeMode === 'exact' && (
-                <>
-                  <NumberField
-                    label="폭"
-                    value={processing.width}
-                    min={64}
-                    max={8192}
-                    integer
-                    suffix="px"
-                    onChange={(width) => patchProcessing({ width })}
-                  />
-                  <NumberField
-                    label="높이"
-                    value={processing.height}
-                    min={64}
-                    max={8192}
-                    integer
-                    suffix="px"
-                    onChange={(height) => patchProcessing({ height })}
-                  />
-                  <SelectField<ExportResizeFit>
-                    label="맞춤"
-                    value={processing.fit}
-                    options={[
-                      { value: 'inside', label: '비율 유지' },
-                      { value: 'cover', label: '채워 자르기' },
-                    ]}
-                    onChange={(fit) => patchProcessing({ fit })}
-                  />
-                </>
-              )}
-            </div>
-            <div className="export-processing-toggles">
-              <Toggle
-                label="투명 여백 자르기"
-                checked={processing.trimAlpha}
-                onChange={(trimAlpha) => patchProcessing({ trimAlpha })}
-              />
-              {processing.trimAlpha && (
+                <NumberField
+                  label="높이"
+                  value={processing.height}
+                  min={64}
+                  max={8192}
+                  integer
+                  suffix="px"
+                  onChange={(height) => patchProcessing({ height })}
+                />
+                <SelectField<ExportResizeFit>
+                  label="맞춤"
+                  value={processing.fit}
+                  options={[
+                    { value: 'inside', label: '비율 유지' },
+                    { value: 'cover', label: '채워 자르기' },
+                  ]}
+                  onChange={(fit) => patchProcessing({ fit })}
+                />
+              </>
+            )}
+          </div>
+          <div className="export-processing-toggles">
+            <Toggle
+              label="투명 여백 자르기"
+              checked={processing.trimAlpha}
+              onChange={(trimAlpha) => patchProcessing({ trimAlpha })}
+            />
+            {processing.trimAlpha && (
+              <div className="export-trim-padding">
                 <NumberField
                   label="바깥 여백"
                   value={processing.trimPadding}
@@ -304,15 +295,22 @@ export function ExportDialog({
                   suffix="px"
                   onChange={(trimPadding) => patchProcessing({ trimPadding })}
                 />
-              )}
-              <Toggle
-                label="메타데이터 제거 (스텔스 알파 포함)"
-                checked={processing.stripMetadata}
-                onChange={(stripMetadata) => patchProcessing({ stripMetadata })}
-              />
-            </div>
+              </div>
+            )}
+            <Toggle
+              label="메타데이터 제거 (스텔스 알파 포함)"
+              checked={processing.stripMetadata}
+              onChange={(stripMetadata) => patchProcessing({ stripMetadata })}
+            />
+            <span className="export-meta-state">
+              {processing.stripMetadata
+                ? '메타데이터·스텔스 알파 제거'
+                : format === 'png'
+                  ? '메타데이터 포함'
+                  : '텍스트 메타데이터 없음'}
+            </span>
           </div>
-        </details>
+        </section>
       )}
       {mode === 'sheet' ? (
         <>

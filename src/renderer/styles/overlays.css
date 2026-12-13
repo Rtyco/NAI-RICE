@@ -245,39 +245,39 @@
   color: var(--orange-text);
 }
 .export-processing {
-  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-1);
 }
-.export-processing summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--muted);
-  user-select: none;
-}
-.export-processing-badge {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  font-size: 11px;
-}
-.export-processing-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 0 10px 10px;
+.export-processing .four-column-fields {
+  margin-bottom: 0;
 }
 .export-processing-toggles {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 18px;
+  gap: 8px 16px;
+}
+.export-processing-toggles .toggle-field {
+  margin: 0;
+  white-space: nowrap;
+}
+.export-trim-padding {
+  width: 110px;
+}
+.export-trim-padding .stack-field {
+  margin: 0;
+}
+.export-meta-state {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .export-grid {
   display: grid;

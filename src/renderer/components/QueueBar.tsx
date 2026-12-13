@@ -224,7 +224,7 @@ export function QueueJobs() {
           {queued && orderNumber !== 1 && (
             <button
               className="link-button"
-              title="실행 순서 맨 앞으로 이동"
+              title="맨 앞으로 이동"
               onClick={() => void queueCommands.prioritize([job.id])}
             >
               맨 앞으로

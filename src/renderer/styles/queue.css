@@ -106,7 +106,7 @@
   margin: -6px -14px 6px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--line);
-  background: var(--accent-bg);
+  background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg-2);
   font-size: 12px;
 }
 .queue-group + .queue-group {
@@ -122,7 +122,7 @@
 }
 .queue-item {
   display: grid;
-  grid-template-columns: auto 96px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(72px, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 10px;
   padding: 6px 8px;
