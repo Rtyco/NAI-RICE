@@ -7,7 +7,11 @@ import { generationEnqueueRequestSchema } from '../../src/core/validation/schema
 import type { GenerationEnqueueResult, TokenStatus } from '../../src/shared/ipc';
 
 type Queue = {
-  enqueue(jobs: GenerationJobSnapshot[], anlasEstimates?: number[]): Promise<QueueSnapshot>;
+  enqueue(
+    jobs: GenerationJobSnapshot[],
+    anlasEstimates?: number[],
+    options?: { front?: boolean },
+  ): Promise<QueueSnapshot>;
 };
 
 /** 없으면 인코딩 비용을 따지지 않는다. */
@@ -21,10 +25,10 @@ type Account = {
   token(): Promise<string>;
 };
 
-function parseJobs(request: unknown): GenerationJobSnapshot[] {
+function parseEnqueue(request: unknown): { jobs: GenerationJobSnapshot[]; front?: boolean } {
   const parsed = generationEnqueueRequestSchema.safeParse(request);
   if (!parsed.success) throw new Error('생성 작업 형식이 올바르지 않습니다.');
-  return parsed.data.jobs;
+  return parsed.data;
 }
 
 /** 렌더러를 믿지 않아 작업을 스키마로 확인하고 예상 Anlas도 직접 계산한다. */
@@ -71,7 +75,7 @@ export class GenerationRequests {
 
   /** 큐에 넣기 전 확인용. 이어 붙는 다듬기·구분선 지우기까지 더한다. */
   async estimate(request: unknown): Promise<number> {
-    const jobs = parseJobs(request);
+    const { jobs } = parseEnqueue(request);
     const account = this.account.latest;
     const estimates = await this.estimates(jobs);
     return jobs.reduce(
@@ -81,9 +85,13 @@ export class GenerationRequests {
   }
 
   async enqueue(request: unknown): Promise<GenerationEnqueueResult> {
-    const jobs = parseJobs(request);
+    const { jobs, front } = parseEnqueue(request);
     const estimates = await this.estimates(jobs);
     await this.account.token();
-    return { snapshot: toQueueView(await this.queue.enqueue(jobs, estimates)) };
+    return {
+      snapshot: toQueueView(
+        await this.queue.enqueue(jobs, estimates, front ? { front } : undefined),
+      ),
+    };
   }
 }

@@ -21,8 +21,16 @@ export const queueCommands = {
   resume: () => update('큐를 재개하는 중', () => queueApi().resumeQueue()),
   pause: () => update('큐를 일시 중지하는 중', () => queueApi().pauseQueue()),
   retryFailed: () => update('재시도를 등록하는 중', () => queueApi().retryFailed()),
+  retryJobs: (jobIds: string[]) =>
+    update('선택한 작업을 재시도하는 중', () => queueApi().retryJobs(jobIds)),
   cancel: (jobId: string) => update('작업을 취소하는 중', () => queueApi().cancelQueue(jobId)),
+  cancelMany: (jobIds: string[]) =>
+    update('선택한 작업을 취소하는 중', () => queueApi().cancelJobs(jobIds)),
   cancelAll: () => update('모두 취소하는 중', () => queueApi().cancelQueue()),
+  reorder: (jobIds: string[], beforeJobId: string | null) =>
+    update('큐 순서를 바꾸는 중', () => queueApi().reorderQueue(jobIds, beforeJobId)),
+  prioritize: (jobIds: string[]) =>
+    update('우선 순위로 옮기는 중', () => queueApi().prioritizeQueue(jobIds)),
   clearFinished: () => update('정리하는 중', () => queueApi().clearFinished()),
 };
 

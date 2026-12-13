@@ -38,6 +38,7 @@ import { buildRefineJobs, freeAutoRefine, projectRefineSettings } from '../core/
 import { validateOutputFilenameTemplate } from '../core/output/OutputFilename';
 import { modelLabel, supportsInpaint } from '../core/providers/NaiModels';
 import { confirmWithSkip } from './components/confirmWithSkip';
+import { confirmDialog } from './components/dialogStack';
 import { patchSettings } from './views/settings/patchSettings';
 import { flushSaves, resolveFreeGeneration, run, toast, useStore } from './store';
 import { libraryApi, queueApi } from './desktop';
@@ -100,6 +101,8 @@ export type GenerateOptions = {
   seed?: number;
   variants?: number;
   comboKey?: string;
+  /** 켜면 대기열 맨 앞(실행 중인 작업 바로 뒤)에 넣는다. */
+  front?: boolean;
 };
 
 async function confirmAnlas(jobs: GenerationJobSnapshot[]): Promise<boolean> {
@@ -122,9 +125,16 @@ async function confirmAnlas(jobs: GenerationJobSnapshot[]): Promise<boolean> {
 }
 
 /** 씬 상세·자유 생성은 이미지 칸에 생성 대기 수가 보여, 알림이 생성 버튼만 가린다. */
-async function enqueue(jobs: GenerationJobSnapshot[], message: string): Promise<void> {
+async function enqueue(
+  jobs: GenerationJobSnapshot[],
+  message: string,
+  options?: { front?: boolean },
+): Promise<void> {
   if (!(await confirmAnlas(jobs))) return;
-  const result = await queueApi().enqueueGeneration({ jobs });
+  const result = await queueApi().enqueueGeneration({
+    jobs,
+    ...(options?.front ? { front: true } : {}),
+  });
   useStore.setState({ queue: result.snapshot });
   const { view, detailEmotionId } = useStore.getState();
   const onStage = (job: GenerationJobSnapshot) =>
@@ -177,21 +187,34 @@ async function projectJobInput(
   };
 }
 
-function enqueueProjectJobs(
+function decorateProjectJobs(
   resolved: ResolvedProject,
   jobs: GenerationJobSnapshot[],
-): Promise<void> {
-  if (!jobs.length) throw new Error('생성할 씬이 없습니다. 프롬프트가 있는 씬을 선택하십시오.');
+): GenerationJobSnapshot[] {
   const { project } = resolved;
+  let next = jobs;
   if (project.autoRefine) {
     const refine = projectRefineSettings(project, resolved.preset, resolved.reference);
-    jobs = jobs.map((job) => ({ ...job, refine }));
+    next = next.map((job) => ({ ...job, refine }));
   }
   if (autoLineFixOn(project)) {
     const lineFix = useStore.getState().library!.settings.lineFix;
-    jobs = jobs.map((job) => ({ ...job, lineFix }));
+    next = next.map((job) => ({ ...job, lineFix }));
   }
-  return enqueue(jobs, `${jobs.length}개의 작업을 생성 큐에 등록했습니다.`);
+  return next;
+}
+
+function enqueueProjectJobs(
+  resolved: ResolvedProject,
+  jobs: GenerationJobSnapshot[],
+  options?: { front?: boolean },
+): Promise<void> {
+  if (!jobs.length) throw new Error('생성할 씬이 없습니다. 프롬프트가 있는 씬을 선택하십시오.');
+  const decorated = decorateProjectJobs(resolved, jobs);
+  const label = options?.front
+    ? `${decorated.length}개의 작업을 큐 맨 앞에 등록했습니다.`
+    : `${decorated.length}개의 작업을 생성 큐에 등록했습니다.`;
+  return enqueue(decorated, label, options);
 }
 
 export function generateEmotions(
@@ -210,7 +233,90 @@ export function generateEmotions(
             reference,
             input: await libraryApi().prepareInputs(projectId, reference),
           });
-    await enqueueProjectJobs(resolved, jobs);
+    await enqueueProjectJobs(resolved, jobs, { front: options.front });
+  }).then(() => undefined);
+}
+
+/** 여러 작업의 체크된 씬을 한꺼번에 큐에 등록한다. 예상 Anlas는 합산해 한 번만 확인한다. */
+export function generateProjects(projectIds: string[]): Promise<void> {
+  return run('여러 작업의 생성을 준비하는 중', async () => {
+    await flushSaves();
+    const state = useStore.getState();
+    const library = state.library;
+    if (!library) return;
+    if (!state.token.stored) throw new Error('설정(⚙)에서 NovelAI 토큰을 먼저 저장하십시오.');
+    const templateError = validateOutputFilenameTemplate(library.settings.outputFilenameTemplate);
+    if (templateError) throw new Error(`결과 파일명 규칙 오류: ${templateError}`);
+
+    const allJobs: GenerationJobSnapshot[] = [];
+    const skipped: string[] = [];
+    let readyProjects = 0;
+
+    for (const projectId of projectIds) {
+      const project = library.projects.find((item) => item.id === projectId);
+      if (!project) continue;
+      const resolved = resolveProject(library, project);
+      if (resolved.missing.length) {
+        skipped.push(`${project.name} (${resolved.missing.join(', ')} 없음)`);
+        continue;
+      }
+      const excluded = new Set(project.excludedEmotionIds);
+      const emotionIds = resolved
+        .emotionSet!.emotions.filter(
+          (emotion) => !excluded.has(emotion.id) && hasScenePrompt(emotion),
+        )
+        .map((emotion) => emotion.id);
+      if (!emotionIds.length) {
+        skipped.push(`${project.name} (생성할 씬 없음)`);
+        continue;
+      }
+      const common = {
+        project,
+        preset: resolved.preset!,
+        characters: jobCharacters(resolved.characters),
+        emotionSet: resolved.emotionSet!,
+        emotionIds,
+        settings: library.settings,
+        pieceSets: library.pieceSets,
+        aid: await prepareAid(library, project, project.id),
+      };
+      const jobs =
+        project.mode === 'txt2img'
+          ? buildTxt2ImgJobs(common)
+          : buildJobs({
+              ...common,
+              reference: resolved.reference!,
+              input: await libraryApi().prepareInputs(project.id, resolved.reference!),
+            });
+      if (!jobs.length) {
+        skipped.push(`${project.name} (생성할 조합 없음)`);
+        continue;
+      }
+      allJobs.push(...decorateProjectJobs(resolved, jobs));
+      readyProjects += 1;
+    }
+
+    if (!allJobs.length) {
+      throw new Error(
+        skipped.length
+          ? `생성할 수 있는 작업이 없습니다.\n${skipped.join('\n')}`
+          : '생성할 작업이 없습니다.',
+      );
+    }
+
+    if (skipped.length) {
+      const proceed = await confirmDialog({
+        title: '일부 작업 제외 후 일괄 생성',
+        message: `다음 작업은 준비되지 않아 제외됩니다:\n${skipped.join('\n')}\n\n나머지 ${readyProjects}개 작업(${allJobs.length}건)을 큐에 등록하시겠습니까?`,
+        confirmLabel: '생성',
+      });
+      if (!proceed) return;
+    }
+
+    await enqueue(
+      allJobs,
+      `${readyProjects}개 작업의 ${allJobs.length}건을 생성 큐에 등록했습니다.`,
+    );
   }).then(() => undefined);
 }
 
@@ -230,7 +336,9 @@ export function generateSceneImg2Img(
       Boolean(scene?.inpaint),
       common.preset.generation.model,
     );
-    await enqueueProjectJobs(resolved, buildSceneImg2ImgJobs({ ...common, image }));
+    await enqueueProjectJobs(resolved, buildSceneImg2ImgJobs({ ...common, image }), {
+      front: options.front,
+    });
   }).then(() => undefined);
 }
 

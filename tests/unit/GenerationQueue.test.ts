@@ -443,4 +443,97 @@ describe('GenerationQueue 실패 처리', () => {
     expect(overlapped).toBe(false);
     expect(activeId).toBe('a1');
   }, 20_000);
+
+  it('여러 작업을 한꺼번에 취소하고, 순서를 바꾸고, 맨 앞으로 옮길 수 있어', async () => {
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    root = await mkdtemp(path.join(os.tmpdir(), 'queue-'));
+    const library = new Library(root);
+    await library.load();
+    const png = await sharp({
+      create: { width: 64, height: 64, channels: 4, background: '#00ff00' },
+    })
+      .png()
+      .toBuffer();
+    let signalStart!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signalStart = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const queue = new GenerationQueue({
+      persistencePath: path.join(root, 'queue.json'),
+      library,
+      provider: {
+        generate: async ({ job }) => {
+          order.push(job.id);
+          if (job.id === 'a') {
+            signalStart();
+            await gate;
+          }
+          return [png];
+        },
+      },
+      token: async () => 'token',
+      emit: () => undefined,
+      onRecord: () => undefined,
+    });
+    await queue.initialize();
+    queues.push(queue);
+
+    await queue.enqueue([textJob('a'), textJob('b'), textJob('c'), textJob('d'), textJob('e')]);
+    await started;
+
+    // d, e를 b 앞으로 이동 → a(실행 중), d, e, b, c
+    await queue.reorder(['d', 'e'], 'b');
+    expect(queue.getSnapshot().jobs.map((item) => item.id)).toEqual(['a', 'd', 'e', 'b', 'c']);
+
+    // c를 맨 앞으로 이동 → a(실행 중), c, d, e, b
+    await queue.prioritize(['c']);
+    expect(queue.getSnapshot().jobs.map((item) => item.id)).toEqual(['a', 'c', 'd', 'e', 'b']);
+
+    // front 옵션으로 f를 맨 앞에 추가 → a(실행 중), f, c, d, e, b
+    await queue.enqueue([textJob('f')], undefined, { front: true });
+    expect(queue.getSnapshot().jobs.map((item) => item.id)).toEqual(['a', 'f', 'c', 'd', 'e', 'b']);
+
+    // d와 b를 일괄 취소
+    await queue.cancelMany(['d', 'b']);
+    expect(
+      queue
+        .getSnapshot()
+        .jobs.filter((item) => item.status === 'cancelled')
+        .map((item) => item.id),
+    ).toEqual(['d', 'b']);
+
+    releaseFirst();
+    await until(() =>
+      queue
+        .getSnapshot()
+        .jobs.every((item) => item.status === 'completed' || item.status === 'cancelled'),
+    );
+    expect(order).toEqual(['a', 'f', 'c', 'e']);
+  });
+
+  it('실패한 작업 중 선택한 것만 골라 재시도할 수 있어', async () => {
+    const { queue } = await runningQueue(
+      [
+        new NaiApiError('unsupported-request', '실패1'),
+        new NaiApiError('unsupported-request', '실패2'),
+        'ok',
+      ],
+      undefined,
+      undefined,
+      1,
+    );
+    await queue.enqueue([textJob('a'), textJob('b')]);
+    await until(() => queue.getSnapshot().jobs.every((item) => item.status === 'failed'));
+
+    await queue.retryJobs(['b']);
+    await until(
+      () => queue.getSnapshot().jobs.find((item) => item.id === 'b')?.status === 'completed',
+    );
+    expect(queue.getSnapshot().jobs.find((item) => item.id === 'a')?.status).toBe('failed');
+    expect(queue.getSnapshot().jobs.find((item) => item.id === 'b')?.status).toBe('completed');
+  });
 });

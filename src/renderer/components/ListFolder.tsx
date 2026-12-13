@@ -55,6 +55,8 @@ export function ListFolder(props: {
   onRename: (name: string) => void;
   onUngroup: () => void;
   onPickAll: () => void;
+  /** 작업 폴더만 */
+  onBatchGenerate?: () => void;
   startDrag: () => DragPayload;
   endDrag: () => void;
   onDrop: (payload: DragPayload) => void;
@@ -89,6 +91,15 @@ export function ListFolder(props: {
             { label: folded ? '펼치기' : '접기', accessKey: 'F', onSelect: toggle },
             { label: '이름 바꾸기', accessKey: 'M', onSelect: () => props.setRenaming(true) },
             { label: '안의 항목 모두 선택', accessKey: 'A', onSelect: props.onPickAll },
+            ...(props.onBatchGenerate
+              ? [
+                  {
+                    label: '폴더 내 작업 일괄 생성',
+                    accessKey: 'B',
+                    onSelect: props.onBatchGenerate,
+                  },
+                ]
+              : []),
             'divider',
             ...folderColorMenu(props.scope, props.name, color),
             'divider',

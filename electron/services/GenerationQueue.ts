@@ -117,10 +117,30 @@ export class GenerationQueue {
     return structuredClone(this.snapshot);
   }
 
-  /** `anlasEstimates`는 표시용. */
-  async enqueue(jobs: GenerationJobSnapshot[], anlasEstimates?: number[]): Promise<QueueSnapshot> {
-    this.snapshot.jobs.push(...this.queued(jobs, anlasEstimates));
+  /** `anlasEstimates`는 표시용. `front`면 실행 중인 작업 바로 뒤(대기열 맨 앞)에 넣는다. */
+  async enqueue(
+    jobs: GenerationJobSnapshot[],
+    anlasEstimates?: number[],
+    options?: { front?: boolean },
+  ): Promise<QueueSnapshot> {
+    const added = this.queued(jobs, anlasEstimates);
+    if (options?.front) {
+      const insertAt = this.firstQueuedIndex();
+      this.snapshot.jobs.splice(insertAt, 0, ...added);
+    } else {
+      this.snapshot.jobs.push(...added);
+    }
     return this.run();
+  }
+
+  /** 첫 대기 작업의 위치. 대기 작업이 없으면 실행 중인 작업 바로 뒤(없으면 끝). */
+  private firstQueuedIndex(): number {
+    const queuedAt = this.snapshot.jobs.findIndex((job) => job.status === 'queued');
+    if (queuedAt >= 0) return queuedAt;
+    const runningAt = this.snapshot.jobs.findIndex(
+      (job) => job.status === 'generating' || job.status === 'retry_wait',
+    );
+    return runningAt >= 0 ? runningAt + 1 : this.snapshot.jobs.length;
   }
 
   private queued(jobs: GenerationJobSnapshot[], anlasEstimates?: number[]): QueuedGenerationJob[] {
@@ -170,9 +190,60 @@ export class GenerationQueue {
     return this.getSnapshot();
   }
 
+  async cancelMany(jobIds: string[]): Promise<QueueSnapshot> {
+    const targets = new Set(jobIds);
+    let touched = false;
+    for (const job of this.snapshot.jobs) {
+      if (!targets.has(job.id)) continue;
+      if (cancelJob(job)) touched = true;
+    }
+    if (this.activeJobId && targets.has(this.activeJobId)) this.stopActive();
+    if (touched) await this.commit();
+    return this.getSnapshot();
+  }
+
+  /** 선택한 대기 작업을 지정한 대기 작업 앞(`null`이면 맨 끝)으로 묶어 옮긴다. */
+  async reorder(jobIds: string[], beforeJobId: string | null): Promise<QueueSnapshot> {
+    const picked = new Set(jobIds);
+    const moving = this.snapshot.jobs.filter(
+      (job) => job.status === 'queued' && picked.has(job.id),
+    );
+    if (!moving.length) return this.getSnapshot();
+    const movingIds = new Set(moving.map((job) => job.id));
+    const remaining = this.snapshot.jobs.filter((job) => !movingIds.has(job.id));
+    const targetIndex =
+      beforeJobId !== null
+        ? remaining.findIndex((job) => job.id === beforeJobId && job.status === 'queued')
+        : -1;
+    const insertAt = targetIndex >= 0 ? targetIndex : remaining.length;
+    remaining.splice(insertAt, 0, ...moving);
+    this.snapshot.jobs = remaining;
+    await this.commit();
+    return this.getSnapshot();
+  }
+
+  /** 선택한 대기 작업을 실행 순서 맨 앞으로 옮긴다. */
+  async prioritize(jobIds: string[]): Promise<QueueSnapshot> {
+    const picked = new Set(jobIds);
+    const firstOther = this.snapshot.jobs.find(
+      (job) => job.status === 'queued' && !picked.has(job.id),
+    );
+    if (!firstOther) return this.getSnapshot();
+    return this.reorder(jobIds, firstOther.id);
+  }
+
   retryFailed(): Promise<QueueSnapshot> {
     for (const job of this.snapshot.jobs) resetForRetry(job);
     return this.run();
+  }
+
+  retryJobs(jobIds: string[]): Promise<QueueSnapshot> {
+    const targets = new Set(jobIds);
+    let reset = false;
+    for (const job of this.snapshot.jobs) {
+      if (targets.has(job.id) && resetForRetry(job)) reset = true;
+    }
+    return reset ? this.run() : Promise.resolve(this.getSnapshot());
   }
 
   async clearFinished(): Promise<QueueSnapshot> {

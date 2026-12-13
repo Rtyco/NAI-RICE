@@ -1,4 +1,5 @@
 import type { Emotion, EmotionSet, GenerationSummary } from '../core/domain/types';
+import { isActive } from '../core/jobs/JobLifecycle';
 import { generationKindFor, hasScenePrompt, projectsUsing } from '../core/model/defaults';
 import {
   addEmotion,
@@ -199,6 +200,7 @@ export function emotionMenu(
             }),
       ),
   };
+  const hasActiveQueue = useStore.getState().queue.jobs.some((job) => isActive(job.status));
   // 보기, 생성, 씬 고치기, 대표 이미지, 지우기 순
   return [
     { label: '열기', accessKey: 'O', onSelect: () => openEmotion(emotion.id) },
@@ -210,6 +212,16 @@ export function emotionMenu(
       disabled: !hasScenePrompt(emotion),
       onSelect: () => void generateEmotions(projectId, [emotion.id]),
     },
+    ...(hasActiveQueue
+      ? [
+          {
+            label: '큐 맨 앞에 생성',
+            accessKey: 'Q',
+            disabled: !hasScenePrompt(emotion),
+            onSelect: () => void generateEmotions(projectId, [emotion.id], { front: true }),
+          },
+        ]
+      : []),
     {
       label: excluded ? '일괄 생성에 포함' : '일괄 생성에서 제외',
       accessKey: excluded ? 'B' : 'X',
@@ -328,6 +340,7 @@ export function emotionsMenu(projectId: string, set: EmotionSet, emotions: Emoti
     .filter((record): record is GenerationSummary => Boolean(record));
   const setExcluded = (exclude: boolean) =>
     updateProject(projectId, (current) => setEmotionsExcluded(current, ids, exclude));
+  const hasActiveQueue = state.queue.jobs.some((job) => isActive(job.status));
   return [
     { heading: `선택한 씬 ${emotions.length}개` },
     {
@@ -336,6 +349,16 @@ export function emotionsMenu(projectId: string, set: EmotionSet, emotions: Emoti
       disabled: !ready.length,
       onSelect: () => void generateEmotions(projectId, ready),
     },
+    ...(hasActiveQueue
+      ? [
+          {
+            label: '선택한 씬 큐 맨 앞에 생성',
+            accessKey: 'Q',
+            disabled: !ready.length,
+            onSelect: () => void generateEmotions(projectId, ready, { front: true }),
+          },
+        ]
+      : []),
     {
       label: '일괄 생성에 포함',
       accessKey: 'B',

@@ -5,6 +5,8 @@ import {
   exportRequestSchema,
   packageResultsRequestSchema,
   projectPackageRequestSchema,
+  queueJobIdsSchema,
+  queueReorderRequestSchema,
   sdStudioPackageRequestSchema,
   sdStudioResultsRequestSchema,
   sheetExportRequestSchema,
@@ -239,7 +241,20 @@ export function registerIpc(services: AppServices): void {
   ipcMain.handle('generation:cancel', async (_event, jobId?: string) =>
     toQueueView(await queue.cancel(jobId)),
   );
+  ipcMain.handle('generation:cancel-many', async (_event, jobIds: unknown) =>
+    toQueueView(await queue.cancelMany(queueJobIdsSchema.parse(jobIds))),
+  );
+  ipcMain.handle('generation:reorder', async (_event, request: unknown) => {
+    const { jobIds, beforeJobId } = queueReorderRequestSchema.parse(request);
+    return toQueueView(await queue.reorder(jobIds, beforeJobId));
+  });
+  ipcMain.handle('generation:prioritize', async (_event, jobIds: unknown) =>
+    toQueueView(await queue.prioritize(queueJobIdsSchema.parse(jobIds))),
+  );
   ipcMain.handle('generation:retry-failed', async () => toQueueView(await queue.retryFailed()));
+  ipcMain.handle('generation:retry-jobs', async (_event, jobIds: unknown) =>
+    toQueueView(await queue.retryJobs(queueJobIdsSchema.parse(jobIds))),
+  );
   ipcMain.handle('generation:clear-finished', async () => toQueueView(await queue.clearFinished()));
 
   ipcMain.handle('storage:usage', async () => ({

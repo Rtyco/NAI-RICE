@@ -64,12 +64,12 @@ const SHORTCUTS: Array<{ title: string; keys: Array<[string, string]> }> = [
     ],
   },
   {
-    title: '다중 선택 (갤러리·결과·라이브러리 목록)',
+    title: '다중 선택 (갤러리·결과·라이브러리·생성 큐)',
     keys: [
       ['Ctrl+A', '모두 선택'],
       ['Ctrl+D / Esc', '선택 해제'],
       ['Ctrl+클릭 / Shift+클릭', '개별·범위 선택'],
-      ['Delete', '선택한 항목 삭제'],
+      ['Delete', '선택한 항목 삭제 (생성 큐에서는 선택 취소)'],
     ],
   },
   {

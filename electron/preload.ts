@@ -94,7 +94,12 @@ const api: DesktopApi = {
   pauseQueue: () => ipcRenderer.invoke('generation:pause'),
   resumeQueue: () => ipcRenderer.invoke('generation:resume'),
   cancelQueue: (jobId) => ipcRenderer.invoke('generation:cancel', jobId),
+  cancelJobs: (jobIds) => ipcRenderer.invoke('generation:cancel-many', jobIds),
+  reorderQueue: (jobIds, beforeJobId) =>
+    ipcRenderer.invoke('generation:reorder', { jobIds, beforeJobId }),
+  prioritizeQueue: (jobIds) => ipcRenderer.invoke('generation:prioritize', jobIds),
   retryFailed: () => ipcRenderer.invoke('generation:retry-failed'),
+  retryJobs: (jobIds) => ipcRenderer.invoke('generation:retry-jobs', jobIds),
   clearFinished: () => ipcRenderer.invoke('generation:clear-finished'),
   storageUsage: () => ipcRenderer.invoke('storage:usage'),
   measureGenerations: (id, generationIds) =>

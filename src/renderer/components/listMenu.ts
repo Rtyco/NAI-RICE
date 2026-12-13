@@ -2,6 +2,8 @@ import type { MenuItem } from './contextMenuStore';
 
 export type ListMenuActions = {
   open: () => void;
+  /** 작업만 */
+  batchGenerate?: () => void;
   /** 없으면 이름 바꾸기를 막는다(사이드바를 접었을 때). */
   rename?: () => void;
   duplicate: () => void;
@@ -24,6 +26,18 @@ export type ListMenuActions = {
 export function listMenu(actions: ListMenuActions): MenuItem[] {
   return [
     { label: '열기', accessKey: 'O', onSelect: actions.open },
+    ...(actions.batchGenerate
+      ? [
+          {
+            label:
+              actions.pickedCount > 1
+                ? `선택한 ${actions.pickedCount}개 작업 일괄 생성`
+                : '이 작업 생성',
+            accessKey: 'B',
+            onSelect: actions.batchGenerate,
+          },
+        ]
+      : []),
     {
       label: '이름 바꾸기',
       accessKey: 'M',

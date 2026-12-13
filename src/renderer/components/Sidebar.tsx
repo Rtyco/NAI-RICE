@@ -28,6 +28,7 @@ import {
   projectAvatarUrl,
   projectExportMenu,
 } from '../projectOps';
+import { generateProjects } from '../actions';
 import { SECTIONS } from '../sections';
 import { sidebarStageOf, useLayout } from '../layout';
 import {
@@ -334,6 +335,12 @@ export function Sidebar() {
         rename={(name) => updateProject(project.id, (current) => ({ ...current, name }))}
         remove={() => void deleteProject(project)}
         menu={{
+          batchGenerate: () =>
+            void generateProjects(
+              picked && selection.selected.size > 1
+                ? projects.filter((item) => selection.selected.has(item.id)).map((item) => item.id)
+                : [project.id],
+            ),
           duplicate: () => duplicateProject(project),
           exports: projectExportMenu(project),
           folder: () => openProjectFolder(project.id),
@@ -430,6 +437,9 @@ export function Sidebar() {
                         updateLibrary((current) => ungroupFolder(current, 'projects', row.name))
                       }
                       onPickAll={() => selection.selectAll(row.items.map((item) => item.id))}
+                      onBatchGenerate={() =>
+                        void generateProjects(row.items.map((item) => item.id))
+                      }
                       startDrag={() => {
                         const ids = row.items.map((item) => item.id);
                         setDragging(ids);

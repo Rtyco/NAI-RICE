@@ -153,6 +153,8 @@ export type TokenStatus = AccountState & {
 /** 예상 Anlas는 메인 프로세스가 계산한다. */
 export type GenerationEnqueueRequest = {
   jobs: GenerationJobSnapshot[];
+  /** 켜면 현재 실행 중인 작업 바로 뒤에 끼워 넣는다. */
+  front?: boolean;
 };
 
 export type GenerationEnqueueResult = {
@@ -354,7 +356,11 @@ export type QueueApi = {
   pauseQueue: () => Promise<QueueView>;
   resumeQueue: () => Promise<QueueView>;
   cancelQueue: (jobId?: string) => Promise<QueueView>;
+  cancelJobs: (jobIds: string[]) => Promise<QueueView>;
+  reorderQueue: (jobIds: string[], beforeJobId: string | null) => Promise<QueueView>;
+  prioritizeQueue: (jobIds: string[]) => Promise<QueueView>;
   retryFailed: () => Promise<QueueView>;
+  retryJobs: (jobIds: string[]) => Promise<QueueView>;
   clearFinished: () => Promise<QueueView>;
   onQueueUpdate: (listener: (snapshot: QueueView) => void) => () => void;
   onGenerationAdded: (listener: (record: GenerationSummary) => void) => () => void;
