@@ -836,3 +836,6 @@ textarea.syntax-input::selection {
 .tag-cat-6 .tag-suggest-name {
   color: var(--teal-text);
 }
+.tag-piece .tag-suggest-name {
+  color: var(--accent-text);
+}

@@ -18,6 +18,13 @@ import {
   type TagQuery,
 } from '../../core/prompts/TagSearch';
 import { findRanges, type TextRange } from '../../core/prompts/PromptFind';
+import {
+  pieceQueryAt,
+  searchPieces,
+  type PieceMatch,
+  type PieceQuery,
+} from '../../core/prompts/PieceSuggest';
+import { adjustPromptWeight } from '../../core/prompts/PromptWeight';
 import { tagPieces, type TagPiece } from '../../core/prompts/PromptComposer';
 import { useFind } from '../find';
 import { useStore } from '../store';
@@ -181,7 +188,9 @@ function pointAt(layer: HTMLElement, offset: number): DOMRect | null {
   return null;
 }
 
-type Suggestions = { query: TagQuery; caret: number; matches: TagMatch[]; active: number };
+type Suggestions =
+  | { kind: 'tag'; query: TagQuery; caret: number; matches: TagMatch[]; active: number }
+  | { kind: 'piece'; query: PieceQuery; caret: number; matches: PieceMatch[]; active: number };
 
 const CATEGORY_LABELS: Record<number, string> = {
   0: '일반',
@@ -196,12 +205,14 @@ const CATEGORY_LABELS: Record<number, string> = {
 function TagSuggestions({
   layer,
   suggestions,
-  onPick,
+  onPickTag,
+  onPickPiece,
   onHover,
 }: {
   layer: HTMLElement | null;
   suggestions: Suggestions;
-  onPick: (match: TagMatch) => void;
+  onPickTag: (match: TagMatch) => void;
+  onPickPiece: (match: PieceMatch) => void;
   onHover: (index: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -231,28 +242,49 @@ function TagSuggestions({
       style={position ?? { left: -9999, top: -9999 }}
       onMouseDown={(event) => event.preventDefault()}
     >
-      {suggestions.matches.map((match, index) => (
-        <div
-          key={match.tag.name + match.tag.category}
-          role="option"
-          aria-selected={index === suggestions.active}
-          className={`tag-suggest-item tag-cat-${match.tag.category} ${index === suggestions.active ? 'active' : ''}`}
-          title={CATEGORY_LABELS[match.tag.category]}
-          onMouseMove={() => index !== suggestions.active && onHover(index)}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            onPick(match);
-          }}
-        >
-          <span className="tag-suggest-name">
-            {tagText(match.tag)}
-            {match.alias && <small> ← {match.alias}</small>}
-          </span>
-          <small className="tag-suggest-count">
-            {match.tag.category === 6 ? 'NAI' : formatTagCount(match.tag.count)}
-          </small>
-        </div>
-      ))}
+      {suggestions.kind === 'tag'
+        ? suggestions.matches.map((match, index) => (
+            <div
+              key={match.tag.name + match.tag.category}
+              role="option"
+              aria-selected={index === suggestions.active}
+              className={`tag-suggest-item tag-cat-${match.tag.category} ${index === suggestions.active ? 'active' : ''}`}
+              title={CATEGORY_LABELS[match.tag.category]}
+              onMouseMove={() => index !== suggestions.active && onHover(index)}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                onPickTag(match);
+              }}
+            >
+              <span className="tag-suggest-name">
+                {tagText(match.tag)}
+                {match.alias && <small> ← {match.alias}</small>}
+              </span>
+              <small className="tag-suggest-count">
+                {match.tag.category === 6 ? 'NAI' : formatTagCount(match.tag.count)}
+              </small>
+            </div>
+          ))
+        : suggestions.matches.map((match, index) => (
+            <div
+              key={match.ref}
+              role="option"
+              aria-selected={index === suggestions.active}
+              className={`tag-suggest-item tag-piece ${index === suggestions.active ? 'active' : ''}`}
+              title={match.preview || match.ref}
+              onMouseMove={() => index !== suggestions.active && onHover(index)}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                onPickPiece(match);
+              }}
+            >
+              <span className="tag-suggest-name">
+                {`<${match.ref}>`}
+                {match.preview && <small> {match.preview}</small>}
+              </span>
+              <small className="tag-suggest-count">{match.multi ? '무작위' : '조각'}</small>
+            </div>
+          ))}
     </div>,
     document.body,
   );
@@ -326,8 +358,42 @@ export function PromptTextarea({
     setSuggestions(null);
   };
 
+  const replaceRange = (
+    start: number,
+    end: number,
+    insert: string,
+    selection?: { start: number; end: number },
+  ) => {
+    const textarea = area.current;
+    if (!textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    inserting.current = true;
+    // execCommand여야 Ctrl+Z로 되돌릴 수 있다.
+    const done = document.execCommand('insertText', false, insert);
+    inserting.current = false;
+    const nextStart = selection?.start ?? start + insert.length;
+    const nextEnd = selection?.end ?? nextStart;
+    if (!done) {
+      onChange(textarea.value.slice(0, start) + insert + textarea.value.slice(end));
+      requestAnimationFrame(() => textarea.setSelectionRange(nextStart, nextEnd));
+    } else if (selection) {
+      textarea.setSelectionRange(nextStart, nextEnd);
+    }
+  };
+
   const suggestFor = (text: string, position: number) => {
     const id = ++request.current;
+    const pieceQuery = pieceQueryAt(text, position);
+    if (pieceQuery) {
+      const matches = searchPieces(pieceSets, pieceQuery.text);
+      setSuggestions(
+        matches.length
+          ? { kind: 'piece', query: pieceQuery, caret: position, matches, active: 0 }
+          : null,
+      );
+      return;
+    }
     const query = autocomplete ? tagQueryAt(text, position) : null;
     const normalized = query ? normalizeTagQuery(query.text) : '';
     const artistMode = normalized.startsWith('artist:');
@@ -339,30 +405,31 @@ export function PromptTextarea({
     void searchTags(query.text)
       .then((matches) => {
         if (id !== request.current) return;
-        setSuggestions(matches.length ? { query, caret: position, matches, active: 0 } : null);
+        setSuggestions(
+          matches.length ? { kind: 'tag', query, caret: position, matches, active: 0 } : null,
+        );
       })
       .catch(() => setSuggestions(null));
   };
 
-  const pick = (match: TagMatch) => {
+  const pickTag = (match: TagMatch) => {
     const textarea = area.current;
-    if (!textarea || !suggestions) return;
+    if (!textarea || suggestions?.kind !== 'tag') return;
     const { start, end } = suggestions.query;
     const picked = tagText(match.tag);
     const insert = picked + separatorAfter(textarea.value, end, picked);
     closeSuggestions();
-    textarea.focus();
-    textarea.setSelectionRange(start, end);
-    inserting.current = true;
-    // execCommand여야 Ctrl+Z로 되돌릴 수 있다.
-    const done = document.execCommand('insertText', false, insert);
-    inserting.current = false;
-    if (!done) {
-      onChange(textarea.value.slice(0, start) + insert + textarea.value.slice(end));
-      requestAnimationFrame(() =>
-        textarea.setSelectionRange(start + insert.length, start + insert.length),
-      );
-    }
+    replaceRange(start, end, insert);
+  };
+
+  const pickPiece = (match: PieceMatch) => {
+    const textarea = area.current;
+    if (!textarea || suggestions?.kind !== 'piece') return;
+    const { start, end } = suggestions.query;
+    const picked = `<${match.ref}>`;
+    const insert = picked + separatorAfter(textarea.value, end, picked);
+    closeSuggestions();
+    replaceRange(start, end, insert);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -377,7 +444,8 @@ export function PromptTextarea({
       }
       if (plain && (event.key === 'Enter' || event.key === 'Tab')) {
         event.preventDefault();
-        pick(suggestions.matches[suggestions.active]);
+        if (suggestions.kind === 'tag') pickTag(suggestions.matches[suggestions.active]);
+        else pickPiece(suggestions.matches[suggestions.active]);
         return;
       }
       if (event.key === 'Escape') {
@@ -385,6 +453,31 @@ export function PromptTextarea({
         event.preventDefault();
         event.stopPropagation();
         closeSuggestions();
+        return;
+      }
+    }
+    if (
+      event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !event.metaKey &&
+      !event.nativeEvent.isComposing &&
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+    ) {
+      const textarea = event.currentTarget;
+      const edit = adjustPromptWeight(
+        textarea.value,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+        event.key === 'ArrowUp' ? 1 : -1,
+      );
+      if (edit) {
+        event.preventDefault();
+        closeSuggestions();
+        replaceRange(edit.start, edit.end, edit.replacement, {
+          start: edit.selectionStart,
+          end: edit.selectionEnd,
+        });
         return;
       }
     }
@@ -517,7 +610,8 @@ export function PromptTextarea({
           <TagSuggestions
             layer={backdrop.current}
             suggestions={suggestions}
-            onPick={pick}
+            onPickTag={pickTag}
+            onPickPiece={pickPiece}
             onHover={(active) => setSuggestions({ ...suggestions, active })}
           />
         )}

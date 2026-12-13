@@ -84,9 +84,11 @@ const SHORTCUTS: Array<{ title: string; keys: Array<[string, string]> }> = [
     title: '프롬프트 입력',
     keys: [
       ['Ctrl+Enter', '크게 보기 창에서 적용'],
-      ['↑ / ↓', '태그 후보 이동'],
-      ['Tab / Enter', '선택한 태그 입력'],
-      ['Esc', '태그 후보 닫기'],
+      ['<', '프롬프트 조각 자동완성'],
+      ['Ctrl+↑ / Ctrl+↓', '선택한 태그(또는 커서 위치 태그) 가중치 조절'],
+      ['↑ / ↓', '태그·조각 후보 이동'],
+      ['Tab / Enter', '선택한 태그·조각 입력'],
+      ['Esc', '자동완성 후보 닫기'],
     ],
   },
   {
