@@ -26,6 +26,7 @@ export function ResultGrid(props: {
   pending: number;
   scope?: 'detail' | 'free';
   onSingle: () => void;
+  onCompare?: () => void;
 }) {
   const scope = props.scope ?? 'detail';
   const columns = useStore((state) =>
@@ -126,6 +127,16 @@ export function ResultGrid(props: {
             </button>
           ))}
         </span>
+        {props.onCompare && (
+          <button
+            className="icon-button"
+            title="비교 보기 (C)"
+            aria-pressed={false}
+            onClick={props.onCompare}
+          >
+            <Icon name="compare" size={16} />
+          </button>
+        )}
         <button
           className="icon-button active"
           title="한 장씩 보기 (G)"

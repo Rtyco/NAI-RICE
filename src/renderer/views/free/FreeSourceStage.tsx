@@ -79,6 +79,7 @@ export function ResultStage(props: {
   running: string[];
   pending: number;
   onGrid?: () => void;
+  onCompare?: () => void;
   onContextMenu?: (event: MouseEvent) => void;
 }) {
   return (
@@ -87,6 +88,7 @@ export function ResultStage(props: {
       alt={props.alt}
       filmstrip={props.filmstrip}
       onGrid={props.onGrid}
+      onCompare={props.onCompare}
       empty={
         <div className="stage-empty">
           <p>아직 생성된 이미지가 없습니다.</p>

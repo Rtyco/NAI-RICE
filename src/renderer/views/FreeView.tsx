@@ -28,6 +28,8 @@ import { PromptPanelToggle } from '../components/PromptPanel';
 import { AutoRefineToggle } from '../components/RefineChip';
 import { ResultBar } from '../components/ResultActions';
 import { ResultGrid } from '../components/ResultGrid';
+import { CompareStage } from '../components/CompareStage';
+import { useCompare } from '../components/useCompare';
 import { showResultMenu, type ResultAction } from '../components/resultMenu';
 import { Icon } from '../components/Icon';
 import { NumberField, Toggle } from '../components/ui';
@@ -104,6 +106,17 @@ export function FreeView() {
     canDeleteShown: !showSource && !drawing,
   });
   const { selected, setSelectedId } = browser;
+  const compare = useCompare({
+    projectId: FREE_PROJECT_ID,
+    selected,
+    records,
+    pickedIds: browser.picking.selected,
+    enabled: !showSource && !drawing,
+    onEnter: () => {
+      setStage('result');
+      if (showGrid) toggleGrid();
+    },
+  });
   const pending = queue.jobs.filter(
     (job) => job.projectId === FREE_PROJECT_ID && isActive(job.status),
   ).length;
@@ -229,7 +242,11 @@ export function FreeView() {
       labelled={Boolean(image)}
       running={running}
       pending={pending}
-      onGrid={toggleGrid}
+      onGrid={() => {
+        compare.close();
+        toggleGrid();
+      }}
+      onCompare={compare.available ? compare.toggle : undefined}
       onContextMenu={selected && ((event) => showResultMenu(event, resultActions(selected)))}
     />
   );
@@ -363,7 +380,21 @@ export function FreeView() {
                   drawable={free.mode === 'img2img'}
                 />
               )}
-              {showGrid ? (
+              {compare.active && compare.left && compare.right ? (
+                <CompareStage
+                  left={compare.left}
+                  right={compare.right}
+                  targetValue={compare.targetValue}
+                  targetOptions={compare.targetOptions}
+                  onTargetChange={compare.onTargetChange}
+                  onClose={compare.close}
+                  onGrid={() => {
+                    compare.close();
+                    toggleGrid();
+                  }}
+                  filmstrip={records.length > 0}
+                />
+              ) : showGrid ? (
                 <ResultGrid
                   projectId={FREE_PROJECT_ID}
                   records={records}
@@ -373,6 +404,7 @@ export function FreeView() {
                   pending={pending}
                   scope="free"
                   onSingle={toggleGrid}
+                  onCompare={compare.available ? compare.toggle : undefined}
                 />
               ) : (
                 <FreeSourceStage

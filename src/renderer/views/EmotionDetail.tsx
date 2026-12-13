@@ -18,6 +18,8 @@ import { PaletteButton } from '../components/FloatingPalette';
 import { SidePanelLayout } from '../components/SidePanel';
 import { ResultBar } from '../components/ResultActions';
 import { ResultGrid } from '../components/ResultGrid';
+import { CompareStage } from '../components/CompareStage';
+import { useCompare } from '../components/useCompare';
 import { showResultMenu, type ResultAction } from '../components/resultMenu';
 import { useResultBrowser } from '../components/useResultBrowser';
 import { useResultGrid } from '../components/useResultGrid';
@@ -29,6 +31,7 @@ import {
   emotionRecords,
   openEmotion,
   projectMedia,
+  referenceMedia,
   run,
   toast,
   updateProject,
@@ -129,7 +132,10 @@ export function EmotionDetail({
     const onKey = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) return;
       // 여러 장을 고른 동안의 Esc는 useBoxSelection이 처리한다.
-      if (event.key === 'Escape' && !pickedCount) openEmotion(undefined);
+      if (event.key === 'Escape' && !pickedCount) {
+        if (compare.active) compare.close();
+        else openEmotion(undefined);
+      }
       const plain = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
       const dialogOpen = Boolean(document.querySelector('.modal-backdrop'));
       if (plain && event.key.toLowerCase() === 'f' && selected && !dialogOpen)
@@ -201,6 +207,33 @@ export function EmotionDetail({
     });
   };
 
+  const referenceSrc =
+    resolved.reference?.image &&
+    referenceMedia(
+      resolved.reference.id,
+      resolved.reference.image.originalFile,
+      resolved.reference.updatedAt,
+    );
+  const compare = useCompare({
+    projectId: project.id,
+    selected,
+    records,
+    pickedIds: picking.selected,
+    favoriteId,
+    referenceSrc,
+    referenceLabel: resolved.reference?.name
+      ? `참고 · ${resolved.reference.name}`
+      : '인페인트 참고 이미지',
+    enabled: !showSource && !drawing,
+    onEnter: () => {
+      setStage('result');
+      if (showGrid) toggleGrid();
+    },
+    isFavorite: (record) =>
+      hasSlots && record.comboKey ? isComboFavorite(record) : favoriteId === record.id,
+    onToggleFavorite: toggleFavorite,
+  });
+
   const resultActions = (record: GenerationSummary): ResultAction[] => {
     const common = commonResultActions(project.id, record, {
       records,
@@ -234,6 +267,17 @@ export function EmotionDetail({
               group: 'main' as const,
               menuOnly: true,
               onSelect: () => setSceneFavorite(record.id),
+            },
+          ]
+        : []),
+      ...(selected && record.id !== selected.id
+        ? [
+            {
+              label: '현재 결과와 비교',
+              icon: 'compare' as const,
+              group: 'main' as const,
+              menuOnly: true,
+              onSelect: () => compare.compareWith({ kind: 'record', id: record.id }),
             },
           ]
         : []),
@@ -321,7 +365,11 @@ export function EmotionDetail({
       labelled={Boolean(image)}
       running={running}
       pending={pending}
-      onGrid={toggleGrid}
+      onGrid={() => {
+        compare.close();
+        toggleGrid();
+      }}
+      onCompare={compare.available ? compare.toggle : undefined}
       onContextMenu={selected && ((event) => showResultMenu(event, resultActions(selected)))}
     />
   );
@@ -398,7 +446,21 @@ export function EmotionDetail({
               drawable
             />
           )}
-          {showGrid ? (
+          {compare.active && compare.left && compare.right ? (
+            <CompareStage
+              left={compare.left}
+              right={compare.right}
+              targetValue={compare.targetValue}
+              targetOptions={compare.targetOptions}
+              onTargetChange={compare.onTargetChange}
+              onClose={compare.close}
+              onGrid={() => {
+                compare.close();
+                toggleGrid();
+              }}
+              filmstrip={records.length > 0}
+            />
+          ) : showGrid ? (
             <ResultGrid
               projectId={project.id}
               records={records}
@@ -409,6 +471,7 @@ export function EmotionDetail({
               running={running}
               pending={pending}
               onSingle={toggleGrid}
+              onCompare={compare.available ? compare.toggle : undefined}
             />
           ) : (
             <FreeSourceStage

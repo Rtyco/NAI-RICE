@@ -220,6 +220,7 @@ export function ImageStage(props: {
   overlay?: ReactNode;
   filmstrip?: boolean;
   onGrid?: () => void;
+  onCompare?: () => void;
   onContextMenu?: (event: MouseEvent) => void;
 }) {
   const [lightbox, setLightbox] = useState(false);
@@ -255,6 +256,16 @@ export function ImageStage(props: {
               >
                 <Icon name="expand" size={16} />
               </button>
+              {props.onCompare && (
+                <button
+                  className="icon-button"
+                  title="비교 보기 (C)"
+                  aria-pressed={false}
+                  onClick={props.onCompare}
+                >
+                  <Icon name="compare" size={16} />
+                </button>
+              )}
               {props.onGrid && (
                 <button
                   className="icon-button"

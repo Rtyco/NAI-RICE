@@ -354,6 +354,8 @@ const ICONS = {
       <path d="M13 4v16M16 8.5h2M16 12h2M16 15.5h2" />
     </>
   ),
+  // 가운데 분리선과 양쪽 화살표로 A/B 비교를 나타낸다(grid·i2i·swap과 구분).
+  compare: <path d="M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;
