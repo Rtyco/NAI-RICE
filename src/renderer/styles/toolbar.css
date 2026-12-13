@@ -141,8 +141,38 @@
 /* ── 씬 검색 ───────────────────────────────── */
 /* 남는 폭만큼 늘고, 140px도 없으면 보기 단추가 다음 줄로 간다. */
 .scene-search-zone {
-  flex: 1 1 140px;
-  max-width: 240px;
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+.scene-filter {
+  flex: none;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.scene-filter.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.scene-filter-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.gallery-progress {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gallery-progress b {
+  color: var(--text);
+}
+.gallery-empty-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .scene-search {
   display: flex;

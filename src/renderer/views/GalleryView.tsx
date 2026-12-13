@@ -54,16 +54,26 @@ import {
   openLibrary,
   projectMedia,
   saveGalleryScroll,
+  sceneFilterOf,
   sceneQueryOf,
   setGalleryAspect,
   setGalleryColumns,
+  setSceneFilter,
   setSceneQuery,
   updateProject,
   useStore,
 } from '../store';
 import { StreamPreview } from '../components/StreamPreview';
 import { SceneSearch } from '../components/SceneSearch';
-import { matchesScene } from '../sceneSearch';
+import {
+  matchesScene,
+  matchesSceneFilter,
+  SCENE_FILTERS,
+  sceneFilterLabel,
+  sceneProgress,
+  sceneStateFor,
+  type SceneFilter,
+} from '../sceneSearch';
 
 function jobState(jobs: QueueJobView[]): { label: string; tone: string } | null {
   if (jobs.some((job) => job.status === 'generating')) return { label: '생성 중', tone: 'busy' };
@@ -106,6 +116,7 @@ const EmotionCard = memo(function EmotionCard(props: {
   endDrag: () => void;
   dropOn: (payload: DragPayload, targetId: string) => void;
   dragging: boolean;
+  reorderable: boolean;
   picked: boolean;
   /** 방금 씬 상세에서 돌아온 씬 */
   returned: boolean;
@@ -129,12 +140,15 @@ const EmotionCard = memo(function EmotionCard(props: {
     <article
       className={`emotion-card ${included ? '' : 'disabled'} ${over ? 'drop-target' : ''} ${props.dragging ? 'dragging' : ''} ${props.picked ? 'picked' : ''} ${props.returned ? 'returned' : ''}`}
       data-select-id={emotion.id}
-      draggable
+      draggable={props.reorderable}
       onContextMenu={menu}
-      onDragStart={(event) => writeDragPayload(event, DRAG_TYPE, props.startDrag(emotion.id))}
+      onDragStart={(event) => {
+        if (!props.reorderable) return;
+        writeDragPayload(event, DRAG_TYPE, props.startDrag(emotion.id));
+      }}
       onDragEnd={props.endDrag}
       onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
+        if (!props.reorderable || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
         event.preventDefault();
         setOver(true);
       }}
@@ -142,7 +156,7 @@ const EmotionCard = memo(function EmotionCard(props: {
       onDrop={(event) => {
         const payload = readDragPayload(event, DRAG_TYPE);
         setOver(false);
-        if (!payload || payload.ids.includes(emotion.id)) return;
+        if (!props.reorderable || !payload || payload.ids.includes(emotion.id)) return;
         event.preventDefault();
         event.stopPropagation();
         props.dropOn(payload, emotion.id);
@@ -228,11 +242,8 @@ export function GalleryView({
   const aspect = useStore((state) => state.galleryAspect);
   const lastEmotionId = useStore((state) => state.lastEmotionId);
   const query = useStore(sceneQueryOf(project.id));
+  const filter = useStore(sceneFilterOf(project.id));
   const allEmotions = emotionSet?.emotions ?? [];
-  // 고르기·끌기·모두 고르기는 보이는 씬만 대상으로 한다.
-  const emotions = query.trim()
-    ? allEmotions.filter((emotion) => matchesScene(emotion, query))
-    : allEmotions;
   const recordsByEmotion = useMemo(() => {
     const groups = new Map<string, GenerationSummary[]>();
     for (const record of records ?? []) {
@@ -263,6 +274,24 @@ export function GalleryView({
     return groups;
   }, [queue.jobs, project.id]);
   const recordsOf = (id: string) => recordsByEmotion.get(id) ?? NO_RECORDS;
+  const excluded = useMemo(() => new Set(project.excludedEmotionIds), [project.excludedEmotionIds]);
+  const filtering = Boolean(query.trim()) || filter !== 'all';
+  // 고르기·모두 고르기는 보이는 씬만 대상으로 한다.
+  const emotions = filtering
+    ? allEmotions.filter(
+        (emotion) =>
+          matchesScene(emotion, query) &&
+          matchesSceneFilter(
+            filter,
+            sceneStateFor(emotion, {
+              records: recordsOf(emotion.id),
+              favoriteId: project.favorites[emotion.id],
+              jobs: jobsByEmotion.get(emotion.id) ?? NO_JOBS,
+              excluded: excluded.has(emotion.id),
+            }),
+          ),
+      )
+    : allEmotions;
   const removeMany = (ids: string[]) => {
     if (emotionSet)
       void deleteEmotions(
@@ -331,7 +360,7 @@ export function GalleryView({
   const scroller = selection.containerProps.ref;
   useDragEdgeScroll(scroller, DRAG_TYPE);
   const grid = useRef<HTMLDivElement>(null);
-  useFreshChunkHeights(grid, `${project.id} ${columns} ${aspect} ${emotions.length}`);
+  useFreshChunkHeights(grid, `${project.id} ${columns} ${aspect} ${emotions.length} ${filter}`);
   useCardMorphWhilePanelsMove(grid);
   // 씬 상세에서 PageDown으로 넘어갔으면 그 씬이 화면 밖일 수 있다.
   useLayoutEffect(() => {
@@ -357,11 +386,11 @@ export function GalleryView({
     );
   }
 
-  const excluded = new Set(project.excludedEmotionIds);
   const included = emotionSet.emotions.filter(
     (emotion) => !excluded.has(emotion.id) && hasScenePrompt(emotion),
   ).length;
-  const withResults = emotionSet.emotions.filter((emotion) => recordsOf(emotion.id).length).length;
+  const progress = sceneProgress(allEmotions, recordsByEmotion, project.favorites);
+  const withResults = progress.withResults;
 
   const addAndOpen = () => {
     const id = addEmotionTo(emotionSet.id);
@@ -390,6 +419,7 @@ export function GalleryView({
         endDrag={endDrag}
         dropOn={dropOn}
         dragging={dragging.includes(emotion.id)}
+        reorderable={!filtering}
         picked={selection.isSelected(emotion.id)}
         returned={emotion.id === lastEmotionId}
         onPick={selection.clickItem}
@@ -487,14 +517,42 @@ export function GalleryView({
           </section>
         )}
 
-        <section className="toolbar-zone scene-search-zone" aria-label="씬 검색">
+        <section className="toolbar-zone scene-search-zone" aria-label="씬 검색 및 필터">
           <SceneSearch
             value={query}
             found={emotions.length}
             total={allEmotions.length}
             onChange={(value) => setSceneQuery(project.id, value)}
           />
+          <select
+            className={`scene-filter ${filter !== 'all' ? 'active' : ''}`}
+            aria-label="씬 상태 필터"
+            title="씬 상태 필터"
+            value={filter}
+            onChange={(event) => setSceneFilter(project.id, event.target.value as SceneFilter)}
+          >
+            {SCENE_FILTERS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          {filter !== 'all' && !query.trim() && (
+            <small className="scene-filter-count">
+              {emotions.length}/{allEmotions.length}
+            </small>
+          )}
         </section>
+
+        {allEmotions.length > 0 && (
+          <span
+            className="gallery-progress"
+            title={`결과 있음 ${progress.withResults}개 / 대표 지정 ${progress.withFavorite}개 / 전체 ${progress.total}개`}
+          >
+            결과 <b>{progress.withResults}</b>/{progress.total} · 대표{' '}
+            <b>{progress.withFavorite}</b>
+          </span>
+        )}
 
         <section className="toolbar-zone view-zone" aria-label="보기">
           <button
@@ -573,8 +631,23 @@ export function GalleryView({
         {generate}
       </BottomSlot>
       {!records && <p className="hint">생성 기록을 불러오는 중…</p>}
-      {!emotions.length && query.trim() && (
-        <p className="hint">「{query.trim()}」 검색 결과가 없습니다.</p>
+      {!emotions.length && filtering && (
+        <p className="hint gallery-empty-filter">
+          {query.trim() && filter !== 'all'
+            ? `「${query.trim()}」 · ${sceneFilterLabel(filter)} 조건에 맞는 씬이 없습니다.`
+            : query.trim()
+              ? `「${query.trim()}」 검색 결과가 없습니다.`
+              : `「${sceneFilterLabel(filter)}」 상태의 씬이 없습니다.`}
+          <button
+            className="link-button"
+            onClick={() => {
+              setSceneQuery(project.id, '');
+              setSceneFilter(project.id, 'all');
+            }}
+          >
+            필터 초기화
+          </button>
+        </p>
       )}
       <div
         ref={grid}

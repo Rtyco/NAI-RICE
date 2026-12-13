@@ -21,6 +21,7 @@ import {
 } from '../core/model/defaults';
 import type { GenerationPreview, TokenStatus } from '../shared/ipc';
 import { accountApi, appApi, libraryApi, queueApi } from './desktop';
+import type { SceneFilter } from './sceneSearch';
 
 export type { LibrarySection };
 
@@ -63,6 +64,8 @@ export type StoreState = {
   freeResultGridColumns: number;
   /** 작업 ID → 갤러리 씬 이름 검색어. 씬 상세의 이전·다음도 따른다. 이번 실행 동안만. */
   sceneQueries: Record<string, string>;
+  /** 작업 ID → 갤러리 상태 필터. 씬 상세의 이전·다음도 따른다. 이번 실행 동안만. */
+  sceneFilters: Record<string, SceneFilter>;
   /** 씬 상세 오른쪽 패널이 보여 주는 쪽. 씬을 넘겨도 유지한다(이번 실행 동안). */
   detailSideView: DetailSideView;
   /** 작업 ID → 갤러리 scrollTop. 씬 상세를 열면 갤러리가 내려가 위치가 버려진다. */
@@ -197,6 +200,7 @@ export const useStore = create<StoreState>(() => ({
     4,
   ),
   sceneQueries: {},
+  sceneFilters: {},
   detailSideView: 'scene',
   galleryScrollTops: {},
   foldedFolders: readStringList(FOLDED_FOLDERS_KEY),
@@ -545,6 +549,13 @@ export function setSceneQuery(projectId: string, query: string): void {
 
 export const sceneQueryOf = (projectId: string) => (state: StoreState) =>
   state.sceneQueries[projectId] ?? '';
+
+export function setSceneFilter(projectId: string, filter: SceneFilter): void {
+  set((state) => ({ sceneFilters: { ...state.sceneFilters, [projectId]: filter } }));
+}
+
+export const sceneFilterOf = (projectId: string) => (state: StoreState) =>
+  state.sceneFilters[projectId] ?? 'all';
 
 export function setDetailSideView(view: DetailSideView): void {
   set({ detailSideView: view });
