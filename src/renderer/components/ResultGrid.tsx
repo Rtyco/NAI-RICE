@@ -21,6 +21,7 @@ export function ResultGrid(props: {
   browser: ResultBrowser;
   menu: (record: GenerationSummary) => ResultAction[];
   favoriteId?: string;
+  comboFavoriteIds?: ReadonlySet<string>;
   running: string[];
   pending: number;
   scope?: 'detail' | 'free';
@@ -94,6 +95,7 @@ export function ResultGrid(props: {
             browser={browser}
             menu={props.menu}
             favorite={record.id === props.favoriteId}
+            comboFavorite={Boolean(props.comboFavoriteIds?.has(record.id))}
             onDoubleClick={() => {
               browser.setSelectedId(record.id);
               onSingle();

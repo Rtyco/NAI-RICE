@@ -106,18 +106,40 @@ async function importPackageResults(
       idMap[id] ? [[emotionId, idMap[id]]] : [],
     ),
   );
-  await finishResults(results.projectId, favorites, count);
+  const comboFavorites = results.comboFavorites
+    ? Object.fromEntries(
+        Object.entries(results.comboFavorites)
+          .map(([emotionId, combos]) => [
+            emotionId,
+            Object.fromEntries(
+              Object.entries(combos).flatMap(([comboKey, id]) =>
+                idMap[id] ? [[comboKey, idMap[id]]] : [],
+              ),
+            ),
+          ])
+          .filter(([, combos]) => Object.keys(combos).length > 0),
+      )
+    : undefined;
+  await finishResults(
+    results.projectId,
+    favorites,
+    count,
+    comboFavorites && Object.keys(comboFavorites).length ? comboFavorites : undefined,
+  );
 }
 
 async function finishResults(
   projectId: string,
   favorites: Record<string, string>,
   count: number,
+  comboFavorites?: Record<string, Record<string, string>>,
 ): Promise<void> {
   updateLibrary((current) => ({
     ...current,
     projects: current.projects.map((project) =>
-      project.id === projectId ? { ...project, favorites } : project,
+      project.id === projectId
+        ? { ...project, favorites, ...(comboFavorites ? { comboFavorites } : {}) }
+        : project,
     ),
   }));
   await loadGenerations(projectId);

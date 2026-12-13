@@ -124,7 +124,12 @@ export type ImportBundle = {
   /** 파일 이름 → data URL. 내용 해시 이름이다. */
   pictures: Record<string, string>;
   /** `projectId`는 새 ID, `favorites`는 씬 ID → 묶음 안 결과 ID. */
-  results?: { projectId: string; records: GenerationRecord[]; favorites: Record<string, string> };
+  results?: {
+    projectId: string;
+    records: GenerationRecord[];
+    favorites: Record<string, string>;
+    comboFavorites?: Record<string, Record<string, string>>;
+  };
   warnings: string[];
 };
 
@@ -244,6 +249,9 @@ export function parseImportFile(
         projectId: project.id,
         records: data.results,
         favorites: data.library.projects[0].favorites,
+        ...(data.library.projects[0].comboFavorites
+          ? { comboFavorites: data.library.projects[0].comboFavorites }
+          : {}),
       };
     return bundle;
   }
@@ -435,7 +443,7 @@ export function projectLibrary(library: Library, projectId: string): ProjectLibr
     references: pick(library.references),
     characterReferences: pick(library.characterReferences),
     vibes: pick(library.vibes),
-    projects: [{ ...project, favorites: {}, sceneImg2Img: undefined }],
+    projects: [{ ...project, favorites: {}, comboFavorites: undefined, sceneImg2Img: undefined }],
     pieceSets: usedPieceSets(texts, library.pieceSets),
   };
 }
@@ -548,6 +556,16 @@ export function mergeBundle(
       favorites: Object.fromEntries(
         Object.entries(project.favorites).map(([emotionId, recordId]) => [id(emotionId), recordId]),
       ),
+      ...(project.comboFavorites
+        ? {
+            comboFavorites: Object.fromEntries(
+              Object.entries(project.comboFavorites).map(([emotionId, combos]) => [
+                id(emotionId),
+                combos,
+              ]),
+            ),
+          }
+        : {}),
     };
     return linked;
   });

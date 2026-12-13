@@ -47,6 +47,7 @@ export function duplicateProject(project: Project, options?: { open?: boolean })
     id: readableId(name, 'project'),
     name,
     favorites: {},
+    comboFavorites: undefined,
     createdAt: now,
     updatedAt: now,
   };

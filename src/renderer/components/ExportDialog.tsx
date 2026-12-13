@@ -80,8 +80,8 @@ export function ExportDialog({
   );
 
   const counts = useMemo(
-    () => exportPicksByScope(emotions, records, project.favorites, target),
-    [emotions, project.favorites, records, target],
+    () => exportPicksByScope(emotions, records, project.favorites, target, project.comboFavorites),
+    [emotions, project.comboFavorites, project.favorites, records, target],
   );
   const candidates = counts[scope];
   const [excluded, setExcluded] = useState<Set<string>>(new Set());

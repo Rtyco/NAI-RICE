@@ -275,6 +275,8 @@ export type Project = {
   excludedEmotionIds: string[];
   /** 씬 ID → 생성 기록 ID */
   favorites: Record<string, string>;
+  /** 씬 ID → (조합 키 → 생성 기록 ID). 조합 칸이 있는 씬의 조합별 대표. */
+  comboFavorites?: Record<string, Record<string, string>>;
   /** 씬 ID → 씬 상세의 i2i */
   sceneImg2Img?: Record<string, SceneImg2Img>;
   createdAt: string;

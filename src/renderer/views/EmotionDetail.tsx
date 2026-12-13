@@ -10,6 +10,7 @@ import {
 } from '../../core/model/sceneCombos';
 import { autoLineFixOn } from '../../core/model/lineFix';
 import { autoRefineCount, generateCountLabel } from '../../core/model/refine';
+import { keptCoverIds } from '../../core/model/resultCleanup';
 import { supportsInpaint } from '../../core/providers/NaiModels';
 import { generateEmotions, generateSceneImg2Img, type GenerateOptions } from '../actions';
 import { Filmstrip } from '../components/Filmstrip';
@@ -25,7 +26,6 @@ import { deleteEmotion, duplicateEmotionIn, patchEmotion } from '../emotionOps';
 import { clearEmotionResults, openDirectorToolDialog } from '../generationOps';
 import { sendToFreeImg2Img, sendToSceneImg2Img, type ImageTarget } from '../freeImageOps';
 import {
-  coverRecord,
   emotionRecords,
   openEmotion,
   projectMedia,
@@ -61,6 +61,12 @@ export function EmotionDetail({
   const [variants, setVariants] = useState(resolved.preset?.generation.variantsPerEmotion ?? 1);
   const topShown = useLayout(topBarShownOf);
   const favoriteId = project.favorites[emotion.id];
+  const hasSlots = Boolean(emotion.slots?.length);
+  const comboFavorites = project.comboFavorites?.[emotion.id];
+  const comboFavoriteIds = useMemo(
+    () => new Set(Object.values(comboFavorites ?? {})),
+    [comboFavorites],
+  );
   const saveAs = (record: GenerationSummary) =>
     void run('이미지를 저장하는 중', async () => {
       const saved = await fileApi().saveImageAs(project.id, record.id, emotion.name, exportQuality);
@@ -127,7 +133,7 @@ export function EmotionDetail({
       const plain = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
       const dialogOpen = Boolean(document.querySelector('.modal-backdrop'));
       if (plain && event.key.toLowerCase() === 'f' && selected && !dialogOpen)
-        setFavorite(favoriteId === selected.id ? undefined : selected.id);
+        toggleFavorite(selected);
       if (event.key === 'PageDown' && next) openEmotion(next.id);
       if (event.key === 'PageUp' && previous) openEmotion(previous.id);
     };
@@ -155,7 +161,7 @@ export function EmotionDetail({
     autoLineFixOn(project) ? images * lineFixCount : 0,
   );
 
-  const setFavorite = (generationId?: string) =>
+  const setSceneFavorite = (generationId?: string) =>
     updateProject(project.id, (current) => {
       const favorites = { ...current.favorites };
       if (generationId) favorites[emotion.id] = generationId;
@@ -163,22 +169,74 @@ export function EmotionDetail({
       return { ...current, favorites };
     });
 
+  const isComboFavorite = (record: GenerationSummary) =>
+    Boolean(record.comboKey && comboFavorites?.[record.comboKey] === record.id);
+
+  const toggleFavorite = (record: GenerationSummary) => {
+    if (!hasSlots || !record.comboKey) {
+      setSceneFavorite(favoriteId === record.id ? undefined : record.id);
+      return;
+    }
+    const comboKey = record.comboKey;
+    updateProject(project.id, (current) => {
+      const nextAll = { ...(current.comboFavorites ?? {}) };
+      const nextEmotion = { ...(nextAll[emotion.id] ?? {}) };
+      const favorites = { ...current.favorites };
+      const removing = nextEmotion[comboKey] === record.id;
+      if (removing) {
+        delete nextEmotion[comboKey];
+        if (favorites[emotion.id] === record.id) delete favorites[emotion.id];
+      } else {
+        nextEmotion[comboKey] = record.id;
+        // 씬 전체 대표가 비어 있을 때만 씬 카드 대표로도 함께 지정한다.
+        if (!favorites[emotion.id]) favorites[emotion.id] = record.id;
+      }
+      if (Object.keys(nextEmotion).length) nextAll[emotion.id] = nextEmotion;
+      else delete nextAll[emotion.id];
+      return {
+        ...current,
+        favorites,
+        comboFavorites: Object.keys(nextAll).length ? nextAll : undefined,
+      };
+    });
+  };
+
   const resultActions = (record: GenerationSummary): ResultAction[] => {
     const common = commonResultActions(project.id, record, {
       records,
       saveAs,
       show: setSelectedId,
     });
+    const comboScoped = hasSlots && Boolean(record.comboKey);
+    const activeFavorite = comboScoped ? isComboFavorite(record) : favoriteId === record.id;
+    const favoriteLabel = comboScoped
+      ? activeFavorite
+        ? '조합 대표 해제'
+        : '조합 대표로 지정'
+      : activeFavorite
+        ? '대표 해제'
+        : '대표로 지정';
     return [
       {
-        label: favoriteId === record.id ? '대표 해제' : '대표로 지정',
-        title: `${favoriteId === record.id ? '대표 해제' : '대표로 지정'} (F)`,
+        label: favoriteLabel,
+        title: `${favoriteLabel} (F)`,
         icon: 'star',
         group: 'main',
         accessKey: 'F',
-        active: favoriteId === record.id,
-        onSelect: () => setFavorite(favoriteId === record.id ? undefined : record.id),
+        active: activeFavorite,
+        onSelect: () => toggleFavorite(record),
       },
+      ...(comboScoped && favoriteId !== record.id
+        ? [
+            {
+              label: '씬 대표로 지정',
+              icon: 'star' as const,
+              group: 'main' as const,
+              menuOnly: true,
+              onSelect: () => setSceneFavorite(record.id),
+            },
+          ]
+        : []),
       {
         label: '이 seed로 다시',
         icon: 'refresh',
@@ -347,6 +405,7 @@ export function EmotionDetail({
               browser={browser}
               menu={resultActions}
               favoriteId={favoriteId}
+              comboFavoriteIds={comboFavoriteIds}
               running={running}
               pending={pending}
               onSingle={toggleGrid}
@@ -373,6 +432,7 @@ export function EmotionDetail({
             browser={browser}
             menu={resultActions}
             favoriteId={favoriteId}
+            comboFavoriteIds={comboFavoriteIds}
             strip={!showGrid}
             onOpen={() => setStage('result')}
             tools={
@@ -381,13 +441,14 @@ export function EmotionDetail({
                 <button
                   className="link-button"
                   onClick={() => {
-                    const keepId = coverRecord(records, favoriteId)?.id;
+                    const kept = keptCoverIds(records, project.favorites, project.comboFavorites);
                     picking.selectAll(
-                      records.filter((record) => record.id !== keepId).map((record) => record.id),
+                      records.filter((record) => !kept.has(record.id)).map((record) => record.id),
                     );
                   }}
                 >
-                  {favoriteId && records.some((record) => record.id === favoriteId)
+                  {(favoriteId && records.some((record) => record.id === favoriteId)) ||
+                  records.some((record) => comboFavoriteIds.has(record.id))
                     ? '대표 제외 모두 선택'
                     : '최신 제외 모두 선택'}
                 </button>

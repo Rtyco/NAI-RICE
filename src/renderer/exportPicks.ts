@@ -36,6 +36,7 @@ export function exportPicks(
   favorites: Record<string, string>,
   target: 'favorite' | 'latest',
   scope: ExportScope,
+  comboFavorites?: Record<string, Record<string, string>>,
 ): ExportPick[] {
   return emotions.flatMap((emotion, index) => {
     const own = emotionRecords(records, emotion.id);
@@ -62,7 +63,11 @@ export function exportPicks(
       }
     }
     return [...groups].flatMap(([comboKey, group]) => {
-      const record = coverRecord(group, favorites[emotion.id], target);
+      const favoriteId =
+        scope === 'combo' && comboKey
+          ? (comboFavorites?.[emotion.id]?.[comboKey] ?? favorites[emotion.id])
+          : favorites[emotion.id];
+      const record = coverRecord(group, favoriteId, target);
       return record ? [pick(`${emotion.id}\n${comboKey}`, record)] : [];
     });
   });
@@ -73,10 +78,11 @@ export function exportPicksByScope(
   records: GenerationSummary[] | undefined,
   favorites: Record<string, string>,
   target: 'favorite' | 'latest',
+  comboFavorites?: Record<string, Record<string, string>>,
 ): Record<ExportScope, ExportPick[]> {
   return {
-    scene: exportPicks(emotions, records, favorites, target, 'scene'),
-    combo: exportPicks(emotions, records, favorites, target, 'combo'),
-    all: exportPicks(emotions, records, favorites, target, 'all'),
+    scene: exportPicks(emotions, records, favorites, target, 'scene', comboFavorites),
+    combo: exportPicks(emotions, records, favorites, target, 'combo', comboFavorites),
+    all: exportPicks(emotions, records, favorites, target, 'all', comboFavorites),
   };
 }

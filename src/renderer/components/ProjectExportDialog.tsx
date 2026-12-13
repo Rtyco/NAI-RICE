@@ -44,8 +44,8 @@ export function ProjectExportDialog({
 
   const emotions = useMemo(() => resolved?.emotionSet?.emotions ?? [], [resolved?.emotionSet]);
   const picksOf = useMemo(
-    () => exportPicksByScope(emotions, records, project.favorites, target),
-    [emotions, project.favorites, records, target],
+    () => exportPicksByScope(emotions, records, project.favorites, target, project.comboFavorites),
+    [emotions, project.comboFavorites, project.favorites, records, target],
   );
   const candidates = scope === 'none' ? [] : picksOf[scope];
   const selected = candidates.filter((item) => !excluded.has(item.key));

@@ -13,7 +13,11 @@ import { patchSettings } from './views/settings/patchSettings';
 
 export function favoriteIds(projectId: string): Set<string> {
   const project = useStore.getState().library?.projects.find((item) => item.id === projectId);
-  return new Set(Object.values(project?.favorites ?? {}));
+  const ids = new Set(Object.values(project?.favorites ?? {}));
+  for (const combos of Object.values(project?.comboFavorites ?? {})) {
+    for (const id of Object.values(combos)) ids.add(id);
+  }
+  return ids;
 }
 
 /** 썸네일과 진단 캔버스도 함께 휴지통으로 보낸다. */
@@ -74,7 +78,7 @@ export async function clearEmotionResults(
   const all = state.generations[projectId];
   const project = state.library?.projects.find((item) => item.id === projectId);
   const records = emotions.flatMap((emotion) => emotionRecords(all, emotion.id));
-  const kept = keptCoverIds(records, project?.favorites ?? {});
+  const kept = keptCoverIds(records, project?.favorites ?? {}, project?.comboFavorites);
   const targets = records.filter((record) => !kept.has(record.id));
   const keptCount = records.length - targets.length;
   if (!targets.length) {

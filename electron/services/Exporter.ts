@@ -240,13 +240,26 @@ export class Exporter {
     const byId = new Map(records.map((record) => [record.id, record]));
     const picked = request.generationIds.flatMap((id) => byId.get(id) ?? []);
     const pickedIds = new Set(picked.map((record) => record.id));
-    const favorites =
-      request.library.projects.find((item) => item.id === request.projectId)?.favorites ?? {};
+    const sourceProject = request.library.projects.find((item) => item.id === request.projectId);
+    const favorites = sourceProject?.favorites ?? {};
+    const filteredComboFavorites = sourceProject?.comboFavorites
+      ? Object.fromEntries(
+          Object.entries(sourceProject.comboFavorites)
+            .map(([emotionId, combos]) => [
+              emotionId,
+              Object.fromEntries(Object.entries(combos).filter(([, id]) => pickedIds.has(id))),
+            ])
+            .filter(([, combos]) => Object.keys(combos).length > 0),
+        )
+      : undefined;
     part.projects[0] = {
       ...part.projects[0],
       favorites: Object.fromEntries(
         Object.entries(favorites).filter(([, id]) => pickedIds.has(id)),
       ),
+      ...(filteredComboFavorites && Object.keys(filteredComboFavorites).length
+        ? { comboFavorites: filteredComboFavorites }
+        : {}),
     };
     const filePath = await this.pickSavePath(
       '작업 내보내기 (이미지 포함)',

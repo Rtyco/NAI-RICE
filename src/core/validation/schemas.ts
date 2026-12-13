@@ -378,6 +378,7 @@ export const projectSchema = z.preprocess(
     autoLineFix: z.boolean().optional().catch(undefined),
     excludedEmotionIds: z.array(z.string()).default([]),
     favorites: z.record(z.string(), z.string()).default({}),
+    comboFavorites: z.record(z.string(), z.record(z.string(), z.string())).optional(),
     sceneImg2Img: z
       .record(
         z.string(),

@@ -647,12 +647,26 @@ export async function deleteGenerations(
       [projectId]: state.generations[projectId]?.filter((record) => !removed.has(record.id)),
     },
   }));
-  updateProject(projectId, (project) => ({
-    ...project,
-    favorites: Object.fromEntries(
-      Object.entries(project.favorites).filter(([, value]) => !removed.has(value)),
-    ),
-  }));
+  updateProject(projectId, (project) => {
+    const comboFavorites = project.comboFavorites
+      ? Object.fromEntries(
+          Object.entries(project.comboFavorites)
+            .map(([emotionId, combos]) => [
+              emotionId,
+              Object.fromEntries(Object.entries(combos).filter(([, value]) => !removed.has(value))),
+            ])
+            .filter(([, combos]) => Object.keys(combos).length > 0),
+        )
+      : undefined;
+    return {
+      ...project,
+      favorites: Object.fromEntries(
+        Object.entries(project.favorites).filter(([, value]) => !removed.has(value)),
+      ),
+      comboFavorites:
+        comboFavorites && Object.keys(comboFavorites).length ? comboFavorites : undefined,
+    };
+  });
 }
 
 /** 최신순 */
