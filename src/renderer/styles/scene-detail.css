@@ -242,7 +242,54 @@ button.detail-position[aria-expanded='true'] {
   /* 오른쪽 위 도구 막대가 첫 줄을 가리지 않게 */
   padding: 52px 14px 14px;
 }
-.result-grid > button,
+.result-grid.grouped {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.result-combo-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.result-combo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.result-combo-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+}
+.result-combo-title:hover {
+  border-color: var(--line);
+  background: var(--bg-3);
+}
+.result-combo-title b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.result-combo-title > span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.result-combo-cards {
+  display: grid;
+  grid-template-columns: repeat(var(--result-columns, 4), minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  gap: 10px;
+}
+.result-grid button[data-select-id],
 .result-grid-pending {
   position: relative;
   aspect-ratio: var(--result-aspect, 832 / 1216);
@@ -252,15 +299,83 @@ button.detail-position[aria-expanded='true'] {
   border-radius: 6px;
   background: var(--bg-1);
 }
-.result-grid > button.selected {
+.result-grid button[data-select-id].selected {
   border-color: var(--accent);
 }
-.result-grid > button.picked {
+.result-grid button[data-select-id].picked {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 999px var(--accent-a33);
 }
-.result-grid > button.picked img {
+.result-grid button[data-select-id].picked img {
   opacity: 0.7;
+}
+.result-combo-tag {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #000a;
+  color: var(--text);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.combo-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-1);
+}
+.combo-filter-chips {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.combo-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.combo-chip > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.combo-chip small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.combo-chip.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.combo-chip.active small {
+  color: var(--accent-text);
+}
+.combo-group-toggle {
+  flex: none;
+}
+.combo-fav-mark {
+  color: var(--teal-text);
+  line-height: 1;
 }
 .result-grid img {
   display: block;

@@ -134,6 +134,10 @@ export function useCompare(options: {
   }, [available, onEnter]);
 
   const close = useCallback(() => setOpen(false), []);
+  const openCompare = useCallback(() => {
+    setOpen(true);
+    onEnter?.();
+  }, [onEnter]);
 
   const pinChoice = useCallback(
     (choice: CompareChoice, side: PinSide, selectOther?: string) => {
@@ -331,6 +335,7 @@ export function useCompare(options: {
     available,
     active,
     toggle,
+    open: openCompare,
     close,
     compareWith,
     pinRecord,

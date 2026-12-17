@@ -28,11 +28,20 @@ import { deleteEmotion, duplicateEmotionIn, patchEmotion } from '../emotionOps';
 import { clearEmotionResults, openDirectorToolDialog } from '../generationOps';
 import { sendToFreeImg2Img, sendToSceneImg2Img, type ImageTarget } from '../freeImageOps';
 import {
+  buildComboGroups,
+  filterComboRecords,
+  groupRecordsByCombo,
+  type ComboFilter,
+  type ComboGroupSection,
+} from '../comboFilter';
+import {
   emotionRecords,
   openEmotion,
   projectMedia,
+  readUiState,
   referenceMedia,
   run,
+  saveUiState,
   toast,
   updateProject,
   useStore,
@@ -70,6 +79,67 @@ export function EmotionDetail({
     () => new Set(Object.values(comboFavorites ?? {})),
     [comboFavorites],
   );
+  const allFavoriteIds = useMemo(() => {
+    const ids = new Set(comboFavoriteIds);
+    if (favoriteId) ids.add(favoriteId);
+    return ids;
+  }, [comboFavoriteIds, favoriteId]);
+
+  const { groups: comboGroups, ungroupedCount } = useMemo(
+    () => buildComboGroups(emotion, records, comboFavorites),
+    [comboFavorites, emotion, records],
+  );
+  const [comboFilterState, setComboFilterState] = useState<{
+    emotionId: string;
+    value: ComboFilter;
+  }>({ emotionId: emotion.id, value: 'all' });
+  const [groupByCombo, setGroupByCombo] = useState<boolean>(() =>
+    readUiState('result-grid-group-combo', (raw) => raw !== 'false', true),
+  );
+  const rawComboFilter: ComboFilter =
+    comboFilterState.emotionId === emotion.id ? comboFilterState.value : 'all';
+  const setComboFilter = (value: ComboFilter) =>
+    setComboFilterState({ emotionId: emotion.id, value });
+
+  const favoriteRecordsCount = useMemo(
+    () => records.filter((record) => allFavoriteIds.has(record.id)).length,
+    [allFavoriteIds, records],
+  );
+  const effectiveComboFilter: ComboFilter = useMemo(() => {
+    if (rawComboFilter === 'all' || !comboGroups.length) return 'all';
+    if (rawComboFilter === 'favorites') return favoriteRecordsCount > 0 ? 'favorites' : 'all';
+    if (rawComboFilter === 'none') return ungroupedCount > 0 ? 'none' : 'all';
+    const key = rawComboFilter.slice(6);
+    return comboGroups.some((group) => group.key === key) ? rawComboFilter : 'all';
+  }, [comboGroups, favoriteRecordsCount, rawComboFilter, ungroupedCount]);
+
+  const visibleRecords = useMemo(
+    () => filterComboRecords(records, effectiveComboFilter, allFavoriteIds),
+    [allFavoriteIds, effectiveComboFilter, records],
+  );
+  const groupedSections = useMemo(
+    () =>
+      groupByCombo && effectiveComboFilter === 'all' && comboGroups.length > 1
+        ? groupRecordsByCombo(visibleRecords, comboGroups)
+        : undefined,
+    [comboGroups, effectiveComboFilter, groupByCombo, visibleRecords],
+  );
+  const activeComboKey = effectiveComboFilter.startsWith('combo:')
+    ? effectiveComboFilter.slice(6)
+    : undefined;
+  const preferredFavoriteId = activeComboKey ? comboFavorites?.[activeComboKey] : favoriteId;
+
+  const resultRequest = useStore((state) => state.resultRequest);
+  useEffect(() => {
+    if (!resultRequest || resultRequest.projectId !== project.id) return;
+    if (
+      records.some((record) => record.id === resultRequest.id) &&
+      !visibleRecords.some((record) => record.id === resultRequest.id)
+    ) {
+      setComboFilterState({ emotionId: emotion.id, value: 'all' });
+    }
+  }, [emotion.id, project.id, records, resultRequest, visibleRecords]);
+
   const saveAs = (record: GenerationSummary) =>
     void run('이미지를 저장하는 중', async () => {
       const saved = await fileApi().saveImageAs(project.id, record.id, emotion.name, exportQuality);
@@ -89,14 +159,14 @@ export function EmotionDetail({
   const showSource = Boolean(image) && stage === 'source';
   const { showGrid, toggleGrid } = useResultGrid({
     scope: 'detail',
-    hasRecords: records.length > 0,
+    hasRecords: visibleRecords.length > 0,
     visible: !showSource && !drawing,
     shortcutEnabled: !drawing,
     onShowResult: () => setStage('result'),
   });
 
-  const browser = useResultBrowser(project.id, records, {
-    preferredId: favoriteId,
+  const browser = useResultBrowser(project.id, visibleRecords, {
+    preferredId: preferredFavoriteId,
     saveAs,
     onNewResult: () => setStage('result'),
     onRequested: () => setStage('result'),
@@ -214,20 +284,20 @@ export function EmotionDetail({
       resolved.reference.image.originalFile,
       resolved.reference.updatedAt,
     );
-  const allFavoriteIds = useMemo(() => {
-    const ids = new Set(comboFavoriteIds);
-    if (favoriteId) ids.add(favoriteId);
-    return ids;
-  }, [comboFavoriteIds, favoriteId]);
+  const compareFavoriteIds = useMemo(
+    () =>
+      activeComboKey ? new Set(preferredFavoriteId ? [preferredFavoriteId] : []) : allFavoriteIds,
+    [activeComboKey, allFavoriteIds, preferredFavoriteId],
+  );
 
   const compare = useCompare({
     projectId: project.id,
-    scopeKey: emotion.id,
+    scopeKey: `${emotion.id}:${effectiveComboFilter}`,
     selected,
-    records,
+    records: visibleRecords,
     pickedIds: picking.selected,
-    favoriteId,
-    favoriteIds: allFavoriteIds,
+    favoriteId: preferredFavoriteId,
+    favoriteIds: compareFavoriteIds,
     favoriteLabel: '대표',
     referenceSrc,
     referenceLabel: resolved.reference?.name
@@ -244,9 +314,18 @@ export function EmotionDetail({
     onToggleFavorite: toggleFavorite,
   });
 
+  const compareComboSection = (section: ComboGroupSection) => {
+    setComboFilter(section.filter);
+    const fav = comboFavorites?.[section.key];
+    const first =
+      (fav && section.records.find((record) => record.id === fav)) ?? section.records[0];
+    if (first) setSelectedId(first.id);
+    compare.open();
+  };
+
   const resultActions = (record: GenerationSummary): ResultAction[] => {
     const common = commonResultActions(project.id, record, {
-      records,
+      records: visibleRecords,
       saveAs,
       show: setSelectedId,
     });
@@ -382,7 +461,7 @@ export function EmotionDetail({
     <ResultStage
       src={selected && projectMedia(project.id, selected.file)}
       alt={emotion.name}
-      filmstrip={records.length > 0}
+      filmstrip={visibleRecords.length > 0}
       labelled={Boolean(image)}
       running={running}
       pending={pending}
@@ -467,6 +546,73 @@ export function EmotionDetail({
               drawable
             />
           )}
+          {!showSource && !drawing && comboGroups.length > 0 && (
+            <div className="combo-filter-bar" role="toolbar" aria-label="조합별 보기">
+              <div className="combo-filter-chips">
+                <button
+                  className={`combo-chip ${effectiveComboFilter === 'all' ? 'active' : ''}`}
+                  aria-pressed={effectiveComboFilter === 'all'}
+                  onClick={() => setComboFilter('all')}
+                >
+                  전체 <small>{records.length}</small>
+                </button>
+                {favoriteRecordsCount > 0 && (
+                  <button
+                    className={`combo-chip ${effectiveComboFilter === 'favorites' ? 'active' : ''}`}
+                    aria-pressed={effectiveComboFilter === 'favorites'}
+                    onClick={() => setComboFilter('favorites')}
+                  >
+                    <span className="combo-fav-mark">★</span> 대표만{' '}
+                    <small>{favoriteRecordsCount}</small>
+                  </button>
+                )}
+                {comboGroups.map((group) => {
+                  const value: ComboFilter = `combo:${group.key}`;
+                  return (
+                    <button
+                      key={group.key}
+                      className={`combo-chip ${effectiveComboFilter === value ? 'active' : ''}`}
+                      aria-pressed={effectiveComboFilter === value}
+                      title={group.name}
+                      onClick={() => setComboFilter(value)}
+                    >
+                      <span>{group.name}</span>
+                      <small>{group.count}</small>
+                      {group.hasFavorite && (
+                        <span className="combo-fav-mark" title="조합 대표 지정됨">
+                          ★
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {ungroupedCount > 0 && (
+                  <button
+                    className={`combo-chip ${effectiveComboFilter === 'none' ? 'active' : ''}`}
+                    aria-pressed={effectiveComboFilter === 'none'}
+                    onClick={() => setComboFilter('none')}
+                  >
+                    조합 없음 <small>{ungroupedCount}</small>
+                  </button>
+                )}
+              </div>
+              {showGrid && effectiveComboFilter === 'all' && comboGroups.length > 1 && (
+                <button
+                  className={`combo-chip combo-group-toggle ${groupByCombo ? 'active' : ''}`}
+                  aria-pressed={groupByCombo}
+                  onClick={() =>
+                    setGroupByCombo((current) => {
+                      const next = !current;
+                      saveUiState('result-grid-group-combo', String(next));
+                      return next;
+                    })
+                  }
+                >
+                  조합별 묶기
+                </button>
+              )}
+            </div>
+          )}
           {compare.active && compare.left && compare.right ? (
             <CompareStage
               left={compare.left}
@@ -485,16 +631,20 @@ export function EmotionDetail({
                 compare.close();
                 toggleGrid();
               }}
-              filmstrip={records.length > 0}
+              filmstrip={visibleRecords.length > 0}
             />
           ) : showGrid ? (
             <ResultGrid
               projectId={project.id}
-              records={records}
+              records={visibleRecords}
               browser={browser}
               menu={resultActions}
               favoriteId={favoriteId}
               comboFavoriteIds={comboFavoriteIds}
+              groups={groupedSections}
+              showComboTag={!groupedSections && comboGroups.length > 0}
+              onFilterGroup={setComboFilter}
+              onCompareGroup={compareComboSection}
               running={running}
               pending={pending}
               onSingle={toggleGrid}
@@ -508,7 +658,7 @@ export function EmotionDetail({
               showSource={showSource}
               inpainting={inpainting}
               sourceLabel="i2i 이미지"
-              filmstrip={records.length > 0}
+              filmstrip={visibleRecords.length > 0}
               preset={resolved.preset}
               result={resultStage}
             />
@@ -518,7 +668,7 @@ export function EmotionDetail({
           )}
           <Filmstrip
             projectId={project.id}
-            records={records}
+            records={visibleRecords}
             browser={browser}
             menu={resultActions}
             favoriteId={favoriteId}
@@ -531,14 +681,20 @@ export function EmotionDetail({
                 <button
                   className="link-button"
                   onClick={() => {
-                    const kept = keptCoverIds(records, project.favorites, project.comboFavorites);
+                    const kept = keptCoverIds(
+                      visibleRecords,
+                      project.favorites,
+                      project.comboFavorites,
+                    );
                     picking.selectAll(
-                      records.filter((record) => !kept.has(record.id)).map((record) => record.id),
+                      visibleRecords
+                        .filter((record) => !kept.has(record.id))
+                        .map((record) => record.id),
                     );
                   }}
                 >
-                  {(favoriteId && records.some((record) => record.id === favoriteId)) ||
-                  records.some((record) => comboFavoriteIds.has(record.id))
+                  {(favoriteId && visibleRecords.some((record) => record.id === favoriteId)) ||
+                  visibleRecords.some((record) => comboFavoriteIds.has(record.id))
                     ? '대표 제외 모두 선택'
                     : '최신 제외 모두 선택'}
                 </button>

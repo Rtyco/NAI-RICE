@@ -1,5 +1,6 @@
 import { useEffect, type CSSProperties } from 'react';
 import type { GenerationSummary } from '../../core/domain/types';
+import type { ComboFilter, ComboGroupSection } from '../comboFilter';
 import {
   projectMedia,
   RESULT_GRID_COLUMN_CHOICES,
@@ -24,6 +25,10 @@ export function ResultGrid(props: {
   favoriteIds?: ReadonlySet<string>;
   favoriteTitle?: string;
   comboFavoriteIds?: ReadonlySet<string>;
+  groups?: ComboGroupSection[];
+  showComboTag?: boolean;
+  onFilterGroup?: (filter: ComboFilter) => void;
+  onCompareGroup?: (section: ComboGroupSection) => void;
   running: string[];
   pending: number;
   scope?: 'detail' | 'free';
@@ -70,10 +75,36 @@ export function ResultGrid(props: {
   });
 
   const newest = records[0];
+  const grouped = Boolean(props.groups && props.groups.length > 0);
+  const renderCard = (record: GenerationSummary, showTag: boolean) => (
+    <ResultOption
+      key={record.id}
+      record={record}
+      browser={browser}
+      menu={props.menu}
+      favorite={record.id === props.favoriteId || Boolean(props.favoriteIds?.has(record.id))}
+      favoriteTitle={props.favoriteTitle}
+      comboFavorite={Boolean(props.comboFavoriteIds?.has(record.id))}
+      onDoubleClick={() => {
+        browser.setSelectedId(record.id);
+        onSingle();
+      }}
+    >
+      <img
+        src={projectMedia(props.projectId, record.file)}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+      />
+      {showTag && record.comboName && <span className="result-combo-tag">{record.comboName}</span>}
+    </ResultOption>
+  );
+
   return (
     <div className="result-grid-stage">
       <div
-        className="result-grid selectable"
+        className={`result-grid selectable ${grouped ? 'grouped' : ''}`}
         role="listbox"
         aria-label="생성 기록"
         aria-multiselectable
@@ -85,35 +116,58 @@ export function ResultGrid(props: {
         }
         {...picking.containerProps}
       >
-        {props.pending > 0 && (
-          <div className="result-grid-pending">
-            <StreamPreview jobIds={props.running} />
-            <span className="card-status busy stage-status">생성 대기 {props.pending}</span>
-          </div>
+        {grouped ? (
+          <>
+            {props.pending > 0 && (
+              <div className="result-combo-cards">
+                <div className="result-grid-pending">
+                  <StreamPreview jobIds={props.running} />
+                  <span className="card-status busy stage-status">생성 대기 {props.pending}</span>
+                </div>
+              </div>
+            )}
+            {props.groups!.map((section) => (
+              <section key={section.key} className="result-combo-group">
+                <header className="result-combo-head">
+                  <button
+                    className="result-combo-title"
+                    title="이 조합만 보기"
+                    onClick={() => props.onFilterGroup?.(section.filter)}
+                  >
+                    <b>{section.name}</b>
+                    <span>{section.records.length}</span>
+                    {section.hasFavorite && (
+                      <span className="combo-fav-mark" title="조합 대표 지정됨">
+                        ★
+                      </span>
+                    )}
+                  </button>
+                  {props.onCompareGroup && section.records.length >= 2 && (
+                    <button
+                      className="link-button with-icon"
+                      onClick={() => props.onCompareGroup?.(section)}
+                    >
+                      <Icon name="compare" size={13} /> 비교
+                    </button>
+                  )}
+                </header>
+                <div className="result-combo-cards">
+                  {section.records.map((record) => renderCard(record, false))}
+                </div>
+              </section>
+            ))}
+          </>
+        ) : (
+          <>
+            {props.pending > 0 && (
+              <div className="result-grid-pending">
+                <StreamPreview jobIds={props.running} />
+                <span className="card-status busy stage-status">생성 대기 {props.pending}</span>
+              </div>
+            )}
+            {records.map((record) => renderCard(record, Boolean(props.showComboTag)))}
+          </>
         )}
-        {records.map((record) => (
-          <ResultOption
-            key={record.id}
-            record={record}
-            browser={browser}
-            menu={props.menu}
-            favorite={record.id === props.favoriteId || Boolean(props.favoriteIds?.has(record.id))}
-            favoriteTitle={props.favoriteTitle}
-            comboFavorite={Boolean(props.comboFavoriteIds?.has(record.id))}
-            onDoubleClick={() => {
-              browser.setSelectedId(record.id);
-              onSingle();
-            }}
-          >
-            <img
-              src={projectMedia(props.projectId, record.file)}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-            />
-          </ResultOption>
-        ))}
         {picking.boxElement}
       </div>
       <div className="zoom-toolbar">
