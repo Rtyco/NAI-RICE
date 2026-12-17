@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { QueueJobView } from '../../core/domain/types';
 import { isActive, isFinished } from '../../core/jobs/JobLifecycle';
 import { FREE_PROJECT_ID } from '../../core/model/defaults';
 import { queueBarShownOf, useLayout } from '../layout';
-import { openEmotion, openFree, openProject, useStore } from '../store';
+import { openEmotion, openFree, openProject, readUiState, saveUiState, useStore } from '../store';
 import { queueCommands, STATUS, summarizeQueue } from '../queueSummary';
 import { BottomSlotTarget } from './BottomSlot';
 import { showContextMenu, type MenuItem } from './contextMenuStore';
@@ -14,6 +14,33 @@ import { rangeBetween, useBoxSelection } from './useBoxSelection';
 import { useQueueBarFit } from './useHeaderFit';
 
 const QUEUE_DRAG_TYPE = 'application/x-queue-job';
+const QUEUE_HEIGHT_KEY = 'queue-panel-height';
+const DEFAULT_QUEUE_HEIGHT = 280;
+const MIN_QUEUE_HEIGHT = 120;
+const COLLAPSE_QUEUE_HEIGHT = 72;
+
+function maxQueueHeight(): number {
+  return Math.max(DEFAULT_QUEUE_HEIGHT, Math.floor(window.innerHeight * 0.75));
+}
+
+function clampQueueHeight(value: number): number {
+  return Math.round(Math.max(MIN_QUEUE_HEIGHT, Math.min(maxQueueHeight(), value)));
+}
+
+function readQueueHeight(): number | undefined {
+  return readUiState<number | undefined>(
+    QUEUE_HEIGHT_KEY,
+    (raw) => {
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed >= MIN_QUEUE_HEIGHT ? Math.round(parsed) : undefined;
+    },
+    undefined,
+  );
+}
+
+function writeQueueHeight(height: number | undefined): void {
+  saveUiState(QUEUE_HEIGHT_KEY, height === undefined ? '' : String(Math.round(height)));
+}
 
 function anlasText(job: QueueJobView): string {
   const estimate = job.anlasEstimate;
@@ -62,12 +89,19 @@ export function QueueJobs() {
     if (active.length) void queueCommands.cancelMany(active);
   };
 
-  const selection = useBoxSelection<HTMLDivElement>(orderedIds, cancelPicked);
+  const selection = useBoxSelection<HTMLDivElement>(orderedIds, cancelPicked, {
+    allowOnItems: true,
+  });
   const checkAnchor = useRef<string>(undefined);
   const [dragging, setDragging] = useState<string[]>([]);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
-  if (!jobs.length) return <p className="hint">큐가 비어 있습니다.</p>;
+  if (!jobs.length)
+    return (
+      <div className="queue-jobs">
+        <p className="hint">큐가 비어 있습니다.</p>
+      </div>
+    );
 
   const pickedJobs = orderedIds
     .filter((id) => selection.isSelected(id))
@@ -153,26 +187,14 @@ export function QueueJobs() {
       <article
         key={job.id}
         data-select-id={job.id}
-        draggable={queued}
         className={`queue-item ${job.status} ${picked ? 'picked' : ''} ${isDragging ? 'dragging' : ''} ${isDropTarget ? 'drop-target' : ''}`}
         onClick={(event) => {
-          if ((event.target as HTMLElement).closest('button, input')) return;
+          if ((event.target as HTMLElement).closest('button, input, .queue-grip')) return;
           selection.clickItem(event, job.id);
         }}
         onContextMenu={(event) => {
           if (selection.selected.size && !picked) selection.clear();
           showContextMenu(event, menuFor(job));
-        }}
-        onDragStart={(event) => {
-          if (!queued) return;
-          const selectedQueued = new Set(pickedQueued);
-          const payload = dragPayload(job.id, selectedQueued, queuedIds);
-          setDragging(payload.ids);
-          writeDragPayload(event, QUEUE_DRAG_TYPE, payload);
-        }}
-        onDragEnd={() => {
-          setDragging([]);
-          setDropTarget(null);
         }}
         onDragOver={(event) => {
           if (!queued || !event.dataTransfer.types.includes(QUEUE_DRAG_TYPE)) return;
@@ -189,6 +211,30 @@ export function QueueJobs() {
           void queueCommands.reorder(payload.ids, job.id);
         }}
       >
+        {queued ? (
+          <span
+            className="queue-grip"
+            draggable
+            title="끌어서 순서 바꾸기"
+            aria-label="순서 바꾸기"
+            onDragStart={(event) => {
+              const selectedQueued = new Set(pickedQueued);
+              const payload = dragPayload(job.id, selectedQueued, queuedIds);
+              setDragging(payload.ids);
+              writeDragPayload(event, QUEUE_DRAG_TYPE, payload);
+              const row = event.currentTarget.closest('.queue-item');
+              if (row instanceof HTMLElement) event.dataTransfer.setDragImage(row, 18, 18);
+            }}
+            onDragEnd={() => {
+              setDragging([]);
+              setDropTarget(null);
+            }}
+          >
+            <Icon name="grip" size={14} />
+          </span>
+        ) : (
+          <span className="queue-grip-spacer" aria-hidden="true" />
+        )}
         <input
           type="checkbox"
           className="queue-check"
@@ -198,7 +244,7 @@ export function QueueJobs() {
             toggleCheck(
               job.id,
               event.target.checked,
-              (event.nativeEvent as Partial<PointerEvent>).shiftKey === true,
+              (event.nativeEvent as Partial<globalThis.PointerEvent>).shiftKey === true,
             )
           }
         />
@@ -345,15 +391,119 @@ export function QueueBar() {
 function QueueBarContent() {
   const queue = useStore((state) => state.queue);
   const [open, setOpen] = useState(false);
+  const [panelHeight, setPanelHeight] = useState<number | undefined>(readQueueHeight);
+  const panelRef = useRef<HTMLDivElement>(null);
   const summary = useRef<HTMLDivElement>(null);
   useQueueBarFit(summary);
 
   const { active, current, failed, finished, status, left } = summarizeQueue(queue);
 
+  const onResizePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const startY = event.clientY;
+    const wasOpen = open;
+    const startHeight = wasOpen
+      ? (panelRef.current?.clientHeight ?? panelHeight ?? DEFAULT_QUEUE_HEIGHT)
+      : 0;
+    document.documentElement.classList.add('queue-resizing');
+    let lastOpen = wasOpen;
+    let lastHeight = panelHeight;
+    let moved = false;
+
+    const move = (moveEvent: globalThis.PointerEvent) => {
+      const delta = startY - moveEvent.clientY;
+      if (!moved && Math.abs(delta) < 3) return;
+      moved = true;
+      const raw = startHeight + delta;
+      if (!wasOpen) {
+        if (raw >= 28) {
+          lastOpen = true;
+          lastHeight = clampQueueHeight(raw);
+          setOpen(true);
+          setPanelHeight(lastHeight);
+        } else {
+          lastOpen = false;
+          setOpen(false);
+        }
+        return;
+      }
+      if (raw < COLLAPSE_QUEUE_HEIGHT) {
+        lastOpen = false;
+        setOpen(false);
+      } else {
+        lastOpen = true;
+        lastHeight = clampQueueHeight(raw);
+        setOpen(true);
+        setPanelHeight(lastHeight);
+      }
+    };
+
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      document.documentElement.classList.remove('queue-resizing');
+      if (moved && lastOpen && lastHeight !== undefined) writeQueueHeight(lastHeight);
+    };
+
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  };
+
+  const onResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === 'ArrowUp' ? 24 : event.key === 'ArrowDown' ? -24 : 0;
+    if (!step) return;
+    event.preventDefault();
+    if (!open) {
+      if (step > 0) {
+        const next = clampQueueHeight(panelHeight ?? DEFAULT_QUEUE_HEIGHT);
+        setOpen(true);
+        setPanelHeight(next);
+        writeQueueHeight(next);
+      }
+      return;
+    }
+    const base = panelRef.current?.clientHeight ?? panelHeight ?? DEFAULT_QUEUE_HEIGHT;
+    const raw = base + step;
+    if (raw < COLLAPSE_QUEUE_HEIGHT) {
+      setOpen(false);
+      return;
+    }
+    const next = clampQueueHeight(raw);
+    setPanelHeight(next);
+    writeQueueHeight(next);
+  };
+
   return (
     <footer className={`queue-bar ${open ? 'open' : ''}`}>
+      <div
+        className="queue-resizer"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="생성 큐 높이 조절"
+        aria-valuemin={MIN_QUEUE_HEIGHT}
+        aria-valuemax={maxQueueHeight()}
+        aria-valuenow={open ? (panelHeight ?? DEFAULT_QUEUE_HEIGHT) : 0}
+        tabIndex={0}
+        title="높이 조절"
+        onPointerDown={onResizePointerDown}
+        onDoubleClick={() => {
+          setPanelHeight(undefined);
+          writeQueueHeight(undefined);
+          setOpen(true);
+        }}
+        onKeyDown={onResizeKeyDown}
+      />
       {open && (
-        <div className="queue-panel">
+        <div
+          ref={panelRef}
+          className="queue-panel"
+          style={panelHeight !== undefined ? { height: panelHeight, maxHeight: '75vh' } : undefined}
+        >
           <QueueJobs />
         </div>
       )}

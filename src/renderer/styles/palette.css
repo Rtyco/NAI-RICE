@@ -99,9 +99,9 @@ body:has(.app-shell.peek-only-sidePanel) .floating-palette {
   border-left: none;
 }
 .palette-popup-body.queue-panel {
-  display: block;
+  display: flex;
   max-height: none;
-  overflow-y: auto;
+  overflow: hidden;
   border-bottom: none;
 }
 .palette-queue.busy {

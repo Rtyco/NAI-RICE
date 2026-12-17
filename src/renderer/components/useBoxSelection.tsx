@@ -25,11 +25,11 @@ function isCtrl(event: KeyboardEvent, key: string): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === key;
 }
 
-/** 항목 위에서 끌면 순서 바꾸기다. `selectAllKey`는 본문 목록 하나에만 준다(사이드바에도 주면 함께 골라진다). */
+/** 항목 위에서 끌면 순서 바꾸기다(`allowOnItems`면 손잡이 외 항목 빈 공간에서도 범위 선택을 시작한다). `selectAllKey`는 본문 목록 하나에만 준다. */
 export function useBoxSelection<T extends HTMLElement>(
   ids: string[],
   onDelete: (ids: string[]) => void,
-  options: { selectAllKey?: () => string[] } = {},
+  options: { selectAllKey?: () => string[]; allowOnItems?: boolean } = {},
 ) {
   const ref = useRef<T>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -44,11 +44,15 @@ export function useBoxSelection<T extends HTMLElement>(
     pointerId: number;
     base: Set<string>;
     moved: boolean;
+    startedOnItem: boolean;
+    captured: boolean;
+    cleanupWindow?: () => void;
     clientX: number;
     clientY: number;
     items?: ItemRect[];
     frame: number;
   } | null>(null);
+  const suppressClick = useRef(false);
   const anchor = useRef<string | undefined>(undefined);
   const key = ids.join('\n');
 
@@ -114,7 +118,19 @@ export function useBoxSelection<T extends HTMLElement>(
     if (!current || !element) return;
     const end = point({ clientX: current.clientX, clientY: current.clientY });
     if (!current.moved && Math.hypot(end.x - current.x, end.y - current.y) < 4) return;
-    current.moved = true;
+    if (!current.moved) {
+      current.moved = true;
+      if (!current.captured) {
+        current.captured = true;
+        current.cleanupWindow?.();
+        current.cleanupWindow = undefined;
+        try {
+          element.setPointerCapture(current.pointerId);
+        } catch {
+          // 포인터가 이미 끝났으면 무시한다.
+        }
+      }
+    }
     const left = Math.min(current.x, end.x);
     const top = Math.min(current.y, end.y);
     const right = Math.max(current.x, end.x);
@@ -174,32 +190,49 @@ export function useBoxSelection<T extends HTMLElement>(
   const endDrag = () => {
     const current = drag.current;
     if (current?.frame) cancelAnimationFrame(current.frame);
+    current?.cleanupWindow?.();
     drag.current = null;
     if (boxRef.current) boxRef.current.style.display = 'none';
   };
+
+  const allowOnItems = Boolean(options.allowOnItems);
 
   const containerProps = {
     ref,
     onPointerDown: (event: PointerEvent<T>) => {
       if (event.button !== 0 || !ref.current) return;
       const target = event.target as HTMLElement;
-      if (
-        target.closest(
-          '[data-select-id], button, input, select, textarea, a, label, [contenteditable="true"]',
-        )
-      )
-        return;
+      const skipSelector = allowOnItems
+        ? 'button, input, select, textarea, a, label, [contenteditable="true"], [draggable="true"]'
+        : '[data-select-id], button, input, select, textarea, a, label, [contenteditable="true"]';
+      if (target.closest(skipSelector)) return;
+      const startedOnItem = Boolean(target.closest('[data-select-id]'));
       const start = point(event);
+      let cleanupWindow: (() => void) | undefined;
+      if (startedOnItem) {
+        const cancelUnmoved = (up: globalThis.PointerEvent) => {
+          if (drag.current?.pointerId === up.pointerId && !drag.current.captured) endDrag();
+        };
+        window.addEventListener('pointerup', cancelUnmoved);
+        window.addEventListener('pointercancel', cancelUnmoved);
+        cleanupWindow = () => {
+          window.removeEventListener('pointerup', cancelUnmoved);
+          window.removeEventListener('pointercancel', cancelUnmoved);
+        };
+      }
       drag.current = {
         ...start,
         pointerId: event.pointerId,
         base: event.ctrlKey || event.shiftKey ? new Set(selected) : new Set(),
         moved: false,
+        startedOnItem,
+        captured: !startedOnItem,
+        cleanupWindow,
         clientX: event.clientX,
         clientY: event.clientY,
         frame: 0,
       };
-      ref.current.setPointerCapture(event.pointerId);
+      if (!startedOnItem) ref.current.setPointerCapture(event.pointerId);
       event.preventDefault();
       // preventDefault로 포커스가 옮겨지지 않아 검색 칸 같은 입력에 커서가 남는다.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -218,14 +251,24 @@ export function useBoxSelection<T extends HTMLElement>(
       current.clientX = event.clientX;
       current.clientY = event.clientY;
       extend();
+      const wasMoved = current.moved;
+      const startedOnItem = current.startedOnItem;
       endDrag();
-      if (!current.moved) setSelected(current.base);
+      if (wasMoved) {
+        suppressClick.current = true;
+        queueMicrotask(() => {
+          suppressClick.current = false;
+        });
+      } else if (!startedOnItem) {
+        setSelected(current.base);
+      }
     },
     onPointerCancel: endDrag,
   };
 
   /** Ctrl·Shift 클릭이면 선택만 바꾸고 true. 그냥 클릭이면 선택을 비우고 false(원래 동작을 이어서 한다). */
   const clickItem = useCallback((event: MouseEvent, id: string): boolean => {
+    if (suppressClick.current) return true;
     const ids = idsRef.current;
     if (event.ctrlKey || event.metaKey) {
       setSelected((previous) => {
