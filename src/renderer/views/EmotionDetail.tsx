@@ -409,8 +409,18 @@ export function EmotionDetail({
           sameScenePrompts(emotion, recordedScenePrompts(emotion, selectedRecord)),
         onSelect: () =>
           void run('프롬프트를 복원하는 중', async () => {
+            const previous = {
+              prompt: emotion.prompt,
+              negative: emotion.negative,
+              extraPrompts: emotion.extraPrompts,
+              slots: emotion.slots,
+            };
             const full = await libraryApi().getGeneration(project.id, record.id);
             patchEmotion(set.id, emotion.id, recordedScenePrompts(emotion, full));
+            toast('프롬프트를 복원했습니다.', 'info', {
+              label: '실행 취소',
+              onClick: () => patchEmotion(set.id, emotion.id, previous),
+            });
           }),
       },
       common.refine,

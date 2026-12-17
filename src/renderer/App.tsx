@@ -65,6 +65,17 @@ function Toasts() {
       {toasts.map((item) => (
         <div key={item.id} className={`toast ${item.kind}`}>
           <span>{item.message}</span>
+          {item.action && (
+            <button
+              className="toast-action"
+              onClick={() => {
+                dismissToast(item.id);
+                item.action?.onClick();
+              }}
+            >
+              {item.action.label}
+            </button>
+          )}
           <button className="icon-button" onClick={() => dismissToast(item.id)} aria-label="닫기">
             ×
           </button>

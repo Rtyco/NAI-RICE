@@ -210,11 +210,17 @@ export function FreeView() {
             disabled:
               record.emotionPrompt === free.prompt &&
               (record.emotionNegative ?? '') === free.negative,
-            onSelect: () =>
+            onSelect: () => {
+              const previous = { prompt: free.prompt, negative: free.negative };
               updateFreeGeneration({
                 prompt: record.emotionPrompt,
                 negative: record.emotionNegative ?? '',
-              }),
+              });
+              toast('프롬프트를 복원했습니다.', 'info', {
+                label: '실행 취소',
+                onClick: () => updateFreeGeneration(previous),
+              });
+            },
           },
         ];
 

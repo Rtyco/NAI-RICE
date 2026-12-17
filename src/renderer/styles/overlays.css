@@ -412,6 +412,19 @@
 .toast span {
   flex: 1;
 }
+.toast-action {
+  flex: none;
+  padding: 2px 8px;
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.toast-action:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 .toast.error {
   border-color: var(--red-line);
   background: var(--red-bg);

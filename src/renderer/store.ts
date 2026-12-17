@@ -33,7 +33,13 @@ export type View =
   | { kind: 'free' }
   | { kind: 'library'; section: LibraryViewSection; itemId?: string };
 
-export type Toast = { id: number; kind: 'info' | 'error'; message: string };
+export type ToastAction = { label: string; onClick: () => void };
+export type Toast = {
+  id: number;
+  kind: 'info' | 'error';
+  message: string;
+  action?: ToastAction;
+};
 
 export type PendingReference = { referenceId: string; dataUrl: string; name: string };
 
@@ -219,10 +225,10 @@ const get = useStore.getState;
 
 let toastSeed = 0;
 
-export function toast(message: string, kind: Toast['kind'] = 'info'): void {
+export function toast(message: string, kind: Toast['kind'] = 'info', action?: ToastAction): void {
   const id = (toastSeed += 1);
-  set((state) => ({ toasts: [...state.toasts.slice(-4), { id, kind, message }] }));
-  if (kind === 'info') setTimeout(() => dismissToast(id), 4_000);
+  set((state) => ({ toasts: [...state.toasts.slice(-4), { id, kind, message, action }] }));
+  if (kind === 'info') setTimeout(() => dismissToast(id), action ? 6_000 : 4_000);
 }
 
 export function dismissToast(id: number): void {

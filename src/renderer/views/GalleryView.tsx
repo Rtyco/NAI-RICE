@@ -60,6 +60,7 @@ import {
   setGalleryColumns,
   setSceneFilter,
   setSceneQuery,
+  toast,
   updateProject,
   useStore,
 } from '../store';
@@ -400,8 +401,18 @@ export function GalleryView({
   const pickedIds = emotions
     .filter((emotion) => selection.isSelected(emotion.id))
     .map((emotion) => emotion.id);
-  const setPickedExcluded = (exclude: boolean) =>
+  const setPickedExcluded = (exclude: boolean) => {
+    const previous = project.excludedEmotionIds;
+    const count = pickedIds.length;
     updateProject(project.id, (current) => setEmotionsExcluded(current, pickedIds, exclude));
+    if (exclude && count > 0) {
+      toast(`씬 ${count}개를 생성에서 제외했습니다.`, 'info', {
+        label: '실행 취소',
+        onClick: () =>
+          updateProject(project.id, (current) => ({ ...current, excludedEmotionIds: previous })),
+      });
+    }
+  };
 
   const cards = [
     ...emotions.map((emotion) => (
