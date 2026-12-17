@@ -9,6 +9,7 @@ import {
   useLayout,
 } from '../layout';
 import { run, setSettingsOpen, useStore, type StoreState } from '../store';
+import { openCommandPalette } from './commandPaletteStore';
 import { Icon } from './Icon';
 
 /** 예: 작업 › 리나 › 기쁨 */
@@ -75,6 +76,14 @@ export function TitleBar() {
         </span>
       )}
       <div className="titlebar-actions">
+        <button
+          className="titlebar-action"
+          title="빠른 실행 (Ctrl+K)"
+          aria-label="빠른 실행"
+          onClick={openCommandPalette}
+        >
+          <Icon name="search" size={16} />
+        </button>
         <button
           className={`titlebar-action ${focusing ? 'active' : ''}`}
           title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}

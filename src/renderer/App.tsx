@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { CommandPaletteHost } from './components/CommandPalette';
 import { ContextMenuHost } from './components/ContextMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DialogHost } from './components/Dialogs';
@@ -276,6 +277,7 @@ export default function App() {
         <Toasts />
         {settingsOpen && hasLibrary && <SettingsModal />}
         <DialogHost />
+        <CommandPaletteHost />
         <FindPanel />
         <ContextMenuHost />
         <DropZone />

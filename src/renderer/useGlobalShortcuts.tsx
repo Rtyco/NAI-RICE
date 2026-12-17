@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { openCommandPalette, toggleCommandPalette } from './components/commandPaletteStore';
 import { openDialog } from './components/dialogStack';
 import { NewProjectDialog } from './components/Sidebar';
 import { appApi } from './desktop';
@@ -116,6 +117,10 @@ export function useGlobalShortcuts(): void {
       if (ctrl && !event.shiftKey && key.toLowerCase() === 'g' && !typing)
         action = () => void groupFromShortcut();
       if (dialogOpen) action = undefined;
+
+      // 빠른 실행(Ctrl+K)은 입력 칸에서도 열고 닫는다.
+      if (ctrl && !event.shiftKey && key.toLowerCase() === 'k')
+        action = dialogOpen ? toggleCommandPalette : openCommandPalette;
 
       // 찾기는 입력 칸·열린 창 안에서도 연다.
       if (ctrl && !event.shiftKey && (key.toLowerCase() === 'f' || key.toLowerCase() === 'h'))

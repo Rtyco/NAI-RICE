@@ -20,6 +20,7 @@ const SHORTCUTS: Array<{ title: string; keys: Array<[string, string]> }> = [
     title: '전체',
     keys: [
       ['F1', '단축키 보기'],
+      ['Ctrl+K', '빠른 실행 (명령 · 작업 · 씬 검색)'],
       ['F2', '선택한 작업·라이브러리 항목 이름 바꾸기'],
       ['F5', '새로 고침 (결과 목록·Anlas 다시 읽기)'],
       ['F6', '이미지 목록 접기·펼치기'],
