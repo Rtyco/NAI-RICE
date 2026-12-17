@@ -121,6 +121,38 @@
   position: relative;
   min-width: 0;
 }
+.piece-insert-button {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-color: var(--line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg-2) 90%, transparent);
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+.syntax-editor:hover .piece-insert-button,
+.syntax-editor:focus-within .piece-insert-button {
+  opacity: 0.72;
+  pointer-events: auto;
+}
+.piece-insert-button:hover {
+  opacity: 1 !important;
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
 /* offsetWidth로 크기를 재면 정수로 반올림돼, 폭이 소수일 때 입력 칸과 줄바꿈이 어긋난다. */
 .syntax-backdrop {
   position: absolute;

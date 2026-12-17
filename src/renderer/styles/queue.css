@@ -15,6 +15,19 @@
   cursor: ns-resize;
   touch-action: none;
 }
+.queue-resizer::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 36px;
+  height: 3px;
+  margin-left: -18px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  opacity: 0.75;
+  transition: opacity 120ms ease;
+}
 .queue-resizer::after {
   content: '';
   position: absolute;
@@ -24,6 +37,11 @@
   height: 1px;
   background: transparent;
   transition: background-color 120ms ease;
+}
+.queue-resizer:hover::before,
+.queue-resizer:focus-visible::before,
+.queue-resizing .queue-resizer::before {
+  opacity: 0;
 }
 .queue-resizer:hover::after,
 .queue-resizer:focus-visible::after,

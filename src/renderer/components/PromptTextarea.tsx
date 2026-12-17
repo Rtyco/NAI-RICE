@@ -24,6 +24,7 @@ import {
   type PieceMatch,
   type PieceQuery,
 } from '../../core/prompts/PieceSuggest';
+import { Icon } from './Icon';
 import { adjustPromptWeight } from '../../core/prompts/PromptWeight';
 import { tagPieces, type TagPiece } from '../../core/prompts/PromptComposer';
 import { useFind } from '../find';
@@ -550,6 +551,29 @@ export function PromptTextarea({
     textarea.setSelectionRange(start, start + 1);
     setCaret(start);
   };
+  const hasPieces = pieceSets.some((set) => set.pieces.length > 0);
+  const openPieceSuggest = () => {
+    const textarea = area.current;
+    if (!textarea || !hasPieces) return;
+    textarea.focus();
+    const start = textarea.selectionStart ?? value.length;
+    const end = textarea.selectionEnd ?? value.length;
+    if (start === end && pieceQueryAt(value, start)) {
+      suggestFor(value, start);
+      return;
+    }
+    const prefix = start > 0 && !/[\s,|{[\n]$/.test(value.slice(0, start)) ? ', <' : '<';
+    const next = value.slice(0, start) + prefix + value.slice(end);
+    const nextCaret = start + prefix.length;
+    onChange(next);
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(nextCaret, nextCaret);
+      setCaret(nextCaret);
+      suggestFor(next, nextCaret);
+    });
+  };
+
   const shown = [...report.issues]
     .sort((a, b) => (a.level === b.level ? a.start - b.start : a.level === 'error' ? -1 : 1))
     .slice(0, 3);
@@ -606,6 +630,19 @@ export function PromptTextarea({
             onScroll?.(event);
           }}
         />
+        {hasPieces && (
+          <button
+            type="button"
+            className="piece-insert-button"
+            title="프롬프트 조각 넣기 (<)"
+            aria-label="프롬프트 조각 넣기"
+            tabIndex={-1}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openPieceSuggest}
+          >
+            <Icon name="tag" size={12} />
+          </button>
+        )}
         {suggestions && (
           <TagSuggestions
             layer={backdrop.current}
