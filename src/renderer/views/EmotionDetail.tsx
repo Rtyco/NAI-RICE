@@ -214,12 +214,21 @@ export function EmotionDetail({
       resolved.reference.image.originalFile,
       resolved.reference.updatedAt,
     );
+  const allFavoriteIds = useMemo(() => {
+    const ids = new Set(comboFavoriteIds);
+    if (favoriteId) ids.add(favoriteId);
+    return ids;
+  }, [comboFavoriteIds, favoriteId]);
+
   const compare = useCompare({
     projectId: project.id,
+    scopeKey: emotion.id,
     selected,
     records,
     pickedIds: picking.selected,
     favoriteId,
+    favoriteIds: allFavoriteIds,
+    favoriteLabel: '대표',
     referenceSrc,
     referenceLabel: resolved.reference?.name
       ? `참고 · ${resolved.reference.name}`
@@ -229,6 +238,7 @@ export function EmotionDetail({
       setStage('result');
       if (showGrid) toggleGrid();
     },
+    onSelectRecord: setSelectedId,
     isFavorite: (record) =>
       hasSlots && record.comboKey ? isComboFavorite(record) : favoriteId === record.id,
     onToggleFavorite: toggleFavorite,
@@ -267,6 +277,17 @@ export function EmotionDetail({
               group: 'main' as const,
               menuOnly: true,
               onSelect: () => setSceneFavorite(record.id),
+            },
+          ]
+        : []),
+      ...(compare.available
+        ? [
+            {
+              label: '비교 기준으로 고정',
+              icon: 'tack' as const,
+              group: 'main' as const,
+              menuOnly: true,
+              onSelect: () => compare.pinRecord(record.id),
             },
           ]
         : []),
@@ -453,6 +474,12 @@ export function EmotionDetail({
               targetValue={compare.targetValue}
               targetOptions={compare.targetOptions}
               onTargetChange={compare.onTargetChange}
+              pinned={compare.pinned}
+              onTogglePin={compare.onTogglePin}
+              pinnedFavorite={compare.pinnedFavorite}
+              favoritePinTitle={compare.favoritePinTitle}
+              onPinFavorite={compare.onPinFavorite}
+              onSwap={compare.onSwap}
               onClose={compare.close}
               onGrid={() => {
                 compare.close();

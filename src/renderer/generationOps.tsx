@@ -12,7 +12,9 @@ import { deleteGenerations, emotionRecords, run, toast, useStore } from './store
 import { patchSettings } from './views/settings/patchSettings';
 
 export function favoriteIds(projectId: string): Set<string> {
-  const project = useStore.getState().library?.projects.find((item) => item.id === projectId);
+  const library = useStore.getState().library;
+  if (projectId === FREE_PROJECT_ID) return new Set(library?.freeGeneration.favorites ?? []);
+  const project = library?.projects.find((item) => item.id === projectId);
   const ids = new Set(Object.values(project?.favorites ?? {}));
   for (const combos of Object.values(project?.comboFavorites ?? {})) {
     for (const id of Object.values(combos)) ids.add(id);
@@ -39,7 +41,9 @@ export async function deleteResults(
             {records.length === 1 ? '이 결과' : `결과 ${records.length}장`}의 이미지와 전체 캔버스를
             Windows 휴지통으로 이동합니다.
             {pickedFavorites > 0 &&
-              ` 대표 이미지 ${pickedFavorites}장이 포함되어 있어 해당 씬의 대표 지정이 풀립니다.`}
+              (projectId === FREE_PROJECT_ID
+                ? ` 즐겨찾기 이미지 ${pickedFavorites}장이 포함되어 있습니다.`
+                : ` 대표 이미지 ${pickedFavorites}장이 포함되어 있어 해당 씬의 대표 지정이 풀립니다.`)}
           </p>
         ),
         confirmLabel: '삭제',

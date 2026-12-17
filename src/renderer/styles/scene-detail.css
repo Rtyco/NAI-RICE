@@ -401,16 +401,28 @@ button.detail-position[aria-expanded='true'] {
 }
 .ab-toolbar {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-1);
   flex: none;
+  overflow: hidden;
+}
+.ab-toolbar .segmented,
+.ab-toolbar .icon-button {
+  flex: none;
+}
+.ab-toolbar .icon-button.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-text);
 }
 .ab-target-select {
   display: inline-flex;
-  flex: 0 1 auto;
+  flex: 0 1 280px;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -422,11 +434,24 @@ button.detail-position[aria-expanded='true'] {
   white-space: nowrap;
 }
 .ab-target-select select {
+  flex: 1 1 auto;
   width: auto;
-  min-width: 0;
+  min-width: 72px;
   max-width: 280px;
   padding: 3px 8px;
   font-size: 12px;
+  text-overflow: ellipsis;
+}
+.ab-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.ab-stage > .zoom-toolbar {
+  top: auto;
+  bottom: 12px;
+  right: 14px;
 }
 .ab-split {
   flex: 1;
@@ -439,6 +464,9 @@ button.detail-position[aria-expanded='true'] {
 .ab-pane {
   position: relative;
   background: var(--bg-0);
+}
+.ab-pane img {
+  object-fit: contain;
 }
 .ab-slider {
   position: relative;
@@ -509,11 +537,15 @@ button.detail-position[aria-expanded='true'] {
   gap: 6px;
   max-width: calc(100% - 20px);
   padding: 3px 8px;
+  border: 1px solid transparent;
   border-radius: 999px;
   background: #000a;
   color: var(--text);
   font-size: 11px;
   backdrop-filter: blur(4px);
+}
+.ab-badge.pinned {
+  border-color: var(--accent);
 }
 .ab-badge b {
   color: var(--accent-text);
@@ -546,7 +578,12 @@ button.detail-position[aria-expanded='true'] {
   max-width: 260px;
   pointer-events: auto;
 }
+.ab-pin,
 .ab-fav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
   padding: 0 2px;
   border: none;
   background: none;
@@ -554,8 +591,20 @@ button.detail-position[aria-expanded='true'] {
   font-size: 13px;
   line-height: 1;
 }
+.ab-pin:hover,
+.ab-fav:hover {
+  color: var(--text);
+}
+.ab-pin.active {
+  color: var(--accent-text);
+}
 .ab-fav.active {
   color: var(--orange-text);
+}
+@container stage (max-width: 680px) {
+  .ab-target-select span {
+    display: none;
+  }
 }
 @media (max-width: 639px) {
   .ab-split {

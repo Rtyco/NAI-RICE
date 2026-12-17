@@ -639,6 +639,7 @@ export const librarySchema = z.object({
         characterReferenceIds: z.array(z.string().min(1)).catch([]),
         vibeIds: z.array(z.string().min(1)).catch([]),
         normalizeVibes: z.boolean().optional().catch(undefined),
+        favorites: z.array(z.string().min(1)).optional().catch(undefined),
       }),
     )
     .default({

@@ -16,7 +16,10 @@ export type CompareSide = {
   label: string;
   meta?: string;
   isFavorite?: boolean;
+  favoriteTitle?: string;
   onFavorite?: () => void;
+  isPinned?: boolean;
+  onPin?: () => void;
 };
 
 function readCompareMode(): CompareMode {
@@ -29,12 +32,17 @@ export function CompareStage(props: {
   targetValue: string;
   targetOptions: Array<{ value: string; label: string }>;
   onTargetChange: (value: string) => void;
+  pinned?: boolean;
+  onTogglePin?: () => void;
+  pinnedFavorite?: boolean;
+  favoritePinTitle?: string;
+  onPinFavorite?: () => void;
+  onSwap: () => void;
   onClose: () => void;
   onGrid?: () => void;
   filmstrip?: boolean;
 }) {
   const [mode, setModeState] = useState<CompareMode>(readCompareMode);
-  const [swapped, setSwapped] = useState(false);
   const [divider, setDivider] = useState(0.5);
   const [zoom, setZoom] = useState<'fit' | number>('fit');
   const [offset, setOffsetState] = useState<Offset>(CENTER);
@@ -46,8 +54,8 @@ export function CompareStage(props: {
   const paneRef = useRef<HTMLDivElement>(null);
   const collapsed = useLayout((state) => state.filmstripCollapsed);
 
-  const a = swapped ? props.right : props.left;
-  const b = swapped ? props.left : props.right;
+  const a = props.left;
+  const b = props.right;
 
   const setMode = (next: CompareMode) => {
     setModeState(next);
@@ -157,14 +165,30 @@ export function CompareStage(props: {
     : { visibility: 'hidden' as const };
 
   const renderBadge = (side: CompareSide, tag: 'A' | 'B') => (
-    <div className="ab-badge">
+    <div className={`ab-badge ${side.isPinned ? 'pinned' : ''}`}>
       <b>{tag}</b>
       <span>{side.label}</span>
       {side.meta && <small>{side.meta}</small>}
+      {side.onPin && (
+        <button
+          className={`ab-pin ${side.isPinned ? 'active' : ''}`}
+          title={side.isPinned ? '비교 기준 고정 해제' : '이 이미지로 고정'}
+          aria-pressed={Boolean(side.isPinned)}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            side.onPin?.();
+          }}
+        >
+          <Icon name="tack" size={12} />
+        </button>
+      )}
       {side.onFavorite && (
         <button
           className={`ab-fav ${side.isFavorite ? 'active' : ''}`}
-          title={side.isFavorite ? '대표 해제' : '대표로 지정'}
+          title={side.favoriteTitle ?? (side.isFavorite ? '대표 해제' : '대표로 지정')}
+          aria-pressed={Boolean(side.isFavorite)}
+          onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
             side.onFavorite?.();
@@ -208,11 +232,33 @@ export function CompareStage(props: {
             ))}
           </select>
         </label>
+        {props.onTogglePin && (
+          <button
+            className={`icon-button ${props.pinned ? 'active' : ''}`}
+            title={props.pinned ? '비교 기준 고정 해제' : '비교 대상 고정'}
+            aria-label={props.pinned ? '비교 기준 고정 해제' : '비교 대상 고정'}
+            aria-pressed={Boolean(props.pinned)}
+            onClick={props.onTogglePin}
+          >
+            <Icon name="tack" size={15} />
+          </button>
+        )}
+        {props.onPinFavorite && (
+          <button
+            className={`icon-button ${props.pinnedFavorite ? 'active' : ''}`}
+            title={props.favoritePinTitle ?? '대표 이미지로 고정'}
+            aria-label={props.favoritePinTitle ?? '대표 이미지로 고정'}
+            aria-pressed={Boolean(props.pinnedFavorite)}
+            onClick={props.onPinFavorite}
+          >
+            <Icon name="star" size={15} className={props.pinnedFavorite ? 'filled' : undefined} />
+          </button>
+        )}
         <button
           className="icon-button"
           title="좌우 바꾸기"
           aria-label="좌우 바꾸기"
-          onClick={() => setSwapped((value) => !value)}
+          onClick={props.onSwap}
         >
           <Icon name="swap" size={15} />
         </button>
@@ -227,35 +273,51 @@ export function CompareStage(props: {
         </button>
       </div>
 
-      {mode === 'split' ? (
-        <div className="ab-split">
+      <div className="ab-stage">
+        {mode === 'split' ? (
+          <div className="ab-split">
+            <div
+              ref={paneRef}
+              className={`zoom-viewport ab-pane ${panning ? 'panning' : ''}`}
+              onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+              onPointerDown={startPan}
+              onPointerMove={movePan}
+              onPointerUp={endPan}
+              onPointerCancel={endPan}
+              onDoubleClick={toggleZoom}
+            >
+              <img
+                src={a.src}
+                alt={a.label}
+                draggable={false}
+                onLoad={(event) =>
+                  setNatural({
+                    src: a.src,
+                    width: event.currentTarget.naturalWidth,
+                    height: event.currentTarget.naturalHeight,
+                  })
+                }
+                style={imgStyle}
+              />
+              {renderBadge(a, 'A')}
+            </div>
+            <div
+              className={`zoom-viewport ab-pane ${panning ? 'panning' : ''}`}
+              onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+              onPointerDown={startPan}
+              onPointerMove={movePan}
+              onPointerUp={endPan}
+              onPointerCancel={endPan}
+              onDoubleClick={toggleZoom}
+            >
+              <img src={b.src} alt={b.label} draggable={false} style={imgStyle} />
+              {renderBadge(b, 'B')}
+            </div>
+          </div>
+        ) : (
           <div
             ref={paneRef}
-            className={`zoom-viewport ab-pane ${panning ? 'panning' : ''}`}
-            onMouseDown={(event) => event.button === 1 && event.preventDefault()}
-            onPointerDown={startPan}
-            onPointerMove={movePan}
-            onPointerUp={endPan}
-            onPointerCancel={endPan}
-            onDoubleClick={toggleZoom}
-          >
-            <img
-              src={a.src}
-              alt={a.label}
-              draggable={false}
-              onLoad={(event) =>
-                setNatural({
-                  src: a.src,
-                  width: event.currentTarget.naturalWidth,
-                  height: event.currentTarget.naturalHeight,
-                })
-              }
-              style={imgStyle}
-            />
-            {renderBadge(a, 'A')}
-          </div>
-          <div
-            className={`zoom-viewport ab-pane ${panning ? 'panning' : ''}`}
+            className={`zoom-viewport ab-slider ${panning ? 'panning' : ''}`}
             onMouseDown={(event) => event.button === 1 && event.preventDefault()}
             onPointerDown={startPan}
             onPointerMove={movePan}
@@ -264,145 +326,131 @@ export function CompareStage(props: {
             onDoubleClick={toggleZoom}
           >
             <img src={b.src} alt={b.label} draggable={false} style={imgStyle} />
-            {renderBadge(b, 'B')}
-          </div>
-        </div>
-      ) : (
-        <div
-          ref={paneRef}
-          className={`zoom-viewport ab-slider ${panning ? 'panning' : ''}`}
-          onMouseDown={(event) => event.button === 1 && event.preventDefault()}
-          onPointerDown={startPan}
-          onPointerMove={movePan}
-          onPointerUp={endPan}
-          onPointerCancel={endPan}
-          onDoubleClick={toggleZoom}
-        >
-          <img src={b.src} alt={b.label} draggable={false} style={imgStyle} />
-          <div
-            className="ab-slider-clip"
-            style={{ clipPath: `inset(0 ${(1 - divider) * 100}% 0 0)` }}
-          >
-            <img
-              src={a.src}
-              alt={a.label}
-              draggable={false}
-              onLoad={(event) =>
-                setNatural({
-                  src: a.src,
-                  width: event.currentTarget.naturalWidth,
-                  height: event.currentTarget.naturalHeight,
-                })
-              }
-              style={imgStyle}
-            />
-          </div>
-          <div
-            className={`ab-divider ${sliding ? 'sliding' : ''}`}
-            style={{ left: `${divider * 100}%` }}
-            role="slider"
-            tabIndex={0}
-            aria-label="비교 경계선"
-            aria-valuemin={2}
-            aria-valuemax={98}
-            aria-valuenow={Math.round(divider * 100)}
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              event.preventDefault();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setSliding(true);
-              updateDividerFromPointer(event.clientX);
-            }}
-            onPointerMove={(event) => {
-              if (!sliding) return;
-              event.stopPropagation();
-              updateDividerFromPointer(event.clientX);
-            }}
-            onPointerUp={(event) => {
-              if (!sliding) return;
-              event.stopPropagation();
-              setSliding(false);
-            }}
-            onPointerCancel={() => setSliding(false)}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowLeft') {
+            <div
+              className="ab-slider-clip"
+              style={{ clipPath: `inset(0 ${(1 - divider) * 100}% 0 0)` }}
+            >
+              <img
+                src={a.src}
+                alt={a.label}
+                draggable={false}
+                onLoad={(event) =>
+                  setNatural({
+                    src: a.src,
+                    width: event.currentTarget.naturalWidth,
+                    height: event.currentTarget.naturalHeight,
+                  })
+                }
+                style={imgStyle}
+              />
+            </div>
+            <div
+              className={`ab-divider ${sliding ? 'sliding' : ''}`}
+              style={{ left: `${divider * 100}%` }}
+              role="slider"
+              tabIndex={0}
+              aria-label="비교 경계선"
+              aria-valuemin={2}
+              aria-valuemax={98}
+              aria-valuenow={Math.round(divider * 100)}
+              onPointerDown={(event) => {
+                event.stopPropagation();
                 event.preventDefault();
-                setDivider((value) => Math.max(0.02, value - 0.05));
-              } else if (event.key === 'ArrowRight') {
-                event.preventDefault();
-                setDivider((value) => Math.min(0.98, value + 0.05));
-              }
-            }}
-          >
-            <span className="ab-divider-knob">
-              <Icon name="compare" size={14} />
-            </span>
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setSliding(true);
+                updateDividerFromPointer(event.clientX);
+              }}
+              onPointerMove={(event) => {
+                if (!sliding) return;
+                event.stopPropagation();
+                updateDividerFromPointer(event.clientX);
+              }}
+              onPointerUp={(event) => {
+                if (!sliding) return;
+                event.stopPropagation();
+                setSliding(false);
+              }}
+              onPointerCancel={() => setSliding(false)}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft') {
+                  event.preventDefault();
+                  setDivider((value) => Math.max(0.02, value - 0.05));
+                } else if (event.key === 'ArrowRight') {
+                  event.preventDefault();
+                  setDivider((value) => Math.min(0.98, value + 0.05));
+                }
+              }}
+            >
+              <span className="ab-divider-knob">
+                <Icon name="compare" size={14} />
+              </span>
+            </div>
+            <div className="ab-badge-left">{renderBadge(a, 'A')}</div>
+            <div className="ab-badge-right">{renderBadge(b, 'B')}</div>
           </div>
-          <div className="ab-badge-left">{renderBadge(a, 'A')}</div>
-          <div className="ab-badge-right">{renderBadge(b, 'B')}</div>
-        </div>
-      )}
+        )}
 
-      <div className="zoom-toolbar" onDoubleClick={(event) => event.stopPropagation()}>
-        <button
-          className="icon-button"
-          title="축소 (휠)"
-          aria-label="축소"
-          onClick={() => zoomTo(scale / ZOOM_STEP)}
-        >
-          <Icon name="zoom-out" size={16} />
-        </button>
-        <button className="zoom-level" title="화면에 맞추기" onClick={() => reset('fit')}>
-          {Math.round(scale * 100)}%
-        </button>
-        <button
-          className="icon-button"
-          title="확대 (휠)"
-          aria-label="확대"
-          onClick={() => zoomTo(scale * ZOOM_STEP)}
-        >
-          <Icon name="zoom-in" size={16} />
-        </button>
-        <button className="zoom-level" title="원본 크기 (Ctrl+1)" onClick={() => zoomTo(1)}>
-          1:1
-        </button>
-        <button
-          className="icon-button"
-          title="가운데로"
-          aria-label="가운데로"
-          disabled={!moved}
-          onClick={() => setOffset(CENTER)}
-        >
-          <Icon name="center" size={16} />
-        </button>
-        <button
-          className="icon-button active"
-          title="한 장씩 보기 (C)"
-          aria-pressed
-          onClick={props.onClose}
-        >
-          <Icon name="compare" size={16} />
-        </button>
-        {props.onGrid && (
+        <div className="zoom-toolbar" onDoubleClick={(event) => event.stopPropagation()}>
           <button
             className="icon-button"
-            title="모아 보기 (G)"
-            aria-pressed={false}
-            onClick={props.onGrid}
+            title="축소 (휠)"
+            aria-label="축소"
+            onClick={() => zoomTo(scale / ZOOM_STEP)}
           >
-            <Icon name="grid" size={16} />
+            <Icon name="zoom-out" size={16} />
           </button>
-        )}
-        {props.filmstrip && (
+          <button className="zoom-level" title="화면에 맞추기" onClick={() => reset('fit')}>
+            {Math.round(scale * 100)}%
+          </button>
           <button
-            className={`icon-button ${collapsed ? '' : 'active'}`}
-            title={collapsed ? '이미지 목록 펼치기 (F6)' : '이미지 목록 접기 (F6)'}
-            aria-pressed={!collapsed}
-            onClick={toggleFilmstrip}
+            className="icon-button"
+            title="확대 (휠)"
+            aria-label="확대"
+            onClick={() => zoomTo(scale * ZOOM_STEP)}
           >
-            <Icon name="filmstrip" size={16} />
+            <Icon name="zoom-in" size={16} />
           </button>
-        )}
+          <button className="zoom-level" title="원본 크기 (Ctrl+1)" onClick={() => zoomTo(1)}>
+            1:1
+          </button>
+          <button
+            className="icon-button"
+            title="가운데로"
+            aria-label="가운데로"
+            disabled={!moved}
+            onClick={() => setOffset(CENTER)}
+          >
+            <Icon name="center" size={16} />
+          </button>
+          <button
+            className="icon-button active"
+            title="한 장씩 보기 (C)"
+            aria-pressed
+            onClick={props.onClose}
+          >
+            <Icon name="compare" size={16} />
+          </button>
+          {props.onGrid && (
+            <button
+              className="icon-button"
+              title="모아 보기 (G)"
+              aria-pressed={false}
+              onClick={props.onGrid}
+            >
+              <Icon name="grid" size={16} />
+            </button>
+          )}
+          {props.filmstrip && (
+            <button
+              className={`icon-button ${collapsed ? '' : 'active'}`}
+              title={collapsed ? '이미지 목록 펼치기 (F6)' : '이미지 목록 접기 (F6)'}
+              aria-pressed={!collapsed}
+              onClick={toggleFilmstrip}
+            >
+              <Icon name="filmstrip" size={16} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

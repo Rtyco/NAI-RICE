@@ -356,6 +356,8 @@ const ICONS = {
   ),
   // 가운데 분리선과 양쪽 화살표로 A/B 비교를 나타낸다(grid·i2i·swap과 구분).
   compare: <path d="M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4" />,
+  // 비교 기준 고정용 압정(위치 칩의 지도 핀 pin과 구분).
+  tack: <path d="m13.5 4.5 6 6m-5-5-6 6m9-3-6 6m-4.5-4.5 7 7m-3.5-3.5L4 20" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

@@ -13,6 +13,8 @@ export function Filmstrip(props: {
   browser: ResultBrowser;
   menu: (record: GenerationSummary) => ResultAction[];
   favoriteId?: string;
+  favoriteIds?: ReadonlySet<string>;
+  favoriteTitle?: string;
   comboFavoriteIds?: ReadonlySet<string>;
   onOpen?: () => void;
   tools?: ReactNode;
@@ -39,7 +41,10 @@ export function Filmstrip(props: {
               record={record}
               browser={browser}
               menu={props.menu}
-              favorite={record.id === props.favoriteId}
+              favorite={
+                record.id === props.favoriteId || Boolean(props.favoriteIds?.has(record.id))
+              }
+              favoriteTitle={props.favoriteTitle}
               comboFavorite={Boolean(props.comboFavoriteIds?.has(record.id))}
               onOpen={props.onOpen}
             >
@@ -82,6 +87,7 @@ export function ResultOption(props: {
   browser: ResultBrowser;
   menu: (record: GenerationSummary) => ResultAction[];
   favorite: boolean;
+  favoriteTitle?: string;
   comboFavorite?: boolean;
   onOpen?: () => void;
   onDoubleClick?: () => void;
@@ -109,7 +115,7 @@ export function ResultOption(props: {
     >
       {props.children}
       {props.favorite ? (
-        <span className="card-favorite" title="씬 대표 이미지">
+        <span className="card-favorite" title={props.favoriteTitle ?? '씬 대표 이미지'}>
           ★
         </span>
       ) : (

@@ -647,6 +647,14 @@ export async function deleteGenerations(
       [projectId]: state.generations[projectId]?.filter((record) => !removed.has(record.id)),
     },
   }));
+  if (projectId === FREE_PROJECT_ID) {
+    const current = get().library?.freeGeneration.favorites;
+    if (current?.some((id) => removed.has(id))) {
+      const next = current.filter((id) => !removed.has(id));
+      updateFreeGeneration({ favorites: next.length ? next : undefined });
+    }
+    return;
+  }
   updateProject(projectId, (project) => {
     const comboFavorites = project.comboFavorites
       ? Object.fromEntries(

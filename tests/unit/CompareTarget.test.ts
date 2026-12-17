@@ -6,6 +6,7 @@ import {
   decodeCompareChoice,
   encodeCompareChoice,
   resolveComparePartner,
+  sameCompareChoice,
 } from '../../src/renderer/components/compareTarget';
 
 const rec = (id: string, extra: Partial<GenerationSummary> = {}) =>
@@ -25,7 +26,7 @@ describe('compareTarget', () => {
     expect(canCompareImages(2, false)).toBe(true);
   });
 
-  it('prefers 2-item multi-select, then manual, then sourceRecordId, then favorite, then neighbor, then reference', () => {
+  it('prefers pinned target first, then 2-item pick, sourceRecordId, favorite, neighbor, reference', () => {
     const r1 = rec('r1');
     const r2 = rec('r2', { sourceRecordId: 'r1' });
     const r3 = rec('r3');
@@ -37,20 +38,20 @@ describe('compareTarget', () => {
         records,
         pickedIds: new Set(['r2', 'r3']),
         favoriteId: 'r1',
+        pinned: { kind: 'reference' },
         hasReference: true,
       }),
-    ).toEqual({ kind: 'record', id: 'r3' });
+    ).toEqual({ kind: 'reference' });
 
     expect(
       resolveComparePartner({
         selected: r2,
         records,
-        pickedIds: new Set(),
-        favoriteId: 'r3',
-        manual: { kind: 'reference' },
+        pickedIds: new Set(['r2', 'r3']),
+        favoriteId: 'r1',
         hasReference: true,
       }),
-    ).toEqual({ kind: 'reference' });
+    ).toEqual({ kind: 'record', id: 'r3' });
 
     expect(
       resolveComparePartner({
@@ -75,6 +76,16 @@ describe('compareTarget', () => {
     expect(
       resolveComparePartner({
         selected: r1,
+        records,
+        pickedIds: new Set(),
+        favoriteIds: new Set(['r3']),
+        hasReference: false,
+      }),
+    ).toEqual({ kind: 'record', id: 'r3' });
+
+    expect(
+      resolveComparePartner({
+        selected: r1,
         records: [r1],
         pickedIds: new Set(),
         hasReference: true,
@@ -82,7 +93,7 @@ describe('compareTarget', () => {
     ).toEqual({ kind: 'reference' });
   });
 
-  it('encodes/decodes choices and labels source and favorite in target options', () => {
+  it('encodes/decodes choices and puts favorites before regular records', () => {
     expect(decodeCompareChoice(encodeCompareChoice({ kind: 'reference' }))).toEqual({
       kind: 'reference',
     });
@@ -90,16 +101,22 @@ describe('compareTarget', () => {
       kind: 'record',
       id: 'abc',
     });
+    expect(sameCompareChoice({ kind: 'record', id: 'a' }, { kind: 'record', id: 'a' })).toBe(true);
+    expect(sameCompareChoice({ kind: 'record', id: 'a' }, { kind: 'reference' })).toBe(false);
 
     const r1 = rec('r1', { seed: 11 });
     const r2 = rec('r2', { seed: 22, sourceRecordId: 'r1' });
+    const r3 = rec('r3', { seed: 33 });
     const options = compareTargetOptions({
       selected: r2,
-      records: [r2, r1],
-      favoriteId: 'r1',
+      records: [r3, r2, r1],
+      favoriteIds: new Set(['r1']),
+      favoriteLabel: '즐겨찾기',
       hasReference: true,
     });
     expect(options[0]).toEqual({ value: 'ref', label: '인페인트 참고 이미지' });
-    expect(options[1].label).toContain('[원본·대표]');
+    expect(options[1].value).toBe('rec:r1');
+    expect(options[1].label).toContain('★ [원본·즐겨찾기]');
+    expect(options[2].value).toBe('rec:r3');
   });
 });

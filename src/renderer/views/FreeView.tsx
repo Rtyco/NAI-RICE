@@ -106,16 +106,35 @@ export function FreeView() {
     canDeleteShown: !showSource && !drawing,
   });
   const { selected, setSelectedId } = browser;
+  const freeFavoriteIds = useMemo(() => new Set(free.favorites ?? []), [free.favorites]);
+  const toggleFavorite = (record: GenerationSummary) => {
+    const current = free.favorites ?? [];
+    const next = current.includes(record.id)
+      ? current.filter((id) => id !== record.id)
+      : [record.id, ...current];
+    updateFreeGeneration({ favorites: next.length ? next : undefined });
+  };
+  useShortcut(
+    'F',
+    () => selected && toggleFavorite(selected),
+    Boolean(selected && !showSource && !drawing),
+  );
   const compare = useCompare({
     projectId: FREE_PROJECT_ID,
+    scopeKey: FREE_PROJECT_ID,
     selected,
     records,
     pickedIds: browser.picking.selected,
+    favoriteIds: freeFavoriteIds,
+    favoriteLabel: '즐겨찾기',
     enabled: !showSource && !drawing,
     onEnter: () => {
       setStage('result');
       if (showGrid) toggleGrid();
     },
+    onSelectRecord: setSelectedId,
+    isFavorite: (record) => freeFavoriteIds.has(record.id),
+    onToggleFavorite: toggleFavorite,
   });
   const pending = queue.jobs.filter(
     (job) => job.projectId === FREE_PROJECT_ID && isActive(job.status),
@@ -205,7 +224,40 @@ export function FreeView() {
       saveAs,
       show: setSelectedId,
     });
+    const isFav = freeFavoriteIds.has(record.id);
+    const favoriteLabel = isFav ? '즐겨찾기 해제' : '즐겨찾기';
     return [
+      {
+        label: favoriteLabel,
+        title: `${favoriteLabel} (F)`,
+        icon: 'star',
+        group: 'main',
+        accessKey: 'F',
+        active: isFav,
+        onSelect: () => toggleFavorite(record),
+      },
+      ...(compare.available
+        ? [
+            {
+              label: '비교 기준으로 고정',
+              icon: 'tack' as const,
+              group: 'main' as const,
+              menuOnly: true,
+              onSelect: () => compare.pinRecord(record.id),
+            },
+          ]
+        : []),
+      ...(selected && record.id !== selected.id
+        ? [
+            {
+              label: '현재 결과와 비교',
+              icon: 'compare' as const,
+              group: 'main' as const,
+              menuOnly: true,
+              onSelect: () => compare.compareWith({ kind: 'record', id: record.id }),
+            },
+          ]
+        : []),
       ...promptActions(record),
       common.refine,
       common.lineFix,
@@ -387,6 +439,12 @@ export function FreeView() {
                   targetValue={compare.targetValue}
                   targetOptions={compare.targetOptions}
                   onTargetChange={compare.onTargetChange}
+                  pinned={compare.pinned}
+                  onTogglePin={compare.onTogglePin}
+                  pinnedFavorite={compare.pinnedFavorite}
+                  favoritePinTitle={compare.favoritePinTitle}
+                  onPinFavorite={compare.onPinFavorite}
+                  onSwap={compare.onSwap}
                   onClose={compare.close}
                   onGrid={() => {
                     compare.close();
@@ -400,6 +458,8 @@ export function FreeView() {
                   records={records}
                   browser={browser}
                   menu={resultActions}
+                  favoriteIds={freeFavoriteIds}
+                  favoriteTitle="즐겨찾기"
                   running={running}
                   pending={pending}
                   scope="free"
@@ -431,6 +491,8 @@ export function FreeView() {
                 records={records}
                 browser={browser}
                 menu={resultActions}
+                favoriteIds={freeFavoriteIds}
+                favoriteTitle="즐겨찾기"
                 strip={!showGrid}
                 onOpen={() => setStage('result')}
               />
