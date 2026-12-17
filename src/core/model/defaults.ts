@@ -16,6 +16,7 @@ import type {
   PieceSet,
   Preset,
   Project,
+  ProjectMode,
   PromptPiece,
   Reference,
   AidMode,
@@ -226,13 +227,19 @@ export function createVibe(name: string): Vibe {
 
 export function createProject(
   name: string,
-  parts: { presetId: string; character?: Character; emotionSetId: string; referenceId: string },
+  parts: {
+    presetId: string;
+    character?: Character;
+    emotionSetId: string;
+    referenceId: string;
+    mode?: ProjectMode;
+  },
 ): Project {
   const now = new Date().toISOString();
   return {
     id: readableId(name, 'project'),
     name: name.trim() || '새 작업',
-    mode: 'reference',
+    mode: parts.mode ?? 'reference',
     presetId: parts.presetId,
     characters: parts.character
       ? [{ characterId: parts.character.id, promptSetId: parts.character.promptSets[0].id }]

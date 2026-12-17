@@ -5,7 +5,7 @@ import {
   type ImportBundle,
   type ImportOverwrites,
 } from '../core/backup/Backups';
-import { createProject, createReference } from '../core/model/defaults';
+import { createProject } from '../core/model/defaults';
 import { openDialog } from './components/dialogStack';
 import { ImportReviewDialog } from './components/ImportReviewDialog';
 import {
@@ -26,21 +26,20 @@ export async function applyBundle(
   const library = useStore.getState().library;
   if (!library) return;
 
-  // SDStudio처럼 캐릭터와 씬 모음만 있으면 작업을 만들어 준다.
+  // SDStudio처럼 캐릭터와 씬 모음만 있으면 일반 생성 작업을 만들어 준다.
   if (
     !bundle.projects.length &&
     bundle.characters.length === 1 &&
     bundle.emotionSets.length === 1
   ) {
     const character = bundle.characters[0];
-    const reference = createReference(character.name);
-    bundle.references.push(reference);
     bundle.projects.push(
       createProject(character.name, {
         presetId: bundle.presets[0]?.id ?? library.presets[0].id,
         character,
         emotionSetId: bundle.emotionSets[0].id,
-        referenceId: reference.id,
+        referenceId: library.references[0]?.id ?? '',
+        mode: 'txt2img',
       }),
     );
   }

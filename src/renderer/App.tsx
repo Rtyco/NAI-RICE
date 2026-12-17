@@ -12,11 +12,11 @@ import { NewProjectDialog, Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
 import { EmptyState } from './components/ui';
 import { importFromPicker } from './importers';
-import { PROJECT_SECTIONS } from './sections';
 import { applyAppearance } from './theme';
 import {
   dismissToast,
   initialize,
+  openFree,
   openLibrary,
   setSettingsOpen,
   subscribeToMain,
@@ -89,31 +89,69 @@ const CHAIN_CHIPS: Array<{ icons: IconName[]; label: string; role: string }> = [
   },
 ];
 
+const WELCOME_LIBRARY: Array<{
+  id: 'presets' | 'characters' | 'emotionSets' | 'characterReferences';
+  icon: IconName;
+  label: string;
+  role: string;
+}> = [
+  { id: 'presets', icon: 'preset', label: '생성 설정', role: '모델 · 공통 프롬프트 · Steps' },
+  { id: 'characters', icon: 'character', label: '캐릭터', role: '외형 · 의상 프롬프트' },
+  { id: 'emotionSets', icon: 'emotion', label: '씬 모음', role: '씬 프롬프트 · 조합' },
+  {
+    id: 'characterReferences',
+    icon: 'portrait',
+    label: '캐릭터 레퍼런스',
+    role: 'V4.5 · V5 참고 이미지',
+  },
+];
+
 function Welcome() {
+  const tokenStored = useStore((state) => state.token.stored);
   return (
     <EmptyState title="작업을 만들어 시작하십시오">
+      <div className="welcome-steps">
+        <div className={`welcome-step ${tokenStored ? 'done' : 'current'}`}>
+          <span className="welcome-step-badge">{tokenStored ? '✓' : '1'}</span>
+          <div className="welcome-step-body">
+            <b>NovelAI 토큰 연결</b>
+            <small>{tokenStored ? '연결됨' : '프로그램 설정에서 API 토큰을 등록합니다.'}</small>
+          </div>
+          <button
+            className={tokenStored ? '' : 'accent'}
+            onClick={() => setSettingsOpen(true, 'account')}
+          >
+            {tokenStored ? '계정 설정' : '토큰 연결'}
+          </button>
+        </div>
+        <div className={`welcome-step ${tokenStored ? 'current' : ''}`}>
+          <span className="welcome-step-badge">2</span>
+          <div className="welcome-step-body">
+            <b>첫 작업 시작</b>
+            <small>일반 생성 작업으로 바로 시작하거나 기존 이미지·프로젝트를 불러옵니다.</small>
+          </div>
+          <div className="welcome-step-actions">
+            <button
+              className={tokenStored ? 'accent' : ''}
+              onClick={() => void openDialog((close) => <NewProjectDialog close={close} />)}
+            >
+              ＋ 새 작업
+            </button>
+            <button className="with-icon" onClick={openFree}>
+              <Icon name="sparkle" size={14} /> 자유 생성
+            </button>
+            <button onClick={() => void importFromPicker()}>파일 가져오기</button>
+          </div>
+        </div>
+      </div>
       <div className="welcome-chain">
-        {PROJECT_SECTIONS.map((section, index) => (
+        {WELCOME_LIBRARY.map((section) => (
           <button key={section.id} onClick={() => openLibrary(section.id)}>
-            <Icon name={section.icon} size={20} />
-            <b>
-              {index + 1}. {section.label}
-            </b>
-            {section.role && <small>{section.role}</small>}
+            <Icon name={section.icon} size={18} />
+            <b>{section.label}</b>
+            <small>{section.role}</small>
           </button>
         ))}
-      </div>
-      <div className="button-row center">
-        <button
-          className="accent"
-          onClick={() => void openDialog((close) => <NewProjectDialog close={close} />)}
-        >
-          ＋ 새 작업
-        </button>
-        <button onClick={() => void importFromPicker()}>파일 가져오기</button>
-        <button className="with-icon" onClick={() => setSettingsOpen(true)}>
-          <Icon name="settings" /> 프로그램 설정 (NovelAI 토큰)
-        </button>
       </div>
       <section className="welcome-chips" aria-label="설정 줄 칩">
         <h3>설정 줄 칩</h3>

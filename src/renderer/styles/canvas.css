@@ -467,3 +467,50 @@
 .teal-dot {
   background: var(--teal);
 }
+.inpaint-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 100%;
+  padding: 24px;
+}
+.inpaint-diagram {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(100%, 420px);
+  aspect-ratio: 3 / 2;
+  padding: 0;
+  overflow: hidden;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-1);
+}
+.inpaint-diagram:hover {
+  border-color: var(--accent);
+}
+.inpaint-diagram > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+}
+.inpaint-diagram-ref {
+  border-right: 1px dashed var(--line-strong);
+  color: var(--accent-text);
+}
+.inpaint-diagram-gen {
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+  color: var(--teal-text);
+}
+.inpaint-diagram b {
+  color: var(--text);
+  font-size: 13px;
+}
+.inpaint-diagram small {
+  color: var(--muted);
+  font-size: 11px;
+}

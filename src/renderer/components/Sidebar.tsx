@@ -86,6 +86,7 @@ export function NewProjectDialog({
 }) {
   const library = useLibrary();
   const [name, setName] = useState('');
+  const [mode, setMode] = useState<Project['mode']>('txt2img');
   const [presetId, setPresetId] = useState(library.presets[0].id);
   const [characterId, setCharacterId] = useState(library.characters[0]?.id ?? NEW);
   const [emotionSetId, setEmotionSetId] = useState(library.emotionSets[0]?.id ?? NEW);
@@ -101,22 +102,24 @@ export function NewProjectDialog({
       emotionSetId === NEW
         ? createEmotionSet(`${label} 씬`, DEFAULT_EMOTIONS)
         : library.emotionSets.find((item) => item.id === emotionSetId)!;
-    const reference =
-      referenceId === NEW
-        ? createReference(label)
-        : library.references.find((item) => item.id === referenceId)!;
+    const needsNewReference = mode === 'reference' && referenceId === NEW;
+    const reference = needsNewReference
+      ? createReference(label)
+      : library.references.find((item) => item.id === referenceId);
     const project = createProject(label, {
       presetId,
       character,
       emotionSetId: emotionSet.id,
-      referenceId: reference.id,
+      referenceId: reference?.id ?? library.references[0]?.id ?? '',
+      mode,
     });
     updateLibrary((current) => ({
       ...current,
       characters: characterId === NEW ? [...current.characters, character] : current.characters,
       emotionSets:
         emotionSetId === NEW ? [...current.emotionSets, emotionSet] : current.emotionSets,
-      references: referenceId === NEW ? [...current.references, reference] : current.references,
+      references:
+        needsNewReference && reference ? [...current.references, reference] : current.references,
       projects: [...current.projects, project],
     }));
     if (onCreated) onCreated(project.id);
@@ -146,6 +149,27 @@ export function NewProjectDialog({
           onChange={(event) => setName(event.target.value)}
         />
       </label>
+      <div className="stack-field">
+        생성 방식
+        <div className="segmented" role="group" aria-label="생성 방식">
+          <button
+            type="button"
+            className={mode === 'txt2img' ? 'active' : ''}
+            aria-pressed={mode === 'txt2img'}
+            onClick={() => setMode('txt2img')}
+          >
+            <Icon name="sparkle" size={14} /> 일반 생성
+          </button>
+          <button
+            type="button"
+            className={mode === 'reference' ? 'active' : ''}
+            aria-pressed={mode === 'reference'}
+            onClick={() => setMode('reference')}
+          >
+            <Icon name="reference" size={14} /> 인페인트
+          </button>
+        </div>
+      </div>
       <div className="chain-form">
         <PartSelect
           label="① 생성 설정"
@@ -167,13 +191,15 @@ export function NewProjectDialog({
           newLabel="새 씬 모음 (기본 6종)"
           onChange={setEmotionSetId}
         />
-        <PartSelect
-          label="④ 인페인트"
-          value={referenceId}
-          items={library.references}
-          newLabel="새 인페인트"
-          onChange={setReferenceId}
-        />
+        {mode === 'reference' && (
+          <PartSelect
+            label="④ 인페인트"
+            value={referenceId}
+            items={library.references}
+            newLabel="새 인페인트"
+            onChange={setReferenceId}
+          />
+        )}
       </div>
     </Modal>
   );

@@ -185,6 +185,11 @@ export function ImageImportDialog({
     setUseCharacter(value && data.characters.length > 0);
     setUseEmotion(value && Boolean(desk));
     setUseReference(value);
+    if (!value) {
+      setMakeProject(false);
+      setAidTargets([]);
+      setUseVibes(false);
+    }
   };
 
   const anyPreset =

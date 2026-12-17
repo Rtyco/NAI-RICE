@@ -213,7 +213,8 @@ export function applyImageImport(
       next = { ...next, emotionSets: [...next.emotionSets, set] };
       emotionSetId = set.id;
     }
-    if (!referenceId) {
+    const mode = choices.reference ? 'reference' : 'txt2img';
+    if (!referenceId && mode === 'reference') {
       const reference = createReference(character.name);
       next = { ...next, references: [...next.references, reference] };
       referenceId = reference.id;
@@ -222,7 +223,8 @@ export function applyImageImport(
       presetId,
       character,
       emotionSetId,
-      referenceId,
+      referenceId: referenceId ?? next.references[0]?.id ?? '',
+      mode,
     });
     if (promptSetId && character.promptSets.some((set) => set.id === promptSetId))
       created.characters[0].promptSetId = promptSetId;

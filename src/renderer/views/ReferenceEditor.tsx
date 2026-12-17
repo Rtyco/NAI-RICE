@@ -25,7 +25,6 @@ import { SidePanelLayout } from '../components/SidePanel';
 import { ReferenceCanvas } from '../components/ReferenceCanvas';
 import { Icon } from '../components/Icon';
 import { Stepper } from '../components/Stepper';
-import { EmptyState } from '../components/ui';
 import { imageSizeOf, isBlank, loadOriginal, masksEqual } from '../lib/image';
 import { errorMessage, run, scheduleSave, setPendingReference, toast, useStore } from '../store';
 import { fileApi } from '../desktop';
@@ -499,11 +498,28 @@ export function ReferenceEditor({ reference }: { reference: Reference }) {
               onMaskChange={handleMaskChange}
             />
           ) : (
-            <EmptyState title="참고 이미지가 필요합니다">
-              <button className="accent" onClick={pickImage}>
-                이미지 선택
+            <div className="inpaint-empty">
+              <button
+                type="button"
+                className="inpaint-diagram"
+                onClick={pickImage}
+                aria-label="참고 이미지 선택"
+              >
+                <span className="inpaint-diagram-ref">
+                  <Icon name="reference" size={24} />
+                  <b>참고 이미지</b>
+                  <small>유지되는 영역</small>
+                </span>
+                <span className="inpaint-diagram-gen">
+                  <Icon name="brush" size={24} />
+                  <b>생성 영역</b>
+                  <small>새로 그려져 저장</small>
+                </span>
               </button>
-            </EmptyState>
+              <button className="accent" onClick={pickImage}>
+                참고 이미지 선택
+              </button>
+            </div>
           )}
         </div>
       </section>
