@@ -88,7 +88,15 @@ export function PieceSetEditor({ set }: { set: PieceSet }) {
                   <button
                     className="icon-button danger"
                     title="삭제"
-                    onClick={() => save((item) => removePiece(item, piece.id))}
+                    onClick={() => {
+                      const previous = set.pieces;
+                      const label = piece.name.trim() || '조각';
+                      save((item) => removePiece(item, piece.id));
+                      toast(`「${label}」 조각을 삭제했습니다.`, 'info', {
+                        label: '실행 취소',
+                        onClick: () => save((item) => ({ ...item, pieces: previous })),
+                      });
+                    }}
                   >
                     ×
                   </button>

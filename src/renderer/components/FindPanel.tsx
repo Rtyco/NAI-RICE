@@ -238,11 +238,19 @@ function FindPanelBody() {
     });
     if (!confirmed) return;
     const before = useStore.getState().library!;
+    const replacedCount = replaceableCount;
     updateLibrary((current) =>
       replaceInLibrary(current, findQuery(find), replacement, findTarget, only),
     );
     useFind.setState({
-      undo: { before, after: useStore.getState().library!, count: replaceableCount },
+      undo: { before, after: useStore.getState().library!, count: replacedCount },
+    });
+    toast(`${replacedCount}개를 바꿨습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => {
+        updateLibrary(() => before);
+        useFind.setState({ undo: undefined });
+      },
     });
     input.current?.focus();
   };

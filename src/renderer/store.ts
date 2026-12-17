@@ -226,6 +226,7 @@ const get = useStore.getState;
 let toastSeed = 0;
 
 export function toast(message: string, kind: Toast['kind'] = 'info', action?: ToastAction): void {
+  if (action && get().library?.settings.notifyUndo === false) return;
   const id = (toastSeed += 1);
   set((state) => ({ toasts: [...state.toasts.slice(-4), { id, kind, message, action }] }));
   if (kind === 'info') setTimeout(() => dismissToast(id), action ? 6_000 : 4_000);

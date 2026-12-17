@@ -302,6 +302,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   taskbarProgress: true,
   confirmResultDelete: true,
   notifyEnqueued: true,
+  notifyUndo: true,
   keepBackups: 20,
   keepFinishedJobs: 300,
   tagAutocomplete: true,

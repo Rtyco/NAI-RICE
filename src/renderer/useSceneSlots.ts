@@ -15,7 +15,7 @@ import {
 import { confirmDialog } from './components/dialogStack';
 import type { OptionProps } from './components/SceneOptionRows';
 import { useFind } from './find';
-import { useStore } from './store';
+import { toast, useStore } from './store';
 
 /** 「조합 모두 펼치기」. `at`이 바뀔 때마다 접힌 칸을 `open`대로 맞춘다. */
 export type SlotsOpenSignal = { open: boolean; at: number };
@@ -111,7 +111,15 @@ export function useSceneSlots(props: {
             : entry,
         ),
       ),
-    remove: () => saveSlot((item) => item.filter((entry) => entry.id !== option.id)),
+    remove: () => {
+      const previous = slots;
+      const label = optionLabel(option);
+      saveSlot((item) => item.filter((entry) => entry.id !== option.id));
+      toast(`조합 후보 「${label}」을(를) 삭제했습니다.`, 'info', {
+        label: '실행 취소',
+        onClick: () => save(previous),
+      });
+    },
   });
   const addOption = () => {
     const option = newOption();
@@ -125,17 +133,44 @@ export function useSceneSlots(props: {
     openOnly([option.id]);
     save([...slots, [option]]);
   };
-  const removeSlot = () => save(slots.filter((_, index) => index !== slotIndex));
+  const removeSlot = () => {
+    const previous = slots;
+    const removedIndex = slotIndex + 1;
+    save(slots.filter((_, index) => index !== slotIndex));
+    toast(`조합 칸 ${removedIndex}을(를) 삭제했습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => save(previous),
+    });
+  };
   const moveScenePrompt = () => {
+    const previous: SceneSlotsChange = {
+      prompt: emotion.prompt,
+      extraPrompts: emotion.extraPrompts,
+      slots: emotion.slots,
+    };
     const id = newId();
     setOpen(true);
     setTabState(0);
     openOnly([id]);
     props.onChange(moveScenePromptToSlot(emotion, id));
+    toast('씬 프롬프트를 칸 1로 옮겼습니다.', 'info', {
+      label: '실행 취소',
+      onClick: () => props.onChange(previous),
+    });
   };
   const mergeFirst = () => {
     const merged = mergeFirstSlot(emotion);
-    if (merged) props.onChange(merged);
+    if (!merged) return;
+    const previous: SceneSlotsChange = {
+      prompt: emotion.prompt,
+      extraPrompts: emotion.extraPrompts,
+      slots: emotion.slots,
+    };
+    props.onChange(merged);
+    toast('칸 1을 씬 프롬프트로 합쳤습니다.', 'info', {
+      label: '실행 취소',
+      onClick: () => props.onChange(previous),
+    });
   };
   const addCharacter = () => setOpened(characterCount + 1);
   const removeCharacter = async () => {

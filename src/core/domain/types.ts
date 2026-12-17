@@ -499,6 +499,8 @@ export type AppSettings = {
   confirmResultDelete: boolean;
   /** 화면 밖 씬을 큐에 넣었을 때의 토스트 */
   notifyEnqueued: boolean;
+  /** 프롬프트 복원·삭제 등 되돌릴 수 있는 작업의 실행 취소 토스트 */
+  notifyUndo: boolean;
   /** 앱을 열 때 남기는 library.json 자동 백업 수 */
   keepBackups: number;
   /** 큐에 남기는 끝난 작업 수. 실패·중단은 세지 않고 남긴다. */

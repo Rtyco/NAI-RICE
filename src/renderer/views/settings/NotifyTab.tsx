@@ -4,7 +4,12 @@ import { useLibrary } from '../../store';
 import { patchSettings } from './patchSettings';
 
 type NotifyKey =
-  'notifyWhenDone' | 'flashWhenDone' | 'taskbarProgress' | 'confirmResultDelete' | 'notifyEnqueued';
+  | 'notifyWhenDone'
+  | 'flashWhenDone'
+  | 'taskbarProgress'
+  | 'confirmResultDelete'
+  | 'notifyEnqueued'
+  | 'notifyUndo';
 
 function NotifyToggle(props: { label: string; setting: NotifyKey; settings: AppSettings }) {
   return (
@@ -78,6 +83,7 @@ export function NotifyTab() {
       </Card>
       <Card title="안내">
         <NotifyToggle label="생성 큐 등록 알림" setting="notifyEnqueued" settings={settings} />
+        <NotifyToggle label="실행 취소 알림" setting="notifyUndo" settings={settings} />
         <Toggle
           label="업데이트 후 바뀐 점 표시"
           checked={settings.update.showWhatsNew}

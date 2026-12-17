@@ -517,6 +517,7 @@ const appSettingsObjectSchema = z.object({
   taskbarProgress: z.boolean().catch(DEFAULT_SETTINGS.taskbarProgress),
   confirmResultDelete: z.boolean().catch(DEFAULT_SETTINGS.confirmResultDelete),
   notifyEnqueued: z.boolean().catch(DEFAULT_SETTINGS.notifyEnqueued),
+  notifyUndo: z.boolean().catch(DEFAULT_SETTINGS.notifyUndo),
   keepBackups: z.number().int().min(1).max(200).catch(DEFAULT_SETTINGS.keepBackups),
   keepFinishedJobs: z.number().int().min(10).max(2000).catch(DEFAULT_SETTINGS.keepFinishedJobs),
   tagAutocomplete: z.boolean().default(true),
