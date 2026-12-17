@@ -4,6 +4,7 @@ import {
   buildComboGroups,
   filterComboRecords,
   groupRecordsByCombo,
+  stepComboFilter,
 } from '../../src/renderer/comboFilter';
 
 const rec = (id: string, extra: Partial<GenerationSummary> = {}) =>
@@ -44,10 +45,15 @@ describe('comboFilter', () => {
 
     expect(ungroupedCount).toBe(1);
     expect(groups).toEqual([
-      { key: 'a1+b1', name: '교복 · 미소', count: 2, hasFavorite: true },
-      { key: 'a2+b1', name: '사복 · 미소', count: 1, hasFavorite: false },
-      { key: 'old+1', name: '예전 조합', count: 1, hasFavorite: false },
+      { index: 1, key: 'a1+b1', name: '교복 · 미소', count: 2, hasFavorite: true },
+      { index: 2, key: 'a2+b1', name: '사복 · 미소', count: 1, hasFavorite: false },
+      { index: 3, key: 'old+1', name: '예전 조합', count: 1, hasFavorite: false },
     ]);
+
+    expect(stepComboFilter('all', groups, 1)).toBe('combo:a1+b1');
+    expect(stepComboFilter('all', groups, -1)).toBe('combo:old+1');
+    expect(stepComboFilter('combo:a1+b1', groups, 1)).toBe('combo:a2+b1');
+    expect(stepComboFilter('combo:old+1', groups, 1)).toBe('all');
   });
 
   it('filters records by combo, favorites, or ungrouped and builds grouped sections', () => {
@@ -70,10 +76,12 @@ describe('comboFilter', () => {
 
     const { groups } = buildComboGroups(emotion, records, { 'a1+b1': 'r2' });
     const sections = groupRecordsByCombo(records, groups);
-    expect(sections.map((section) => [section.name, section.records.map((r) => r.id)])).toEqual([
-      ['교복 · 미소', ['r2', 'r3']],
-      ['사복 · 미소', ['r1']],
-      ['조합 없음', ['r4']],
+    expect(
+      sections.map((section) => [section.index, section.name, section.records.map((r) => r.id)]),
+    ).toEqual([
+      [1, '교복 · 미소', ['r2', 'r3']],
+      [2, '사복 · 미소', ['r1']],
+      [undefined, '조합 없음', ['r4']],
     ]);
   });
 });

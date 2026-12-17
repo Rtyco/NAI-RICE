@@ -156,7 +156,9 @@
   right: 6px;
   top: 4px;
   color: var(--orange-text);
-  text-shadow: 0 1px 3px #000;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 2px #000;
 }
 .card-favorite.combo {
   color: var(--teal-text);

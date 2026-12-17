@@ -4,6 +4,8 @@ import { sceneCombos } from '../core/model/sceneCombos';
 export type ComboFilter = 'all' | 'favorites' | 'none' | `combo:${string}`;
 
 export type ComboGroup = {
+  /** 1부터 시작하는 조합 번호 */
+  index: number;
   key: string;
   name: string;
   count: number;
@@ -11,6 +13,8 @@ export type ComboGroup = {
 };
 
 export type ComboGroupSection = {
+  /** 조합 없음 구역은 undefined */
+  index?: number;
   key: string;
   filter: ComboFilter;
   name: string;
@@ -55,6 +59,7 @@ export function buildComboGroups(
     if (!count) continue;
     seen.add(combo.key);
     ordered.push({
+      index: ordered.length + 1,
       key: combo.key,
       name: combo.name || fallbackNames.get(combo.key) || combo.key,
       count,
@@ -65,6 +70,7 @@ export function buildComboGroups(
   for (const [key, count] of counts) {
     if (seen.has(key)) continue;
     ordered.push({
+      index: ordered.length + 1,
       key,
       name: fallbackNames.get(key) || key,
       count,
@@ -96,6 +102,7 @@ export function groupRecordsByCombo(
     const list = records.filter((record) => record.comboKey === group.key);
     if (list.length) {
       sections.push({
+        index: group.index,
         key: group.key,
         filter: `combo:${group.key}`,
         name: group.name,
@@ -115,4 +122,21 @@ export function groupRecordsByCombo(
     });
   }
   return sections;
+}
+
+export function stepComboFilter(
+  current: ComboFilter,
+  groups: readonly ComboGroup[],
+  direction: -1 | 1,
+): ComboFilter {
+  if (!groups.length) return 'all';
+  const cycle: ComboFilter[] = ['all', ...groups.map((group): ComboFilter => `combo:${group.key}`)];
+  const position = cycle.indexOf(current);
+  if (position < 0) return direction > 0 ? cycle[1] : cycle[cycle.length - 1];
+  return cycle[(position + direction + cycle.length) % cycle.length];
+}
+
+export function shortComboText(text: string, max = 26): string {
+  const trimmed = text.trim();
+  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
 }

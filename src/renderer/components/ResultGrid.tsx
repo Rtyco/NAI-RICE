@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import type { GenerationSummary } from '../../core/domain/types';
 import type { ComboFilter, ComboGroupSection } from '../comboFilter';
 import {
@@ -25,8 +25,9 @@ export function ResultGrid(props: {
   favoriteIds?: ReadonlySet<string>;
   favoriteTitle?: string;
   comboFavoriteIds?: ReadonlySet<string>;
+  comboNumbers?: ReadonlyMap<string, number>;
   groups?: ComboGroupSection[];
-  showComboTag?: boolean;
+  leftTools?: ReactNode;
   onFilterGroup?: (filter: ComboFilter) => void;
   onCompareGroup?: (section: ComboGroupSection) => void;
   running: string[];
@@ -76,33 +77,81 @@ export function ResultGrid(props: {
 
   const newest = records[0];
   const grouped = Boolean(props.groups && props.groups.length > 0);
-  const renderCard = (record: GenerationSummary, showTag: boolean) => (
-    <ResultOption
-      key={record.id}
-      record={record}
-      browser={browser}
-      menu={props.menu}
-      favorite={record.id === props.favoriteId || Boolean(props.favoriteIds?.has(record.id))}
-      favoriteTitle={props.favoriteTitle}
-      comboFavorite={Boolean(props.comboFavoriteIds?.has(record.id))}
-      onDoubleClick={() => {
-        browser.setSelectedId(record.id);
-        onSingle();
-      }}
-    >
-      <img
-        src={projectMedia(props.projectId, record.file)}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-      />
-      {showTag && record.comboName && <span className="result-combo-tag">{record.comboName}</span>}
-    </ResultOption>
-  );
+  const renderCard = (record: GenerationSummary, showNumber: boolean) => {
+    const comboNum =
+      showNumber && record.comboKey ? props.comboNumbers?.get(record.comboKey) : undefined;
+    return (
+      <ResultOption
+        key={record.id}
+        record={record}
+        browser={browser}
+        menu={props.menu}
+        favorite={record.id === props.favoriteId || Boolean(props.favoriteIds?.has(record.id))}
+        favoriteTitle={props.favoriteTitle}
+        comboFavorite={Boolean(props.comboFavoriteIds?.has(record.id))}
+        onDoubleClick={() => {
+          browser.setSelectedId(record.id);
+          onSingle();
+        }}
+      >
+        <img
+          src={projectMedia(props.projectId, record.file)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+        />
+        {comboNum !== undefined && (
+          <span
+            className="result-combo-num"
+            title={record.comboName ? `조합 ${comboNum} · ${record.comboName}` : `조합 ${comboNum}`}
+          >
+            #{comboNum}
+          </span>
+        )}
+      </ResultOption>
+    );
+  };
 
   return (
     <div className="result-grid-stage">
+      <div className="result-grid-bar">
+        {props.leftTools}
+        <div className="header-spacer" />
+        <div className="result-grid-controls">
+          <span className="segmented" role="group" aria-label="한 줄에 보일 이미지 수">
+            {RESULT_GRID_COLUMN_CHOICES.map((choice) => (
+              <button
+                key={choice}
+                className={choice === columns ? 'active' : ''}
+                aria-pressed={choice === columns}
+                title={`한 줄에 ${choice}장`}
+                onClick={() => setColumns(choice)}
+              >
+                {choice}
+              </button>
+            ))}
+          </span>
+          {props.onCompare && (
+            <button
+              className="icon-button"
+              title="비교 보기 (C)"
+              aria-pressed={false}
+              onClick={props.onCompare}
+            >
+              <Icon name="compare" size={16} />
+            </button>
+          )}
+          <button
+            className="icon-button active"
+            title="한 장씩 보기 (G)"
+            aria-pressed
+            onClick={onSingle}
+          >
+            <Icon name="grid" size={16} />
+          </button>
+        </div>
+      </div>
       <div
         className={`result-grid selectable ${grouped ? 'grouped' : ''}`}
         role="listbox"
@@ -131,11 +180,22 @@ export function ResultGrid(props: {
                 <header className="result-combo-head">
                   <button
                     className="result-combo-title"
-                    title="이 조합만 보기"
+                    title={
+                      section.index !== undefined
+                        ? `조합 ${section.index} · ${section.name}`
+                        : section.name
+                    }
                     onClick={() => props.onFilterGroup?.(section.filter)}
                   >
-                    <b>{section.name}</b>
-                    <span>{section.records.length}</span>
+                    {section.index !== undefined ? (
+                      <>
+                        <b>조합 {section.index}</b>
+                        <span className="result-combo-preview">{section.name}</span>
+                      </>
+                    ) : (
+                      <b>{section.name}</b>
+                    )}
+                    <small>{section.records.length}</small>
                     {section.hasFavorite && (
                       <span className="combo-fav-mark" title="조합 대표 지정됨">
                         ★
@@ -165,43 +225,10 @@ export function ResultGrid(props: {
                 <span className="card-status busy stage-status">생성 대기 {props.pending}</span>
               </div>
             )}
-            {records.map((record) => renderCard(record, Boolean(props.showComboTag)))}
+            {records.map((record) => renderCard(record, true))}
           </>
         )}
         {picking.boxElement}
-      </div>
-      <div className="zoom-toolbar">
-        <span className="segmented" role="group" aria-label="한 줄에 보일 이미지 수">
-          {RESULT_GRID_COLUMN_CHOICES.map((choice) => (
-            <button
-              key={choice}
-              className={choice === columns ? 'active' : ''}
-              aria-pressed={choice === columns}
-              title={`한 줄에 ${choice}장`}
-              onClick={() => setColumns(choice)}
-            >
-              {choice}
-            </button>
-          ))}
-        </span>
-        {props.onCompare && (
-          <button
-            className="icon-button"
-            title="비교 보기 (C)"
-            aria-pressed={false}
-            onClick={props.onCompare}
-          >
-            <Icon name="compare" size={16} />
-          </button>
-        )}
-        <button
-          className="icon-button active"
-          title="한 장씩 보기 (G)"
-          aria-pressed
-          onClick={onSingle}
-        >
-          <Icon name="grid" size={16} />
-        </button>
       </div>
     </div>
   );
