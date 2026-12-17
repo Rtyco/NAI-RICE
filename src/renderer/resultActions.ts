@@ -46,8 +46,7 @@ export function commonResultActions(
       icon: 'border-line',
       group: 'send',
       accessKey: 'L',
-      keepLabel: true,
-      fold: 2,
+      inSendMenu: true,
       onSelect: () => openLineFixDialog(projectId, [record]),
     },
     makeReference: {
@@ -55,8 +54,7 @@ export function commonResultActions(
       icon: 'reference',
       group: 'send',
       accessKey: 'N',
-      keepLabel: true,
-      fold: 3,
+      inSendMenu: true,
       onSelect: () => void makeReferenceFromRecord(projectId, record),
     },
     aid: [
@@ -65,7 +63,7 @@ export function commonResultActions(
         icon: 'portrait',
         group: 'send',
         accessKey: 'H',
-        fold: 1,
+        inSendMenu: true,
         onSelect: () => void makeAidFromRecord('characterReferences', projectId, record),
       },
       {
@@ -73,7 +71,7 @@ export function commonResultActions(
         icon: 'vibe',
         group: 'send',
         accessKey: 'V',
-        fold: 1,
+        inSendMenu: true,
         onSelect: () => void makeAidFromRecord('vibes', projectId, record),
       },
     ],

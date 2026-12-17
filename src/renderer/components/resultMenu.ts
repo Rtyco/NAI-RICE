@@ -19,6 +19,8 @@ export type ResultAction = {
   iconOnly?: boolean;
   /** 결과 막대에는 없고 우클릭 메뉴에만 있다. */
   menuOnly?: boolean;
+  /** 결과 막대에서 「보내기 ▾」 메뉴 안으로 묶는다. 우클릭 메뉴에는 그대로 펼쳐진다. */
+  inSendMenu?: boolean;
   /** 좁은 결과 막대에서 이름을 다른 버튼보다 늦게 뺀다. */
   keepLabel?: boolean;
   /** 아이콘만으로도 넘치는 결과 막대에서 ⋯ 메뉴로 접는 순서. 작을수록 먼저, 없으면 접지 않는다. */

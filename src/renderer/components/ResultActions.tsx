@@ -18,18 +18,31 @@ export function ResultBar(props: {
   actions: ResultAction[];
 }) {
   const { record } = props;
-  const actions = props.actions.filter((action) => !action.menuOnly);
+  const visible = props.actions.filter((action) => !action.menuOnly);
+  const sendMenuActions = visible.filter((action) => action.inSendMenu);
+  const directActions = visible.filter((action) => !action.inSendMenu);
   const bar = useRef<HTMLDivElement>(null);
   useResultBarFit(bar);
+
+  const showSendMenu = (event: MouseEvent) =>
+    showContextMenu(event, sendMenuActions.map(resultMenuItem));
+
   const showFolded = (event: MouseEvent) => {
     const level = fitLevel(bar.current);
-    showContextMenu(
-      event,
-      actions
-        .filter((action) => action.fold && action.fold <= level - FOLD_AFTER)
-        .map(resultMenuItem),
-    );
+    const folded = directActions
+      .filter((action) => action.fold && action.fold <= level - FOLD_AFTER)
+      .map(resultMenuItem);
+    const items =
+      sendMenuActions.length && level - FOLD_AFTER >= 4
+        ? [
+            ...sendMenuActions.map(resultMenuItem),
+            ...(folded.length ? ['divider' as const] : []),
+            ...folded,
+          ]
+        : folded;
+    showContextMenu(event, items);
   };
+
   const button = (action: ResultAction) => (
     <button
       key={action.label}
@@ -44,6 +57,7 @@ export function ResultBar(props: {
       {!action.iconOnly && <span className="result-label">{action.label}</span>}
     </button>
   );
+
   return (
     <div ref={bar} className="result-bar" role="toolbar" aria-label="선택한 결과">
       <button
@@ -60,7 +74,7 @@ export function ResultBar(props: {
       >
         <Icon name="info" size={14} />
       </button>
-      {resultGroups(actions).map((group) => (
+      {resultGroups(directActions).map((group) => (
         <Fragment key={group[0].group}>
           {group[0].group === 'file' ? (
             <>
@@ -78,6 +92,19 @@ export function ResultBar(props: {
             group[0].group !== 'delete' && <span className="zone-divider" />
           )}
           {group.map(button)}
+          {group[0].group === 'send' && sendMenuActions.length > 0 && (
+            <button
+              className="with-icon keep-label"
+              title="다른 화면·도구로 보내기"
+              aria-label="보내기"
+              aria-haspopup="menu"
+              data-fold={4}
+              onClick={showSendMenu}
+            >
+              <Icon name="i2i" size={14} />
+              <span className="result-label">보내기 ▾</span>
+            </button>
+          )}
         </Fragment>
       ))}
     </div>

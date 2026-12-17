@@ -266,8 +266,7 @@ export function FreeView() {
         icon: 'wand',
         group: 'send',
         accessKey: 'T',
-        keepLabel: true,
-        fold: 4,
+        inSendMenu: true,
         onSelect: () =>
           void sendToFreeDirector(FREE_PROJECT_ID, record).then(() => setStage('source')),
       },
@@ -276,8 +275,7 @@ export function FreeView() {
         icon: 'i2i',
         group: 'send',
         accessKey: 'I',
-        keepLabel: true,
-        fold: 7,
+        inSendMenu: true,
         onSelect: () =>
           void sendToFreeImg2Img(FREE_PROJECT_ID, record).then(() => setStage('source')),
       },
