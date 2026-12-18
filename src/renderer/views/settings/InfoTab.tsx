@@ -1,10 +1,12 @@
 import { Icon } from '../../components/Icon';
 import { Card, Toggle } from '../../components/ui';
-import { useLibrary, useStore } from '../../store';
+import { toast, useLibrary, useStore } from '../../store';
 import { checkForUpdate, openUpdateDialog } from '../../updates';
 import { WHATS_NEW_VERSION } from '../../../core/update/UpdateCheck';
 import { openWhatsNew } from '../../whatsNew';
 import { patchSettings } from './patchSettings';
+
+const CONTACT_EMAIL = 'sadf124125@proton.me';
 
 /** THIRD_PARTY_NOTICES.md와 맞춘다. */
 const CREDITS: Array<[string, string]> = [
@@ -79,6 +81,23 @@ export function InfoTab() {
             {update.newer && <button onClick={() => openUpdateDialog(update)}>새 버전 보기</button>}
           </div>
         )}
+      </Card>
+      <Card title="연락처">
+        <div className="storage-line">
+          <span>
+            이메일 <b>{CONTACT_EMAIL}</b>
+          </span>
+          <button
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(CONTACT_EMAIL)
+                .then(() => toast('이메일 주소를 복사했습니다.'))
+                .catch(() => toast(`복사하지 못했습니다: ${CONTACT_EMAIL}`, 'error'));
+            }}
+          >
+            주소 복사
+          </button>
+        </div>
       </Card>
       <Card title="출처">
         <p>
