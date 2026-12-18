@@ -164,7 +164,7 @@ function CommandPalette() {
         shortcut: 'Ctrl+F',
         keywords: 'search prompt',
         icon: 'search',
-        run: () => openFind(false),
+        run: () => requestAnimationFrame(() => openFind(false)),
       },
       {
         id: 'replace',
@@ -173,7 +173,7 @@ function CommandPalette() {
         shortcut: 'Ctrl+H',
         keywords: 'replace prompt',
         icon: 'edit',
-        run: () => openFind(true),
+        run: () => requestAnimationFrame(() => openFind(true)),
       },
       {
         id: 'focus-mode',

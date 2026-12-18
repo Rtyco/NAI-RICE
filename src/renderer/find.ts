@@ -75,7 +75,7 @@ export function openFind(replacing: boolean): boolean {
     active instanceof HTMLTextAreaElement && active.classList.contains('syntax-input')
       ? active
       : undefined;
-  if (!target && document.querySelector('.modal-backdrop')) return false;
+  if (!target && document.querySelector('.modal-backdrop:not(.command-backdrop)')) return false;
   const typing =
     target ?? (active instanceof HTMLInputElement && active.type === 'text' ? active : undefined);
   const selected = typing?.value.slice(typing.selectionStart ?? 0, typing.selectionEnd ?? 0) ?? '';
