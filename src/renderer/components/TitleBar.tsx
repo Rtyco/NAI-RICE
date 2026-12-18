@@ -76,8 +76,17 @@ export function TitleBar() {
         aria-label="빠른 실행"
         onClick={openCommandPalette}
       >
-        <Icon name="search" size={13} />
-        <span className="titlebar-command-text">{location || '명령, 작업, 씬 검색…'}</span>
+        <Icon name="search" size={14} />
+        <span className="titlebar-command-text">
+          {location ? (
+            <>
+              <span className="titlebar-command-loc">{location}</span>
+              <span className="titlebar-command-hint"> · 검색</span>
+            </>
+          ) : (
+            <span className="titlebar-command-hint">명령, 작업, 씬 검색…</span>
+          )}
+        </span>
         <kbd className="titlebar-kbd">Ctrl+K</kbd>
       </button>
       <div className="titlebar-actions">
