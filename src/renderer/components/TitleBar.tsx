@@ -70,20 +70,17 @@ export function TitleBar() {
           저장 실패
         </span>
       )}
-      {location && (
-        <span className="titlebar-location" title={location}>
-          {location}
-        </span>
-      )}
+      <button
+        className="titlebar-command"
+        title={location ? `${location} · 빠른 실행 (Ctrl+K)` : '빠른 실행 (Ctrl+K)'}
+        aria-label="빠른 실행"
+        onClick={openCommandPalette}
+      >
+        <Icon name="search" size={13} />
+        <span className="titlebar-command-text">{location || '명령, 작업, 씬 검색…'}</span>
+        <kbd className="titlebar-kbd">Ctrl+K</kbd>
+      </button>
       <div className="titlebar-actions">
-        <button
-          className="titlebar-action"
-          title="빠른 실행 (Ctrl+K)"
-          aria-label="빠른 실행"
-          onClick={openCommandPalette}
-        >
-          <Icon name="search" size={16} />
-        </button>
         <button
           className={`titlebar-action ${focusing ? 'active' : ''}`}
           title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}

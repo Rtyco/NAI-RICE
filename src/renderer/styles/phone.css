@@ -1,8 +1,7 @@
 /* ── 휴대폰 폭·터치 ──────────────────────────── */
 /* 640px는 layout.ts의 widthClassOf 'phone'과 같다. 확대 비율을 따르는 CSS px다. */
 @media (max-width: 639px) {
-  .titlebar-version,
-  .titlebar-location {
+  .titlebar-version {
     display: none;
   }
   .project-header,

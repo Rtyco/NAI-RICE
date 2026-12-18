@@ -474,7 +474,7 @@
 /* ── 빠른 실행 (Ctrl+K) ─────────────────────── */
 .command-backdrop {
   align-items: flex-start;
-  padding-top: min(14vh, 110px);
+  padding-top: calc(var(--titlebar-height) + 6px);
 }
 .command-palette {
   width: min(560px, calc(100vw - 32px));
