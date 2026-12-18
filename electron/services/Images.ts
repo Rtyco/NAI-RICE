@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import sharp, { type Exif, type Sharp } from 'sharp';
 import type {
   ExportFormat,
   ExportProcessing,
@@ -15,7 +15,7 @@ import {
   makeTextChunk,
   readPngText,
 } from '../../src/core/metadata/PngChunks';
-import { isWebp, readImageText, textToXmp } from '../../src/core/metadata/WebpMetadata';
+import { isAvif, isWebp, readImageText, textToXmp } from '../../src/core/metadata/WebpMetadata';
 
 export function integerCrop(rect: Rect, width: number, height: number): Rect {
   const x = Math.max(0, Math.min(width - 1, Math.round(rect.x)));
@@ -167,12 +167,37 @@ export async function encodeForStorage(
 }
 
 export async function toPngWithText(buffer: Buffer): Promise<Buffer> {
-  if (isPng(buffer) || !isWebp(buffer)) return buffer;
+  if (isPng(buffer) || (!isWebp(buffer) && !isAvif(buffer))) return buffer;
   const png = await sharp(buffer).png().toBuffer();
   const chunks = Object.entries(readImageText(buffer)).map(([key, text]) =>
     key === DESK_METADATA_KEY ? makeITextChunk(key, text) : makeTextChunk(key, text),
   );
   return Buffer.from(insertPngChunks(png, chunks));
+}
+
+/** EXIF 태그 상한(64KB)을 넘지 않도록 잘라 표준 EXIF(Software·ImageDescription·UserComment)로 옮긴다. */
+const EXIF_MAX_CHARS = 24_000;
+const trimExif = (value: string) =>
+  value.length > EXIF_MAX_CHARS ? value.slice(0, EXIF_MAX_CHARS) : value;
+
+function textToExif(text: Record<string, string>): Exif | undefined {
+  const ifd0: Record<string, string> = {};
+  const ifd2: Record<string, string> = {};
+  if (text.Software) ifd0.Software = trimExif(text.Software);
+  if (text.Source) ifd0.Model = trimExif(text.Source);
+  if (text.Description) ifd0.ImageDescription = trimExif(text.Description);
+  if (text.Comment) ifd2.UserComment = trimExif(text.Comment);
+  const exif: Exif = {};
+  if (Object.keys(ifd0).length) exif.IFD0 = ifd0;
+  if (Object.keys(ifd2).length) exif.IFD2 = ifd2;
+  return Object.keys(exif).length ? exif : undefined;
+}
+
+function attachLossyMetadata(pipeline: Sharp, meta: Record<string, string> | null): Sharp {
+  if (!meta || !Object.keys(meta).length) return pipeline;
+  const exif = textToExif(meta);
+  const withXmp = pipeline.withXmp(textToXmp(meta));
+  return exif ? withXmp.withExif(exif) : withXmp;
 }
 
 function alphaBounds(
@@ -243,7 +268,7 @@ export async function exportImage(
     (processing.resizeMode !== 'none' || processing.trimAlpha || processing.stripMetadata);
   if (!active) return convertImage(buffer, format, quality);
 
-  const savedMeta = format === 'png' && !processing.stripMetadata ? readImageText(buffer) : null;
+  const savedMeta = !processing.stripMetadata ? readImageText(buffer) : null;
   let current = buffer;
 
   if (processing.trimAlpha) {
@@ -296,8 +321,9 @@ export async function exportImage(
     );
     return Buffer.from(insertPngChunks(png, chunks));
   }
-  if (format === 'webp') return sharp(current).webp({ quality }).toBuffer();
-  return sharp(current).avif({ quality }).toBuffer();
+  if (format === 'webp')
+    return attachLossyMetadata(sharp(current).webp({ quality }), savedMeta).toBuffer();
+  return attachLossyMetadata(sharp(current).avif({ quality }), savedMeta).toBuffer();
 }
 
 export async function convertImage(
@@ -305,11 +331,12 @@ export async function convertImage(
   format: ExportFormat,
   quality: number,
 ): Promise<Buffer> {
-  // 메타데이터 보존을 위해 원본 바이트를 쓴다.
+  // 메타데이터 보존을 위해 원본 바이트(PNG)나 XMP·EXIF(WebP·AVIF)를 함께 쓴다.
   if (format === 'png') return toPngWithText(buffer);
+  const meta = readImageText(buffer);
   const pipeline = sharp(buffer);
-  if (format === 'webp') return pipeline.webp({ quality }).toBuffer();
-  return pipeline.avif({ quality }).toBuffer();
+  if (format === 'webp') return attachLossyMetadata(pipeline.webp({ quality }), meta).toBuffer();
+  return attachLossyMetadata(pipeline.avif({ quality }), meta).toBuffer();
 }
 
 export function formatFromExtension(filePath: string): ExportFormat {

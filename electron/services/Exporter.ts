@@ -27,7 +27,7 @@ import { writeTar } from './TarFile';
 type FileFilters = Array<{ name: string; extensions: string[] }>;
 
 const FILTERS: FileFilters = [
-  { name: 'PNG (메타데이터 유지)', extensions: ['png'] },
+  { name: 'PNG', extensions: ['png'] },
   { name: 'WebP', extensions: ['webp'] },
   { name: 'AVIF', extensions: ['avif'] },
 ];

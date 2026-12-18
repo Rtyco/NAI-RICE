@@ -2,7 +2,8 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_PROCESSING } from '../../src/core/model/defaults';
 import { insertPngChunks, makeTextChunk, readPngText } from '../../src/core/metadata/PngChunks';
-import { exportImage, imageSize } from '../../electron/services/Images';
+import { isAvif, isWebp, readImageText } from '../../src/core/metadata/WebpMetadata';
+import { convertImage, exportImage, imageSize } from '../../electron/services/Images';
 
 async function solidPng(width: number, height: number, alpha = 255): Promise<Buffer> {
   const raw = Buffer.alloc(width * height * 4);
@@ -109,5 +110,45 @@ describe('exportImage processing', () => {
     const decoded = await sharp(cleaned).ensureAlpha().raw().toBuffer();
     expect(decoded[3]).toBe(0);
     expect(decoded[(4 * 16 + 4) * 4 + 3]).toBe(255);
+  });
+
+  it('preserves XMP and EXIF metadata on WebP and AVIF by default and strips when requested', async () => {
+    const base = await solidPng(48, 48, 255);
+    const withMeta = Buffer.from(
+      insertPngChunks(base, [
+        makeTextChunk('Software', 'NovelAI'),
+        makeTextChunk('Source', 'NovelAI Diffusion V5'),
+        makeTextChunk('Description', '1girl, smile'),
+        makeTextChunk('Comment', '{"prompt":"1girl, smile","seed":42}'),
+      ]),
+    );
+
+    const webp = await convertImage(withMeta, 'webp', 85);
+    expect(isWebp(webp)).toBe(true);
+    expect(readImageText(webp).Comment).toBe('{"prompt":"1girl, smile","seed":42}');
+    const webpInfo = await sharp(webp).metadata();
+    expect(webpInfo.exif?.toString('latin1')).toContain('NovelAI');
+    expect(webpInfo.exif?.toString('utf8')).toContain('1girl, smile');
+
+    const avif = await convertImage(withMeta, 'avif', 80);
+    expect(isAvif(avif)).toBe(true);
+    expect(readImageText(avif).Comment).toBe('{"prompt":"1girl, smile","seed":42}');
+    const avifInfo = await sharp(avif).metadata();
+    expect(avifInfo.exif?.toString('latin1')).toContain('NovelAI');
+    expect(avifInfo.exif?.toString('utf8')).toContain('1girl, smile');
+
+    const strippedWebp = await exportImage(withMeta, 'webp', 85, {
+      ...DEFAULT_EXPORT_PROCESSING,
+      stripMetadata: true,
+    });
+    expect(readImageText(strippedWebp)).toEqual({});
+    expect((await sharp(strippedWebp).metadata()).exif).toBeUndefined();
+
+    const strippedAvif = await exportImage(withMeta, 'avif', 80, {
+      ...DEFAULT_EXPORT_PROCESSING,
+      stripMetadata: true,
+    });
+    expect(readImageText(strippedAvif)).toEqual({});
+    expect((await sharp(strippedAvif).metadata()).exif).toBeUndefined();
   });
 });

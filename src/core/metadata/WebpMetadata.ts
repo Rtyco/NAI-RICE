@@ -1,13 +1,41 @@
 import { isPng, readPngText } from './PngChunks';
 
-/** WebP에는 텍스트 청크가 없어 PNG 텍스트(NovelAI Comment 등과 앱 메타데이터)를 JSON으로 XMP에 넣는다. PNG로 내보낼 때 다시 청크로 만든다. */
+/** WebP·AVIF에는 PNG 텍스트 청크가 없어 텍스트(NovelAI Comment 등과 앱 메타데이터)를 JSON으로 XMP에 넣는다. */
 const NAMESPACE = 'https://github.com/Rtyco/NAI-RICE/ns/png-text/1.0/';
 const OPEN = '<nairice:pngText>';
 const CLOSE = '</nairice:pngText>';
+const XMP_START = new TextEncoder().encode('<x:xmpmeta');
+const XMP_END = new TextEncoder().encode('</x:xmpmeta>');
+
+function asciiAt(bytes: Uint8Array, offset: number, length: number): string {
+  return String.fromCharCode(...bytes.subarray(offset, offset + length));
+}
+
+function indexOfBytes(haystack: Uint8Array, needle: Uint8Array, from = 0): number {
+  outer: for (let i = from; i <= haystack.length - needle.length; i += 1) {
+    for (let j = 0; j < needle.length; j += 1) {
+      if (haystack[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
 
 export function isWebp(bytes: Uint8Array): boolean {
-  const tag = (offset: number) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
-  return bytes.length >= 12 && tag(0) === 'RIFF' && tag(8) === 'WEBP';
+  return bytes.length >= 12 && asciiAt(bytes, 0, 4) === 'RIFF' && asciiAt(bytes, 8, 4) === 'WEBP';
+}
+
+export function isAvif(bytes: Uint8Array): boolean {
+  if (bytes.length < 16 || asciiAt(bytes, 4, 4) !== 'ftyp') return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const boxEnd = Math.min(bytes.length, Math.max(16, view.getUint32(0, false)));
+  const major = asciiAt(bytes, 8, 4);
+  if (major === 'avif' || major === 'avis') return true;
+  for (let offset = 16; offset + 4 <= boxEnd; offset += 4) {
+    const brand = asciiAt(bytes, offset, 4);
+    if (brand === 'avif' || brand === 'avis') return true;
+  }
+  return false;
 }
 
 /** UTF-8. 없으면 undefined. */
@@ -16,7 +44,7 @@ export function readWebpXmp(bytes: Uint8Array): string | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 12;
   while (offset + 8 <= bytes.length) {
-    const type = String.fromCharCode(...bytes.subarray(offset, offset + 4));
+    const type = asciiAt(bytes, offset, 4);
     const size = view.getUint32(offset + 4, true);
     const start = offset + 8;
     if (start + size > bytes.length) return undefined;
@@ -25,6 +53,16 @@ export function readWebpXmp(bytes: Uint8Array): string | undefined {
     offset = start + size + (size % 2);
   }
   return undefined;
+}
+
+/** AVIF(ISO BMFF) 안에 들어 있는 비압축 XMP 패킷을 읽는다. */
+export function readAvifXmp(bytes: Uint8Array): string | undefined {
+  if (!isAvif(bytes)) return undefined;
+  const start = indexOfBytes(bytes, XMP_START);
+  if (start < 0) return undefined;
+  const end = indexOfBytes(bytes, XMP_END, start + XMP_START.length);
+  if (end < 0) return undefined;
+  return new TextDecoder().decode(bytes.subarray(start, end + XMP_END.length));
 }
 
 const escapeXml = (text: string) =>
@@ -63,6 +101,6 @@ export function xmpToText(xmp: string): Record<string, string> | undefined {
 
 export function readImageText(bytes: Uint8Array): Record<string, string> {
   if (isPng(bytes)) return readPngText(bytes);
-  const xmp = readWebpXmp(bytes);
+  const xmp = isWebp(bytes) ? readWebpXmp(bytes) : isAvif(bytes) ? readAvifXmp(bytes) : undefined;
   return (xmp && xmpToText(xmp)) || {};
 }

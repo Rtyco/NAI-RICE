@@ -307,7 +307,7 @@ export function ExportDialog({
                 ? '메타데이터·스텔스 알파 제거'
                 : format === 'png'
                   ? '메타데이터 포함'
-                  : '텍스트 메타데이터 없음'}
+                  : '메타데이터 포함 (EXIF·XMP)'}
             </span>
           </div>
         </section>
