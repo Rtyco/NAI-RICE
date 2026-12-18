@@ -1,5 +1,5 @@
 import type { CharacterSlot } from '../../core/domain/types';
-import { useLibrary } from '../store';
+import { toast, useLibrary } from '../store';
 import { ChecklistChip } from './ChainChip';
 import { Icon } from './Icon';
 
@@ -74,7 +74,19 @@ export function CharacterChip(props: {
       checked={checked}
       multi
       onPick={toggle}
-      onClear={props.optional ? () => onChange([]) : undefined}
+      onClear={
+        props.optional
+          ? () => {
+              if (!slots.length) return;
+              const previous = slots;
+              onChange([]);
+              toast('캐릭터 선택을 모두 해제했습니다.', 'info', {
+                label: '실행 취소',
+                onClick: () => onChange(previous),
+              });
+            }
+          : undefined
+      }
       editSection="characters"
       empty="라이브러리에 캐릭터가 없습니다."
       rowTools={(characterId, order) => {

@@ -8,7 +8,7 @@ import {
 } from '../../../core/model/mutations';
 import { Card, Menu, PromptField } from '../../components/ui';
 import { revealRow } from '../../components/revealRow';
-import { updateLibrary } from '../../store';
+import { toast, updateLibrary, useStore } from '../../store';
 
 export function CharacterEditor({ character }: { character: Character }) {
   const save = (recipe: (item: Character) => Character) =>
@@ -58,7 +58,15 @@ export function CharacterEditor({ character }: { character: Character }) {
                   label: '삭제',
                   danger: true,
                   disabled: character.promptSets.length <= 1,
-                  onSelect: () => save((item) => removePromptSet(item, set.id)),
+                  onSelect: () => {
+                    const before = useStore.getState().library!;
+                    const label = set.name.trim() || '프롬프트 세트';
+                    save((item) => removePromptSet(item, set.id));
+                    toast(`「${label}」 세트를 삭제했습니다.`, 'info', {
+                      label: '실행 취소',
+                      onClick: () => updateLibrary(() => before),
+                    });
+                  },
                 },
               ]}
             />

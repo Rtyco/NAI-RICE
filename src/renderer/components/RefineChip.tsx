@@ -3,7 +3,7 @@ import type { Project, RefinePrompt, RefineSettings } from '../../core/domain/ty
 import { autoLineFixOn, lineFixSummary } from '../../core/model/lineFix';
 import { refineShortSummary, refineSummary } from '../../core/model/refine';
 import type { RefineTarget } from '../refineTargets';
-import { updateProject, useStore } from '../store';
+import { toast, updateProject, useStore } from '../store';
 import { ChecklistChip } from './ChainChip';
 import { Modal } from './Dialogs';
 import { openDialog } from './dialogStack';
@@ -138,8 +138,18 @@ export function PostProcessChip({
       checked={[...(lineOn ? ['line'] : []), ...(refineOn ? ['refine'] : [])]}
       onPick={(id) => (id === 'line' ? setAutoLineFix(project, !lineOn) : target.setOn(!refineOn))}
       onClear={() => {
+        if (!lineOn && !refineOn) return;
+        const prevLine = lineOn;
+        const prevRefine = refineOn;
         if (lineOn) setAutoLineFix(project, false);
         if (refineOn) target.setOn(false);
+        toast('자동 후처리를 모두 해제했습니다.', 'info', {
+          label: '실행 취소',
+          onClick: () => {
+            if (prevLine) setAutoLineFix(project, true);
+            if (prevRefine) target.setOn(true);
+          },
+        });
       }}
     />
   );

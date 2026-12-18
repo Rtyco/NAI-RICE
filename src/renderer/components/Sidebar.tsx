@@ -35,6 +35,7 @@ import {
   openFree,
   openLibrary,
   openProject,
+  toast,
   toggleFolder,
   toggleSidebarSection,
   updateLibrary,
@@ -459,9 +460,14 @@ export function Sidebar() {
                           renameFolder(current, 'projects', row.name, name),
                         );
                       }}
-                      onUngroup={() =>
-                        updateLibrary((current) => ungroupFolder(current, 'projects', row.name))
-                      }
+                      onUngroup={() => {
+                        const before = useStore.getState().library!;
+                        updateLibrary((current) => ungroupFolder(current, 'projects', row.name));
+                        toast(`「${row.name}」 폴더를 해제했습니다.`, 'info', {
+                          label: '실행 취소',
+                          onClick: () => updateLibrary(() => before),
+                        });
+                      }}
                       onPickAll={() => selection.selectAll(row.items.map((item) => item.id))}
                       onBatchGenerate={() =>
                         void generateProjects(row.items.map((item) => item.id))

@@ -6,7 +6,7 @@ import {
   supportsV5ReferenceOptions,
 } from '../../core/providers/NaiModels';
 import { withRo } from '../lib/korean';
-import { pictureMedia, useLibrary } from '../store';
+import { pictureMedia, toast, useLibrary } from '../store';
 import { ChecklistChip, type ChecklistItem } from './ChainChip';
 import { Toggle } from './ui';
 
@@ -94,7 +94,15 @@ export function AidChip(props: {
       onPick={(id) =>
         patch({ [field]: ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id] })
       }
-      onClear={() => patch({ [field]: [] })}
+      onClear={() => {
+        if (!ids.length) return;
+        const previous = ids;
+        patch({ [field]: [] });
+        toast(`${label} 선택을 모두 해제했습니다.`, 'info', {
+          label: '실행 취소',
+          onClick: () => patch({ [field]: previous }),
+        });
+      }}
       editSection={section}
       pickTitle={`${label} 선택`}
       empty={`라이브러리에 ${label}가 없습니다.`}

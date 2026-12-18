@@ -102,8 +102,16 @@ export async function deleteItem(section: LibraryViewSection, item: Item) {
       danger: true,
     });
     if (!ok) return;
+    const before = useStore.getState().library!;
     updateLibrary((current) => removeItem(current, 'pieceSets', item.id));
     openLibrary(section);
+    toast(`「${item.name}」을(를) 삭제했습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => {
+        updateLibrary(() => before);
+        openLibrary(section, item.id);
+      },
+    });
     return;
   }
   const kind = sectionInfo(section).kind as Exclude<
@@ -141,11 +149,21 @@ export async function deleteItem(section: LibraryViewSection, item: Item) {
     });
     if (!ok) return;
   }
+  const before = section === 'references' ? undefined : useStore.getState().library!;
   await run('삭제하는 중', async () => {
     if (section === 'references') await libraryApi().deleteReferenceFiles(item.id);
     updateLibrary((current) => removeItemReassigning(current, section, item.id, replacementId));
     openLibrary(section);
   });
+  if (before) {
+    toast(`「${item.name}」을(를) 삭제했습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => {
+        updateLibrary(() => before);
+        openLibrary(section, item.id);
+      },
+    });
+  }
 }
 
 /** 작업이 쓰던 항목은 대신할 항목을 묻지 않고 연결을 비운다. */
@@ -197,6 +215,7 @@ export async function deleteItems(section: LibraryViewSection, items: Item[]): P
     danger: true,
   });
   if (!ok) return false;
+  const before = section === 'references' ? undefined : useStore.getState().library!;
   await run('삭제하는 중', async () => {
     const ids = items.map((item) => item.id);
     if (section === 'references') for (const id of ids) await libraryApi().deleteReferenceFiles(id);
@@ -211,6 +230,12 @@ export async function deleteItems(section: LibraryViewSection, items: Item[]): P
     );
     openLibrary(section);
   });
+  if (before) {
+    toast(`${sectionInfo(section).label} ${items.length}개를 삭제했습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => updateLibrary(() => before),
+    });
+  }
   return true;
 }
 

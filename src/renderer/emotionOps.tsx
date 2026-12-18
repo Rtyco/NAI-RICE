@@ -111,6 +111,11 @@ export async function deleteEmotion(
     danger: true,
   });
   if (!ok) return false;
+  const before = useStore.getState().library!;
+  const hasSceneImage = before.projects.some((project) =>
+    Boolean(project.sceneImg2Img?.[emotion.id]?.image),
+  );
+  const canUndo = records.length === 0 && !hasSceneImage;
   await run('씬을 삭제하는 중', async () => {
     if (projectId && records.length)
       await deleteGenerations(
@@ -121,6 +126,12 @@ export async function deleteEmotion(
     updateEmotionSet(setId, (set) => removeEmotion(set, emotion.id));
     forgetSceneImages([emotion.id]);
   });
+  if (canUndo) {
+    toast(`「${emotion.name}」 씬을 삭제했습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => updateLibrary(() => before),
+    });
+  }
   return true;
 }
 
@@ -152,6 +163,11 @@ export async function deleteEmotions(
   });
   if (!ok) return false;
   const ids = new Set(emotions.map((emotion) => emotion.id));
+  const before = useStore.getState().library!;
+  const hasSceneImage = before.projects.some((project) =>
+    [...ids].some((id) => Boolean(project.sceneImg2Img?.[id]?.image)),
+  );
+  const canUndo = records.length === 0 && !hasSceneImage;
   await run('씬을 삭제하는 중', async () => {
     if (projectId && records.length)
       await deleteGenerations(
@@ -166,6 +182,12 @@ export async function deleteEmotions(
     }));
     forgetSceneImages(ids);
   });
+  if (canUndo) {
+    toast(`씬 ${emotions.length}개를 삭제했습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => updateLibrary(() => before),
+    });
+  }
   return true;
 }
 

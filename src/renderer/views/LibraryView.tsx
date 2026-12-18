@@ -39,6 +39,7 @@ import {
   openProject,
   pictureMedia,
   referenceMedia,
+  toast,
   toggleFolder,
   updateLibrary,
   useLibrary,
@@ -318,9 +319,14 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
                     toggleFolder(folderKey(section, name), isFolded(row.name));
                     updateLibrary((current) => renameFolder(current, section, row.name, name));
                   }}
-                  onUngroup={() =>
-                    updateLibrary((current) => ungroupFolder(current, section, row.name))
-                  }
+                  onUngroup={() => {
+                    const before = useStore.getState().library!;
+                    updateLibrary((current) => ungroupFolder(current, section, row.name));
+                    toast(`「${row.name}」 폴더를 해제했습니다.`, 'info', {
+                      label: '실행 취소',
+                      onClick: () => updateLibrary(() => before),
+                    });
+                  }}
                   onPickAll={() => selection.selectAll(row.items.map((item) => item.id))}
                   startDrag={() => {
                     const ids = row.items.map((item) => item.id);
