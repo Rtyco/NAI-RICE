@@ -1,5 +1,6 @@
 import type { Emotion, GenerationSummary, QueueJobView } from '../core/domain/types';
 import { hasScenePrompt } from '../core/model/defaults';
+import { isMultiComboScene } from '../core/model/sceneCombos';
 
 export type SceneFilter = 'all' | 'empty' | 'no-favorite' | 'failed' | 'included' | 'excluded';
 
@@ -37,18 +38,36 @@ export function matchesSceneFilter(filter: SceneFilter, state: SceneFilterState)
   return !state.included;
 }
 
+/** 씬 대표가 유효하면 그 ID, 없으면 조합별 대표 중 유효한 첫 ID를 돌려준다. */
+export function effectiveFavoriteId(
+  emotion: Pick<Emotion, 'slots'>,
+  records: readonly Pick<GenerationSummary, 'id' | 'comboKey'>[],
+  favoriteId?: string,
+  comboFavorites?: Readonly<Record<string, string>>,
+): string | undefined {
+  if (favoriteId && records.some((record) => record.id === favoriteId)) return favoriteId;
+  if (!comboFavorites) return undefined;
+  // 단일 조합 씬에서는 기존 프로젝트에서 씬 대표가 아예 비었을 때만 조합 대표로 이어받는다.
+  if (isMultiComboScene(emotion, records) || !favoriteId) {
+    const ids = new Set(records.map((record) => record.id));
+    return Object.values(comboFavorites).find((id) => ids.has(id));
+  }
+  return undefined;
+}
+
 export function sceneStateFor(
   emotion: Emotion,
   options: {
-    records: readonly Pick<GenerationSummary, 'id'>[];
+    records: readonly Pick<GenerationSummary, 'id' | 'comboKey'>[];
     favoriteId?: string;
+    comboFavorites?: Readonly<Record<string, string>>;
     jobs: readonly Pick<QueueJobView, 'status'>[];
     excluded: boolean;
   },
 ): SceneFilterState {
   const hasResults = options.records.length > 0;
   const hasFavorite = Boolean(
-    options.favoriteId && options.records.some((record) => record.id === options.favoriteId),
+    effectiveFavoriteId(emotion, options.records, options.favoriteId, options.comboFavorites),
   );
   const failed = options.jobs.at(-1)?.status === 'failed';
   const included = !options.excluded && hasScenePrompt(emotion);
@@ -57,8 +76,9 @@ export function sceneStateFor(
 
 export function sceneProgress(
   emotions: readonly Emotion[],
-  recordsByEmotion: ReadonlyMap<string, readonly Pick<GenerationSummary, 'id'>[]>,
+  recordsByEmotion: ReadonlyMap<string, readonly Pick<GenerationSummary, 'id' | 'comboKey'>[]>,
   favorites: Readonly<Record<string, string>>,
+  comboFavorites?: Readonly<Record<string, Readonly<Record<string, string>>>>,
 ): { total: number; withResults: number; withFavorite: number } {
   let withResults = 0;
   let withFavorite = 0;
@@ -66,8 +86,8 @@ export function sceneProgress(
     const list = recordsByEmotion.get(emotion.id);
     if (!list?.length) continue;
     withResults += 1;
-    const favoriteId = favorites[emotion.id];
-    if (favoriteId && list.some((record) => record.id === favoriteId)) withFavorite += 1;
+    if (effectiveFavoriteId(emotion, list, favorites[emotion.id], comboFavorites?.[emotion.id]))
+      withFavorite += 1;
   }
   return { total: emotions.length, withResults, withFavorite };
 }

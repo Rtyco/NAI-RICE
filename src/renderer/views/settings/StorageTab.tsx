@@ -29,7 +29,8 @@ function CleanupDialog({
   close: () => void;
   onDone: () => void;
 }) {
-  const projects = useLibrary().projects;
+  const library = useLibrary();
+  const projects = library.projects;
   const [records, setRecords] = useState<Record<string, GenerationSummary[]>>();
   const [useDate, setUseDate] = useState(false);
   const [before, setBefore] = useState(() => new Date().toISOString().slice(0, 10));
@@ -49,16 +50,18 @@ function CleanupDialog({
   const targets = useMemo(() => {
     if (!records) return undefined;
     return Object.fromEntries(
-      projectIds.map((id) => [
-        id,
-        cleanupTargets(
-          records[id] ?? [],
-          projects.find((project) => project.id === id),
-          useDate ? before : undefined,
-        ),
-      ]),
+      projectIds.map((id) => {
+        const project = projects.find((item) => item.id === id);
+        const emotions = project
+          ? library.emotionSets.find((set) => set.id === project.emotionSetId)?.emotions
+          : undefined;
+        return [
+          id,
+          cleanupTargets(records[id] ?? [], project, useDate ? before : undefined, emotions),
+        ];
+      }),
     );
-  }, [records, projectIds, projects, useDate, before]);
+  }, [records, projectIds, projects, library.emotionSets, useDate, before]);
 
   useEffect(() => {
     if (!targets) return;

@@ -66,6 +66,7 @@ import {
 import { StreamPreview } from '../components/StreamPreview';
 import { SceneSearch } from '../components/SceneSearch';
 import {
+  effectiveFavoriteId,
   matchesScene,
   matchesSceneFilter,
   SCENE_FILTERS,
@@ -286,6 +287,7 @@ export function GalleryView({
             sceneStateFor(emotion, {
               records: recordsOf(emotion.id),
               favoriteId: project.favorites[emotion.id],
+              comboFavorites: project.comboFavorites?.[emotion.id],
               jobs: jobsByEmotion.get(emotion.id) ?? NO_JOBS,
               excluded: excluded.has(emotion.id),
             }),
@@ -389,7 +391,12 @@ export function GalleryView({
   const included = emotionSet.emotions.filter(
     (emotion) => !excluded.has(emotion.id) && hasScenePrompt(emotion),
   ).length;
-  const progress = sceneProgress(allEmotions, recordsByEmotion, project.favorites);
+  const progress = sceneProgress(
+    allEmotions,
+    recordsByEmotion,
+    project.favorites,
+    project.comboFavorites,
+  );
   const withResults = progress.withResults;
 
   const addAndOpen = () => {
@@ -403,13 +410,21 @@ export function GalleryView({
   const setPickedExcluded = (exclude: boolean) =>
     updateProject(project.id, (current) => setEmotionsExcluded(current, pickedIds, exclude));
 
+  const favoriteOf = (emotion: Emotion) =>
+    effectiveFavoriteId(
+      emotion,
+      recordsOf(emotion.id),
+      project.favorites[emotion.id],
+      project.comboFavorites?.[emotion.id],
+    );
+
   const cards = [
     ...emotions.map((emotion) => (
       <EmotionCard
         key={emotion.id}
         projectId={project.id}
         emotion={emotion}
-        favoriteId={project.favorites[emotion.id]}
+        favoriteId={favoriteOf(emotion)}
         excluded={excluded.has(emotion.id)}
         blocked={resolved.missing.length > 0}
         records={recordsOf(emotion.id)}
@@ -436,7 +451,7 @@ export function GalleryView({
   const pickedCovers = () =>
     emotions
       .filter((emotion) => selection.isSelected(emotion.id))
-      .map((emotion) => coverRecord(recordsOf(emotion.id), project.favorites[emotion.id]))
+      .map((emotion) => coverRecord(recordsOf(emotion.id), favoriteOf(emotion)))
       .filter((record): record is GenerationSummary => Boolean(record));
 
   return (

@@ -20,6 +20,7 @@ import {
   createProject,
   createReference,
 } from '../../src/core/model/defaults';
+import { sdStudioPackageRequestSchema } from '../../src/core/validation/schemas';
 
 let root: string;
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -167,6 +168,32 @@ describe('이미지 포함 작업 파일', () => {
       scenes: Record<string, { mains: string[]; imageMap: string[] }>;
     };
     expect(saved.scenes[scene]).toMatchObject({ mains: ['a.png'], imageMap: ['a.png', 'c.png'] });
+  });
+
+  it('SD Studio 백업 내보내기 시 조합 대표(comboFavorites)도 중복 없이 mains에 넣어', async () => {
+    const { data, project, emotion, exporter, out } = await setup();
+    const { file, sceneNames } = exportSDStudioProject(project, data);
+    const request = sdStudioPackageRequestSchema.parse({
+      project: file,
+      sceneNames,
+      favorites: project.favorites,
+      comboFavorites: { [emotion.id]: { c1: 'a', c2: 'c', c3: 'b' } },
+      projectId: project.id,
+      name: project.name,
+      generationIds: ['a', 'c'],
+      imageFormat: 'png',
+      quality: 90,
+    });
+    await exporter.exportSDStudioPackage(request);
+    const index = await readTarIndex(out);
+    const scene = sceneNames[emotion.id];
+    const saved = JSON.parse((await readTarEntry(out, index.get('project.json')!)).toString()) as {
+      scenes: Record<string, { mains: string[]; imageMap: string[] }>;
+    };
+    expect(saved.scenes[scene]).toMatchObject({
+      mains: ['a.png', 'c.png'],
+      imageMap: ['a.png', 'c.png'],
+    });
   });
 });
 

@@ -70,6 +70,25 @@ describe('export filename template', () => {
     expect(renderExportFilename('{emotion}', { ...scene, emotion: '{seed}' })).toBe('{seed}');
   });
 
+  it('조합 토큰이 비면 앞쪽뿐 아니라 맨 앞에 왔을 때의 뒤 구분자도 함께 뺀다', () => {
+    expect(renderExportFilename('{emotion}_{combo}', scene)).toBe('기쁨');
+    expect(renderExportFilename('{emotion}_{combo}_{seed}', scene)).toBe('기쁨_42');
+    expect(renderExportFilename('{combo}_{emotion}', scene)).toBe('기쁨');
+    expect(renderExportFilename('{comboNumber}_{emotion}', scene)).toBe('기쁨');
+    expect(renderExportFilename('{combo}_{comboNumber}_{emotion}', scene)).toBe('기쁨');
+    expect(renderExportFilename('{comboNumber}_{combo}_{emotion}', scene)).toBe('기쁨');
+    expect(renderExportFilename('{combo}', scene)).toBe('result');
+    expect(renderExportFilename('{combo}_{emotion}', { ...scene, combo: '교복' })).toBe(
+      '교복_기쁨',
+    );
+    expect(
+      renderExportFilename('{comboNumber}_{emotion}', {
+        ...scene,
+        comboNumber: { number: 2, total: 12 },
+      }),
+    ).toBe('02_기쁨');
+  });
+
   it('내보내기 토큰으로 검사한다', () => {
     const tokens = Object.keys(EXPORT_FILENAME_TOKENS);
     expect(validateOutputFilenameTemplate('{number}_{emotion}', tokens)).toBeNull();

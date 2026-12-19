@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { Emotion } from '../../core/domain/types';
 import { withExtraPrompt } from '../../core/model/mutations';
-import { sceneRepeatedTags } from '../../core/model/sceneCombos';
+import { comboCount, sceneRepeatedTags } from '../../core/model/sceneCombos';
 import { confirmDialog } from './dialogStack';
 import { PromptField } from './ui';
 
@@ -48,7 +48,7 @@ export function ScenePromptFields(props: {
           <PromptField
             key={index}
             label={label}
-            hint={emotion.slots?.length ? '모든 조합 공통' : undefined}
+            hint={comboCount(emotion) > 1 ? '모든 조합 공통' : undefined}
             title={
               index === 0
                 ? props.firstPlacement

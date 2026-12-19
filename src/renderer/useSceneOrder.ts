@@ -30,10 +30,12 @@ export function useSceneOrder(projectId: string, emotions: Emotion[], currentId:
     }
     const excluded = new Set(project?.excludedEmotionIds ?? []);
     const favorites = project?.favorites ?? {};
+    const comboFavorites = project?.comboFavorites;
     return sceneOrder(emotions, query, currentId, filter, (emotion) =>
       sceneStateFor(emotion, {
         records: recordsByEmotion.get(emotion.id) ?? [],
         favoriteId: favorites[emotion.id],
+        comboFavorites: comboFavorites?.[emotion.id],
         jobs: jobsByEmotion.get(emotion.id) ?? [],
         excluded: excluded.has(emotion.id),
       }),

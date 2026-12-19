@@ -147,7 +147,7 @@ export function SceneSlotsEditor(props: {
               {state.allOpen ? '모두 접기' : '모두 펼치기'}
             </button>
           )}
-          {slotIndex === 0 && mergeableFirstSlot(emotion) && (
+          {slotIndex === 0 && mergeableFirstSlot(emotion, props.firstOnCommon) && (
             <button
               className="link-button"
               title="칸 1을 씬 프롬프트에 합치기"

@@ -78,6 +78,7 @@ export function ProjectExportDialog({
             project: file,
             sceneNames,
             favorites: project.favorites,
+            comboFavorites: project.comboFavorites,
             projectId: project.id,
             name: project.name,
             generationIds,

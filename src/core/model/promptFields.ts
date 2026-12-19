@@ -7,6 +7,7 @@ import {
   renamePieceSet,
   updateEmotion,
   updatePromptSet,
+  updateSceneOption,
   type PromptField,
 } from './mutations';
 
@@ -63,7 +64,7 @@ function listNameFields(library: Library): NameField[] {
   }
   for (const set of library.emotionSets) {
     itemName('emotionSets', set);
-    for (const emotion of set.emotions)
+    for (const emotion of set.emotions) {
       add(
         'emotionSets',
         set.id,
@@ -74,6 +75,22 @@ function listNameFields(library: Library): NameField[] {
             updateEmotion(entry, emotion.id, { name }),
           ),
       );
+      emotion.slots?.forEach((slot, slotIndex) => {
+        for (const option of slot) {
+          if (!option.name?.trim()) continue;
+          add(
+            'emotionSets',
+            set.id,
+            [set.name, emotion.name, `칸 ${slotIndex + 1}`, '후보 이름'],
+            option.name,
+            (current, name) =>
+              patchItem(current, 'emotionSets', set.id, (entry) =>
+                updateSceneOption(entry, emotion.id, slotIndex, option.id, { name }),
+              ),
+          );
+        }
+      });
+    }
   }
   for (const reference of library.references) itemName('references', reference);
   for (const reference of library.characterReferences) itemName('characterReferences', reference);

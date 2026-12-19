@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import type { Emotion, SceneImg2Img } from '../../../core/domain/types';
 import { scenePosition } from '../../../core/jobs/JobBuilder';
 import { hasScenePrompt, type ResolvedProject } from '../../../core/model/defaults';
 import { setEmotionsExcluded } from '../../../core/model/mutations';
-import { comboCount } from '../../../core/model/sceneCombos';
+import { comboCount, defaultPromptTab } from '../../../core/model/sceneCombos';
 import { hasMarker } from '../../../core/prompts/PromptComposer';
 import { usesMedium } from '../../../core/providers/NaiModels';
 import { Icon } from '../../components/Icon';
@@ -14,7 +15,7 @@ import { NumberField } from '../../components/ui';
 import { patchEmotion } from '../../emotionOps';
 import { updateImageTarget, type ImageTarget } from '../../freeImageOps';
 import { projectRefineTarget } from '../../refineTargets';
-import { setDetailSideView, updateProject, useStore } from '../../store';
+import { setDetailSideView, updateProject, useStore, type DetailSideView } from '../../store';
 import { FreeImagePanel } from '../free/FreeImagePanel';
 
 export function DetailSidePanel({
@@ -44,7 +45,16 @@ export function DetailSidePanel({
   const sharedCount = useStore(
     (state) => state.library!.projects.filter((item) => item.emotionSetId === set.id).length,
   );
-  const sideView = useStore((state) => state.detailSideView);
+  const preferredSideView = useStore((state) => state.detailSideView);
+  const [pickedView, setPickedView] = useState<{ emotionId: string; view: DetailSideView }>();
+  const sideView =
+    pickedView?.emotionId === emotion.id
+      ? pickedView.view
+      : defaultPromptTab(emotion, preferredSideView);
+  const chooseSideView = (view: DetailSideView) => {
+    setPickedView({ emotionId: emotion.id, view });
+    setDetailSideView(view);
+  };
   const onCharacter =
     resolved.preset &&
     scenePosition(resolved.preset.generation.emotionPosition, resolved.characters.length) ===
@@ -95,13 +105,13 @@ export function DetailSidePanel({
       <div className="segmented full" role="group" aria-label="편집할 프롬프트">
         <button
           className={sideView === 'scene' ? 'active' : ''}
-          onClick={() => setDetailSideView('scene')}
+          onClick={() => chooseSideView('scene')}
         >
           씬 프롬프트
         </button>
         <button
           className={sideView === 'combos' ? 'active blue' : ''}
-          onClick={() => setDetailSideView('combos')}
+          onClick={() => chooseSideView('combos')}
         >
           조합 프롬프트{emotion.slots?.length ? ` · ${comboCount(emotion)}` : ''}
         </button>

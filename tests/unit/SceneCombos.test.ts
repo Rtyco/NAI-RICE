@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Emotion, SceneOption } from '../../src/core/domain/types';
-import { createDefaultLibrary } from '../../src/core/model/defaults';
+import { composeRequestPrompts } from '../../src/core/jobs/JobBuilder';
+import { createDefaultLibrary, createPreset } from '../../src/core/model/defaults';
 import {
   comboPrompts,
   defaultOpenIds,
+  defaultPromptTab,
   emotionHasText,
+  mergeableFirstSlot,
   mergeFirstSlot,
   moveScenePromptToSlot,
   optionWithText,
@@ -12,6 +15,7 @@ import {
   sameScenePrompts,
   sceneCombos,
   sceneRepeatedTags,
+  sceneSummary,
 } from '../../src/core/model/sceneCombos';
 import { librarySchema } from '../../src/core/validation/schemas';
 
@@ -99,6 +103,124 @@ describe('씬 프롬프트와 조합 칸 1', () => {
     const moved = { ...emotion, ...moveScenePromptToSlot(emotion, 'fixed') };
     expect({ ...moved, ...mergeFirstSlot(moved) }).toEqual(emotion);
   });
+
+  it('캐릭터 끝 위치에서는 SD Studio 단일 칸(firstCharacter)도 손실 없이 합친다', () => {
+    const preset = createPreset('P', {
+      commonPositive: 'masterpiece',
+      backPositive: 'best quality',
+    });
+    const characters = [
+      { positive: '1girl, |, blue eyes', negative: '' },
+      { positive: '1boy, short hair', negative: '' },
+    ];
+    const sdScene = scene({
+      prompt: '',
+      extraPrompts: undefined,
+      slots: [[option('x', '', ['smile, glasses', 'waving'])]],
+    });
+
+    expect(mergeableFirstSlot(sdScene, true)).toBeUndefined();
+    expect(mergeFirstSlot(sdScene, true)).toBeUndefined();
+
+    const merged = { ...sdScene, ...mergeFirstSlot(sdScene, false) };
+    expect(merged.prompt).toBe('smile, glasses');
+    expect(merged.extraPrompts).toEqual(['waving']);
+    expect(merged.slots).toBeUndefined();
+
+    const composeAll = (emotion: Emotion) =>
+      sceneCombos(emotion).map((combo) =>
+        composeRequestPrompts(preset, characters, comboPrompts(emotion, combo)),
+      );
+    expect(composeAll(merged)).toEqual(composeAll(sdScene));
+
+    // 뒤 칸도 캐릭터 몫만 있으면 순서가 같아 합칠 수 있다.
+    const multiSdScene = scene({
+      prompt: '',
+      extraPrompts: undefined,
+      slots: [
+        [option('x', '', ['smile'])],
+        [option('y1', '', ['uniform']), option('y2', '', ['casual'])],
+      ],
+    });
+    const mergedMulti = { ...multiSdScene, ...mergeFirstSlot(multiSdScene, false) };
+    expect(mergedMulti.prompt).toBe('smile');
+    expect(mergedMulti.slots).toHaveLength(1);
+    expect(composeAll(mergedMulti)).toEqual(composeAll(multiSdScene));
+
+    // 뒤 칸에 씬 자리(prompt)가 있으면 순서가 바뀌므로 합치지 않는다.
+    const conflictingRest = scene({
+      prompt: '',
+      extraPrompts: undefined,
+      slots: [[option('x', '', ['smile'])], [option('y', 'outdoors', ['uniform'])]],
+    });
+    expect(mergeFirstSlot(conflictingRest, false)).toBeUndefined();
+
+    // 씬 자리와 첫 캐릭터 몫이 모두 비었으면 어느 위치에서든 합칠 수 있다.
+    const extraOnly = scene({
+      prompt: '',
+      extraPrompts: undefined,
+      slots: [[option('x', '', ['', 'waving'])]],
+    });
+    expect(mergeFirstSlot(extraOnly, true)).toEqual({
+      prompt: '',
+      extraPrompts: ['waving'],
+      slots: undefined,
+    });
+    expect(mergeFirstSlot(extraOnly, false)).toEqual({
+      prompt: '',
+      extraPrompts: ['waving'],
+      slots: undefined,
+    });
+  });
+});
+
+describe('접힌 씬 요약과 기본 프롬프트 탭', () => {
+  it('공백만 정리해 s 글자를 지우지 않고, SD Studio 첫 캐릭터·추가 캐릭터 몫도 요약한다', () => {
+    expect(
+      sceneSummary(scene({ prompt: '## note ##\nsmile,   glasses\nstanding', slots: undefined })),
+    ).toEqual({
+      prompt: 'smile, glasses standing',
+      extras: 1,
+      combos: 1,
+    });
+
+    const sdScene = scene({
+      prompt: '',
+      extraPrompts: undefined,
+      slots: [[option('a', '', ['smile, glasses', 'waving'])]],
+    });
+    expect(sceneSummary(sdScene)).toEqual({
+      prompt: 'smile, glasses',
+      extras: 1,
+      combos: 1,
+    });
+
+    const onlyExtra = scene({
+      prompt: '',
+      extraPrompts: undefined,
+      slots: [[option('a', '', ['', 'waving'])]],
+    });
+    expect(sceneSummary(onlyExtra)).toEqual({
+      prompt: 'waving',
+      extras: 1,
+      combos: 1,
+    });
+  });
+
+  it('고정 프롬프트 없이 조합 칸만 있으면 조합 탭을, 조합 칸이 없으면 씬 탭을 기본으로 연다', () => {
+    const sdScene = scene({
+      prompt: '',
+      extraPrompts: undefined,
+      slots: [[option('a', '', ['smile'])]],
+    });
+    const plainScene = scene({ prompt: 'smile', slots: undefined });
+    const mixedScene = scene({ prompt: 'smile', slots: [[option('a', 'outdoors')]] });
+
+    expect(defaultPromptTab(sdScene, 'scene')).toBe('combos');
+    expect(defaultPromptTab(plainScene, 'combos')).toBe('scene');
+    expect(defaultPromptTab(mixedScene, 'scene')).toBe('scene');
+    expect(defaultPromptTab(mixedScene, 'combos')).toBe('combos');
+  });
 });
 
 describe('프롬프트 복원', () => {
@@ -164,12 +286,19 @@ describe('씬 상세 조합 후보 펼침', () => {
 });
 
 describe('찾기 결과로 옮겨 가기', () => {
-  it('글이 든 후보와 그 칸을 찾아', () => {
-    const emotion = scene({ slots: [[option('a', 'morning')], [option('b', 'x', ['', 'smile'])]] });
+  it('글이나 후보 이름이 든 후보와 그 칸을 찾아', () => {
+    const emotion = scene({
+      slots: [
+        [{ ...option('a', 'morning'), name: '아침 복장' }],
+        [option('b', 'x', ['', 'smile'])],
+      ],
+    });
     expect(optionWithText(emotion.slots!, 'smile')).toEqual({ slot: 1, id: 'b' });
+    expect(optionWithText(emotion.slots!, '아침 복장')).toEqual({ slot: 0, id: 'a' });
     expect(optionWithText(emotion.slots!, 'smil')).toBeUndefined();
     expect(emotionHasText(emotion, 'waving')).toBe(true);
     expect(emotionHasText(emotion, 'smile')).toBe(true);
+    expect(emotionHasText(emotion, '아침 복장')).toBe(true);
     expect(emotionHasText(emotion, 'night')).toBe(false);
   });
 });

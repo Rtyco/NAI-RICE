@@ -1,4 +1,10 @@
-import type { ComboOptionsOpen, Emotion, GenerationRecord, SceneOption } from '../domain/types';
+import type {
+  ComboOptionsOpen,
+  Emotion,
+  GenerationRecord,
+  GenerationSummary,
+  SceneOption,
+} from '../domain/types';
 import { joinFragments, tagPieces } from '../prompts/PromptComposer';
 import { stripComments } from '../prompts/PromptPieces';
 
@@ -16,6 +22,22 @@ const enabledOptions = (slot: SceneOption[]) => slot.filter((option) => option.e
 
 export function comboCount(emotion: Pick<Emotion, 'slots'>): number {
   return (emotion.slots ?? []).reduce((total, slot) => total * enabledOptions(slot).length, 1);
+}
+
+/** 조합이 둘 이상이거나, 서로 다른 조합(또는 조합 없는) 결과가 섞여 있으면 참. */
+export function isMultiComboScene(
+  emotion: Pick<Emotion, 'slots'> | undefined,
+  records: readonly Pick<GenerationSummary, 'comboKey'>[],
+): boolean {
+  if (emotion && comboCount(emotion) > 1) return true;
+  const keys = new Set<string>();
+  let hasUngrouped = false;
+  for (const record of records) {
+    if (record.comboKey) keys.add(record.comboKey);
+    else hasUngrouped = true;
+    if (keys.size > 1 || (keys.size === 1 && hasUngrouped)) return true;
+  }
+  return false;
 }
 
 export function optionLabel(option: SceneOption): string {
@@ -84,6 +106,16 @@ export function comboPrompts(emotion: Emotion, combo: SceneCombo | undefined): C
     negative: emotion.negative,
     firstCharacter: characterPart(0),
   };
+}
+
+/** 접힌 씬 한 줄 요약. SD Studio 씬처럼 첫 캐릭터·조합 칸에만 프롬프트가 있는 경우도 비우지 않는다. */
+export function sceneSummary(emotion: Emotion): { prompt: string; extras: number; combos: number } {
+  const resolved = comboPrompts(emotion, sceneCombos(emotion, 1)[0]);
+  const normalize = (text: string) => stripComments(text).replace(/\s+/g, ' ').trim();
+  const main = joinFragments(normalize(resolved.prompt), normalize(resolved.firstCharacter ?? ''));
+  const prompt = main || (resolved.extraPrompts ?? []).map(normalize).find(Boolean) || '';
+  const extras = resolved.extraPrompts?.filter((text) => text.trim()).length ?? 0;
+  return { prompt, extras, combos: comboCount(emotion) };
 }
 
 export type ScenePrompts = Pick<Emotion, 'prompt' | 'negative' | 'extraPrompts' | 'slots'>;
@@ -191,6 +223,16 @@ export function sceneRepeatedTags(
 export const hasFixedScenePrompt = (emotion: Emotion) =>
   Boolean(emotion.prompt.trim() || emotion.extraPrompts?.some((text) => text.trim()));
 
+/** 씬을 열었을 때 기본으로 보여 줄 프롬프트 탭. 조합 칸만 채워진 씬은 조합 쪽, 칸이 없으면 씬 쪽. */
+export function defaultPromptTab(
+  emotion: Emotion,
+  preferred: 'scene' | 'combos',
+): 'scene' | 'combos' {
+  if (!emotion.slots?.length) return 'scene';
+  if (!hasFixedScenePrompt(emotion)) return 'combos';
+  return preferred;
+}
+
 /** 고정 씬 프롬프트를 후보 하나짜리 맨 앞 칸으로 옮긴다. 만들어지는 프롬프트는 같다. */
 export function moveScenePromptToSlot(
   emotion: Emotion,
@@ -207,25 +249,42 @@ export function moveScenePromptToSlot(
   return { prompt: '', extraPrompts: undefined, slots: [[option], ...(emotion.slots ?? [])] };
 }
 
-/** 첫 칸이 켜진 후보 하나뿐이고 첫 캐릭터 몫이 없을 때만 합쳐도 프롬프트가 같다. */
-export function mergeableFirstSlot(emotion: Emotion): SceneOption | undefined {
+/**
+ * 첫 칸이 켜진 후보 하나뿐이고 합쳐도 만들어지는 프롬프트가 같을 때 그 후보를 돌려준다.
+ * `firstOnCommon`이 참이면 첫 캐릭터 몫이 비어야 하고, 거짓이면 첫 캐릭터 끝이라
+ * 씬 자리·첫 캐릭터 몫 중 하나만 차 있어야 한다(뒤 칸에 씬 자리가 없을 때).
+ */
+export function mergeableFirstSlot(
+  emotion: Emotion,
+  firstOnCommon = false,
+): SceneOption | undefined {
   const first = emotion.slots?.[0];
   const option = first?.length === 1 ? first[0] : undefined;
-  return option?.enabled && !option.characterPrompts[0]?.trim() ? option : undefined;
+  if (!option?.enabled) return undefined;
+  const hasPrompt = Boolean(option.prompt.trim());
+  const hasFirstChar = Boolean(option.characterPrompts[0]?.trim());
+  if (!hasFirstChar) return option;
+  if (firstOnCommon || hasPrompt) return undefined;
+  const restHasPrompt = emotion.slots
+    ?.slice(1)
+    .some((slot) => slot.some((item) => item.enabled && item.prompt.trim()));
+  return restHasPrompt ? undefined : option;
 }
 
 export function mergeFirstSlot(
   emotion: Emotion,
+  firstOnCommon = false,
 ): Pick<Emotion, 'prompt' | 'extraPrompts' | 'slots'> | undefined {
-  const option = mergeableFirstSlot(emotion);
+  const option = mergeableFirstSlot(emotion, firstOnCommon);
   if (!option) return undefined;
   const count = Math.max(emotion.extraPrompts?.length ?? 0, option.characterPrompts.length - 1);
   const extras = Array.from({ length: count }, (_, index) =>
     joinFragments(emotion.extraPrompts?.[index], option.characterPrompts[index + 1]),
   );
   const rest = emotion.slots!.slice(1);
+  const firstPrompt = option.prompt.trim() ? option.prompt : option.characterPrompts[0];
   return {
-    prompt: joinFragments(emotion.prompt, option.prompt),
+    prompt: joinFragments(emotion.prompt, firstPrompt),
     extraPrompts: extras.some(Boolean) ? extras : undefined,
     slots: rest.length ? rest : undefined,
   };
@@ -243,7 +302,7 @@ export function optionWithText(
 ): { slot: number; id: string } | undefined {
   for (const [slot, options] of slots.entries()) {
     const option = options.find(
-      (item) => item.prompt === text || item.characterPrompts.includes(text),
+      (item) => item.name === text || item.prompt === text || item.characterPrompts.includes(text),
     );
     if (option) return { slot, id: option.id };
   }

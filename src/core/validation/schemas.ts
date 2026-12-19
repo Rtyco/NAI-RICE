@@ -770,6 +770,7 @@ export const sdStudioPackageRequestSchema = z.object({
   project: z.record(z.string(), z.unknown()),
   sceneNames: z.record(z.string(), z.string().min(1)),
   favorites: z.record(z.string(), z.string()),
+  comboFavorites: z.record(z.string(), z.record(z.string(), z.string())).optional(),
   projectId: z.string().regex(FOLDER_ID),
   name: z.string(),
   generationIds: z.array(z.string()),

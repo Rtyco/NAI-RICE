@@ -3,12 +3,10 @@ import type { SlotsOpenSignal } from '../../useSceneSlots';
 import type { Emotion, EmotionSet } from '../../../core/domain/types';
 import {
   comboCount,
-  comboPrompts,
   emotionHasText,
-  sceneCombos,
   sceneRepeatedTags,
+  sceneSummary,
 } from '../../../core/model/sceneCombos';
-import { stripComments } from '../../../core/prompts/PromptPieces';
 import {
   addEmotion,
   mergeEmotions,
@@ -31,11 +29,7 @@ import { matchesScene } from '../../sceneSearch';
 import { useFind } from '../../find';
 
 function EmotionSummary({ emotion, onOpen }: { emotion: Emotion; onOpen: () => void }) {
-  // SD Studio에서 가져온 씬은 프롬프트가 조합 칸에만 있기도 해 첫 조합으로 보여 준다.
-  const first = comboPrompts(emotion, sceneCombos(emotion, 1)[0]).prompt;
-  const prompt = stripComments(first).replace(/s+/g, ' ').trim();
-  const extras = emotion.extraPrompts?.filter((text) => text.trim()).length ?? 0;
-  const combos = comboCount(emotion);
+  const { prompt, extras, combos } = sceneSummary(emotion);
   return (
     <button className="emotion-summary" onClick={onOpen}>
       <span className={prompt ? '' : 'empty'}>{prompt || '프롬프트 없음'}</span>
@@ -167,7 +161,7 @@ function EmotionRow({
             rows={3}
             value={emotion.prompt}
             aria-label={`${emotion.name} 프롬프트`}
-            placeholder={emotion.slots?.length ? '씬 프롬프트 · 모든 조합 공통' : '씬 프롬프트'}
+            placeholder={comboCount(emotion) > 1 ? '씬 프롬프트 · 모든 조합 공통' : '씬 프롬프트'}
             repeated={repeated?.(0)}
             onChange={(prompt) => patch({ prompt })}
           />

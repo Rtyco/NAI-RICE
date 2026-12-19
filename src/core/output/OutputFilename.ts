@@ -118,7 +118,7 @@ export function renderExportFilename(
     seed: number;
     model: string;
     createdAt: string;
-    /** 조합 칸이 없는 씬이면 비어 있고, 바로 앞의 구분 글자도 함께 빠진다. */
+    /** 조합 칸이 없는 씬이면 비어 있고, 앞뒤의 구분 글자도 함께 빠진다. */
     combo?: string;
     /** `number`는 1부터, 씬의 조합 수(`total`) 자릿수만큼 0을 채운다. 없으면 `combo`처럼 빠진다. */
     comboNumber?: { number: number; total: number };
@@ -141,8 +141,9 @@ export function renderExportFilename(
   };
   // 한 번에 바꿔야 씬 이름 속 `{seed}` 같은 글자가 다시 바뀌지 않는다.
   let trimmed = template;
-  if (!context.combo) trimmed = trimmed.replace(/[_\- ·]?\{combo\}/g, '');
-  if (!context.comboNumber) trimmed = trimmed.replace(/[_\- ·]?\{comboNumber\}/g, '');
+  if (!context.combo) trimmed = trimmed.replace(/[_\- ·]\{combo\}|\{combo\}[_\- ·]?/g, '');
+  if (!context.comboNumber)
+    trimmed = trimmed.replace(/[_\- ·]\{comboNumber\}|\{comboNumber\}[_\- ·]?/g, '');
   const rendered = trimmed
     .trim()
     .replace(/\.(png|webp|avif)$/i, '')

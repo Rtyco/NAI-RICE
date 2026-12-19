@@ -170,8 +170,8 @@ function FindPanelBody() {
     if (hit.section === 'free') openFree();
     else if (hit.section === 'projects') openProject(hit.itemId);
     else openLibrary(hit.section, hit.itemId);
+    useFind.setState({ reveal: hit.text });
     if (names) revealName(hit.text, hit.ranges[0]);
-    else useFind.setState({ reveal: hit.text });
   };
 
   const step = (direction: 1 | -1) => {

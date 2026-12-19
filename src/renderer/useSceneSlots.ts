@@ -159,7 +159,7 @@ export function useSceneSlots(props: {
     });
   };
   const mergeFirst = () => {
-    const merged = mergeFirstSlot(emotion);
+    const merged = mergeFirstSlot(emotion, props.firstOnCommon);
     if (!merged) return;
     const previous: SceneSlotsChange = {
       prompt: emotion.prompt,

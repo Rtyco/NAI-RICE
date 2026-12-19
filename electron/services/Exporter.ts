@@ -331,11 +331,21 @@ export class Exporter {
       }
       for (const [emotionId, scene] of Object.entries(request.sceneNames)) {
         if (!scenes[scene]) continue;
-        const main = exported.get(request.favorites[emotionId] ?? '');
+        const favoriteIds = [
+          request.favorites[emotionId],
+          ...Object.values(request.comboFavorites?.[emotionId] ?? {}),
+        ];
+        const mains = [
+          ...new Set(
+            favoriteIds
+              .map((id) => (id ? exported.get(id) : undefined))
+              .filter((name): name is string => Boolean(name)),
+          ),
+        ];
         scenes[scene] = {
           ...scenes[scene],
           imageMap: files.get(scene) ?? [],
-          mains: main ? [main] : [],
+          mains,
         };
       }
       await writer.add(

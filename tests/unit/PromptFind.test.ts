@@ -194,6 +194,47 @@ describe('라이브러리 찾기·바꾸기', () => {
     expect(replaceInLibrary(library, tag('표정'), 'a.b', 'names').pieceSets[0].name).toBe('표정');
   });
 
+  it('이름만 찾기와 바꾸기에 조합 후보 이름도 포함해', () => {
+    const base = createDefaultLibrary();
+    const set = {
+      id: 's',
+      name: '씬 모음',
+      emotions: [
+        {
+          ...createEmotion('기쁨', 'smile'),
+          slots: [
+            [
+              { id: 'o1', name: '교복 A', prompt: 'uniform', characterPrompts: [], enabled: true },
+              { id: 'o2', prompt: 'casual', characterPrompts: [], enabled: true },
+              { id: 'o3', name: '교복 B', prompt: 'blazer', characterPrompts: [], enabled: true },
+            ],
+            [{ id: 'o4', name: '실내', prompt: 'indoors', characterPrompts: [], enabled: true }],
+          ],
+        },
+      ],
+    };
+    const library = { ...base, emotionSets: [set] };
+
+    const hits = findInLibrary(library, tag('교복'), 'names');
+    expect(hits.map((hit) => [hit.section, ...hit.path, hit.text])).toEqual([
+      ['emotionSets', '씬 모음', '기쁨', '칸 1', '후보 이름', '교복 A'],
+      ['emotionSets', '씬 모음', '기쁨', '칸 1', '후보 이름', '교복 B'],
+    ]);
+
+    const replaced = replaceInLibrary(library, tag('교복'), '사복', 'names');
+    expect(replaced.emotionSets[0].emotions[0].slots?.[0].map((option) => option.name)).toEqual([
+      '사복 A',
+      undefined,
+      '사복 B',
+    ]);
+    expect(replaced.emotionSets[0].emotions[0].slots?.[1][0].name).toBe('실내');
+    // 바꾸면 비게 되는 후보 이름은 그대로 둔다.
+    expect(
+      replaceInLibrary(library, tag('실내'), '', 'names').emotionSets[0].emotions[0].slots?.[1][0]
+        .name,
+    ).toBe('실내');
+  });
+
   it('생성 기록은 실제로 보낸 프롬프트에서 찾아', () => {
     const record = {
       projectId: 'p',

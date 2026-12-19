@@ -269,6 +269,7 @@ export function EmotionDetail({
       return;
     }
     const comboKey = record.comboKey;
+    const recordIds = new Set(records.map((item) => item.id));
     updateProject(project.id, (current) => {
       const nextAll = { ...(current.comboFavorites ?? {}) };
       const nextEmotion = { ...(nextAll[emotion.id] ?? {}) };
@@ -276,11 +277,16 @@ export function EmotionDetail({
       const removing = nextEmotion[comboKey] === record.id;
       if (removing) {
         delete nextEmotion[comboKey];
-        if (favorites[emotion.id] === record.id) delete favorites[emotion.id];
+        if (favorites[emotion.id] === record.id) {
+          const fallback = Object.values(nextEmotion).find((id) => recordIds.has(id));
+          if (fallback) favorites[emotion.id] = fallback;
+          else delete favorites[emotion.id];
+        }
       } else {
         nextEmotion[comboKey] = record.id;
-        // 씬 전체 대표가 비어 있을 때만 씬 카드 대표로도 함께 지정한다.
-        if (!favorites[emotion.id]) favorites[emotion.id] = record.id;
+        // 씬 전체 대표가 비었거나 지워졌을 때만 씬 카드 대표로도 함께 지정한다.
+        if (!favorites[emotion.id] || !recordIds.has(favorites[emotion.id]))
+          favorites[emotion.id] = record.id;
       }
       if (Object.keys(nextEmotion).length) nextAll[emotion.id] = nextEmotion;
       else delete nextAll[emotion.id];
@@ -716,6 +722,7 @@ export function EmotionDetail({
                       visibleRecords,
                       project.favorites,
                       multiCombo ? project.comboFavorites : undefined,
+                      [emotion],
                     );
                     picking.selectAll(
                       visibleRecords

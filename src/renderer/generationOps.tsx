@@ -6,20 +6,21 @@ import { Img2ImgDialog } from './components/Img2ImgDialog';
 import { LineFixDialog } from './components/LineFixDialog';
 import { SceneSetDialog } from './components/SceneSetDialog';
 import { FREE_PROJECT_ID } from '../core/model/defaults';
-import { cleanupTargets, keptCoverIds } from '../core/model/resultCleanup';
+import { activeFavoriteIds, cleanupTargets, keptCoverIds } from '../core/model/resultCleanup';
 import { libraryApi } from './desktop';
 import { deleteGenerations, emotionRecords, run, toast, useStore } from './store';
 import { patchSettings } from './views/settings/patchSettings';
 
 export function favoriteIds(projectId: string): Set<string> {
-  const library = useStore.getState().library;
+  const state = useStore.getState();
+  const library = state.library;
   if (projectId === FREE_PROJECT_ID) return new Set(library?.freeGeneration.favorites ?? []);
   const project = library?.projects.find((item) => item.id === projectId);
-  const ids = new Set(Object.values(project?.favorites ?? {}));
-  for (const combos of Object.values(project?.comboFavorites ?? {})) {
-    for (const id of Object.values(combos)) ids.add(id);
-  }
-  return ids;
+  if (!project) return new Set();
+  const setEmotions = library?.emotionSets.find(
+    (item) => item.id === project.emotionSetId,
+  )?.emotions;
+  return activeFavoriteIds(project, state.generations[projectId] ?? [], setEmotions);
 }
 
 /** 썸네일과 진단 캔버스도 함께 휴지통으로 보낸다. */
@@ -81,8 +82,16 @@ export async function clearEmotionResults(
   const state = useStore.getState();
   const all = state.generations[projectId];
   const project = state.library?.projects.find((item) => item.id === projectId);
+  const setEmotions = state.library?.emotionSets.find(
+    (item) => item.id === project?.emotionSetId,
+  )?.emotions;
   const records = emotions.flatMap((emotion) => emotionRecords(all, emotion.id));
-  const kept = keptCoverIds(records, project?.favorites ?? {}, project?.comboFavorites);
+  const kept = keptCoverIds(
+    records,
+    project?.favorites ?? {},
+    project?.comboFavorites,
+    setEmotions,
+  );
   const targets = records.filter((record) => !kept.has(record.id));
   const keptCount = records.length - targets.length;
   if (!targets.length) {
@@ -122,8 +131,11 @@ export async function clearProjectResults(projectId: string): Promise<boolean> {
   const state = useStore.getState();
   const project = state.library?.projects.find((item) => item.id === projectId);
   if (!project) return false;
+  const setEmotions = state.library?.emotionSets.find(
+    (item) => item.id === project.emotionSetId,
+  )?.emotions;
   const records = state.generations[projectId] ?? (await libraryApi().listGenerations(projectId));
-  const targets = cleanupTargets(records, project);
+  const targets = cleanupTargets(records, project, undefined, setEmotions);
   const keptCount = records.length - targets.length;
   if (!targets.length) {
     toast(

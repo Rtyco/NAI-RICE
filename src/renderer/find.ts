@@ -134,8 +134,10 @@ export function revealName(text: string, range: TextRange, tries = 10): void {
     );
     if (!input) {
       if (tries > 1) revealName(text, range, tries - 1);
+      else useFind.setState({ reveal: undefined });
       return;
     }
+    useFind.setState({ reveal: undefined });
     input.scrollIntoView({ block: 'center' });
     input.focus();
     input.setSelectionRange(range.start, range.end);

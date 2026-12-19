@@ -193,6 +193,8 @@ export type SDStudioPackageRequest = {
   sceneNames: Record<string, string>;
   /** 씬 ID → 결과 ID */
   favorites: Record<string, string>;
+  /** 씬 ID → 조합 키 → 결과 ID */
+  comboFavorites?: Record<string, Record<string, string>>;
   projectId: string;
   name: string;
   generationIds: string[];

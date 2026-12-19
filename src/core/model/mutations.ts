@@ -10,6 +10,7 @@ import type {
   Project,
   PromptPiece,
   Reference,
+  SceneOption,
 } from '../domain/types';
 import { renamePieceRefs } from '../prompts/PromptPieces';
 import { createEmotion, createPiece, createPromptSet, newId, readableId } from './defaults';
@@ -196,6 +197,24 @@ export function updateEmotion(
       emotion.id === id ? { ...emotion, ...patch } : emotion,
     ),
   };
+}
+
+export function updateSceneOption(
+  set: EmotionSet,
+  emotionId: string,
+  slotIndex: number,
+  optionId: string,
+  patch: Partial<Omit<SceneOption, 'id'>>,
+): EmotionSet {
+  return updateEmotion(set, emotionId, {
+    slots: set.emotions
+      .find((emotion) => emotion.id === emotionId)
+      ?.slots?.map((slot, index) =>
+        index === slotIndex
+          ? slot.map((option) => (option.id === optionId ? { ...option, ...patch } : option))
+          : slot,
+      ),
+  });
 }
 
 /** 끝의 빈 칸은 저장하지 않는다. */
