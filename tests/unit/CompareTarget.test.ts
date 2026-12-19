@@ -119,4 +119,23 @@ describe('compareTarget', () => {
     expect(options[1].label).toContain('★ [원본·즐겨찾기]');
     expect(options[2].value).toBe('rec:r3');
   });
+
+  it('omits comboName when all compared records share a single combo and includes it across multiple combos', () => {
+    const s1 = rec('s1', { seed: 1, comboKey: 'only', comboName: 'angry, furrowed brow' });
+    const s2 = rec('s2', { seed: 2, comboKey: 'only', comboName: 'angry, furrowed brow' });
+    const singleOpts = compareTargetOptions({
+      selected: s1,
+      records: [s1, s2],
+      hasReference: false,
+    });
+    expect(singleOpts[0].label).not.toContain('angry, furrowed brow');
+
+    const m2 = rec('m2', { seed: 3, comboKey: 'other', comboName: 'smirk' });
+    const multiOpts = compareTargetOptions({
+      selected: s1,
+      records: [s1, m2],
+      hasReference: false,
+    });
+    expect(multiOpts[0].label).toContain('smirk');
+  });
 });

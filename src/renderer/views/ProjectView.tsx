@@ -298,7 +298,7 @@ export function PreviewDialog({
           ))}
         </select>
       </label>
-      {Boolean(emotion?.slots?.length) && (
+      {combos.length > 1 && (
         <label className="stack-field">
           조합 ({combos.length})
           <select value={combo?.key ?? ''} onChange={(event) => setComboKey(event.target.value)}>

@@ -75,22 +75,24 @@ export function EmotionDetail({
   const [variants, setVariants] = useState(resolved.preset?.generation.variantsPerEmotion ?? 1);
   const topShown = useLayout(topBarShownOf);
   const favoriteId = project.favorites[emotion.id];
-  const hasSlots = Boolean(emotion.slots?.length);
   const comboFavorites = project.comboFavorites?.[emotion.id];
   const comboFavoriteIds = useMemo(
     () => new Set(Object.values(comboFavorites ?? {})),
     [comboFavorites],
   );
-  const allFavoriteIds = useMemo(() => {
-    const ids = new Set(comboFavoriteIds);
-    if (favoriteId) ids.add(favoriteId);
-    return ids;
-  }, [comboFavoriteIds, favoriteId]);
-
   const { groups: comboGroups, ungroupedCount } = useMemo(
     () => buildComboGroups(emotion, records, comboFavorites),
     [comboFavorites, emotion, records],
   );
+  const hasMultipleComboGroups =
+    comboGroups.length > 1 || (comboGroups.length === 1 && ungroupedCount > 0);
+  const multiCombo = comboCount(emotion) > 1 || hasMultipleComboGroups;
+  const allFavoriteIds = useMemo(() => {
+    const ids = new Set(multiCombo ? comboFavoriteIds : []);
+    if (favoriteId) ids.add(favoriteId);
+    return ids;
+  }, [comboFavoriteIds, favoriteId, multiCombo]);
+
   const comboNumbers = useMemo(
     () => new Map(comboGroups.map((group) => [group.key, group.index])),
     [comboGroups],
@@ -112,12 +114,12 @@ export function EmotionDetail({
     [allFavoriteIds, records],
   );
   const effectiveComboFilter: ComboFilter = useMemo(() => {
-    if (rawComboFilter === 'all' || !comboGroups.length) return 'all';
+    if (rawComboFilter === 'all' || !hasMultipleComboGroups) return 'all';
     if (rawComboFilter === 'favorites') return favoriteRecordsCount > 0 ? 'favorites' : 'all';
     if (rawComboFilter === 'none') return ungroupedCount > 0 ? 'none' : 'all';
     const key = rawComboFilter.slice(6);
     return comboGroups.some((group) => group.key === key) ? rawComboFilter : 'all';
-  }, [comboGroups, favoriteRecordsCount, rawComboFilter, ungroupedCount]);
+  }, [comboGroups, favoriteRecordsCount, hasMultipleComboGroups, rawComboFilter, ungroupedCount]);
 
   const visibleRecords = useMemo(
     () => filterComboRecords(records, effectiveComboFilter, allFavoriteIds),
@@ -243,20 +245,27 @@ export function EmotionDetail({
     autoLineFixOn(project) ? images * lineFixCount : 0,
   );
 
-  const setSceneFavorite = (generationId?: string) =>
+  const setSceneFavorite = (generationId?: string, clearCombo = false) =>
     updateProject(project.id, (current) => {
       const favorites = { ...current.favorites };
       if (generationId) favorites[emotion.id] = generationId;
       else delete favorites[emotion.id];
-      return { ...current, favorites };
+      if (!clearCombo || !current.comboFavorites?.[emotion.id]) return { ...current, favorites };
+      const nextComboFavorites = { ...current.comboFavorites };
+      delete nextComboFavorites[emotion.id];
+      return {
+        ...current,
+        favorites,
+        comboFavorites: Object.keys(nextComboFavorites).length ? nextComboFavorites : undefined,
+      };
     });
 
   const isComboFavorite = (record: GenerationSummary) =>
     Boolean(record.comboKey && comboFavorites?.[record.comboKey] === record.id);
 
   const toggleFavorite = (record: GenerationSummary) => {
-    if (!hasSlots || !record.comboKey) {
-      setSceneFavorite(favoriteId === record.id ? undefined : record.id);
+    if (!multiCombo || !record.comboKey) {
+      setSceneFavorite(favoriteId === record.id ? undefined : record.id, true);
       return;
     }
     const comboKey = record.comboKey;
@@ -316,7 +325,7 @@ export function EmotionDetail({
     },
     onSelectRecord: setSelectedId,
     isFavorite: (record) =>
-      hasSlots && record.comboKey ? isComboFavorite(record) : favoriteId === record.id,
+      multiCombo && record.comboKey ? isComboFavorite(record) : favoriteId === record.id,
     onToggleFavorite: toggleFavorite,
   });
 
@@ -335,7 +344,7 @@ export function EmotionDetail({
       saveAs,
       show: setSelectedId,
     });
-    const comboScoped = hasSlots && Boolean(record.comboKey);
+    const comboScoped = multiCombo && Boolean(record.comboKey);
     const activeFavorite = comboScoped ? isComboFavorite(record) : favoriteId === record.id;
     const favoriteLabel = comboScoped
       ? activeFavorite
@@ -487,74 +496,71 @@ export function EmotionDetail({
     />
   );
 
-  const comboControls =
-    comboGroups.length > 0 ? (
-      <div className="combo-controls" role="group" aria-label="조합별 보기">
-        <select
-          className="combo-select"
-          aria-label="조합 선택"
-          value={effectiveComboFilter}
-          onChange={(event) => setComboFilter(event.target.value as ComboFilter)}
-        >
-          <option value="all">전체 조합 ({records.length})</option>
-          {favoriteRecordsCount > 0 && (
-            <option value="favorites">★ 대표만 ({favoriteRecordsCount})</option>
-          )}
-          {comboGroups.map((group) => (
-            <option key={group.key} value={`combo:${group.key}`}>
-              {`조합 ${group.index}${group.hasFavorite ? ' ★' : ''} (${group.count}) — ${shortComboText(group.name)}`}
-            </option>
-          ))}
-          {ungroupedCount > 0 && <option value="none">조합 없음 ({ungroupedCount})</option>}
-        </select>
-        {comboGroups.length > 1 && (
-          <span className="combo-step">
-            <button
-              className="icon-button"
-              title="이전 조합"
-              aria-label="이전 조합"
-              onClick={() => setComboFilter(stepComboFilter(effectiveComboFilter, comboGroups, -1))}
-            >
-              ‹
-            </button>
-            <button
-              className="icon-button"
-              title="다음 조합"
-              aria-label="다음 조합"
-              onClick={() => setComboFilter(stepComboFilter(effectiveComboFilter, comboGroups, 1))}
-            >
-              ›
-            </button>
-          </span>
-        )}
+  const comboControls = hasMultipleComboGroups ? (
+    <div className="combo-controls" role="group" aria-label="조합별 보기">
+      <select
+        className="combo-select"
+        aria-label="조합 선택"
+        value={effectiveComboFilter}
+        onChange={(event) => setComboFilter(event.target.value as ComboFilter)}
+      >
+        <option value="all">전체 조합 ({records.length})</option>
         {favoriteRecordsCount > 0 && (
-          <button
-            className={`combo-toggle ${effectiveComboFilter === 'favorites' ? 'active' : ''}`}
-            aria-pressed={effectiveComboFilter === 'favorites'}
-            onClick={() =>
-              setComboFilter(effectiveComboFilter === 'favorites' ? 'all' : 'favorites')
-            }
-          >
-            <span className="combo-fav-mark">★</span> 대표만 <small>{favoriteRecordsCount}</small>
-          </button>
+          <option value="favorites">★ 대표만 ({favoriteRecordsCount})</option>
         )}
-        {showGrid && effectiveComboFilter === 'all' && comboGroups.length > 1 && (
+        {comboGroups.map((group) => (
+          <option key={group.key} value={`combo:${group.key}`}>
+            {`조합 ${group.index}${group.hasFavorite ? ' ★' : ''} (${group.count}) — ${shortComboText(group.name)}`}
+          </option>
+        ))}
+        {ungroupedCount > 0 && <option value="none">조합 없음 ({ungroupedCount})</option>}
+      </select>
+      {comboGroups.length > 1 && (
+        <span className="combo-step">
           <button
-            className={`combo-toggle ${groupByCombo ? 'active' : ''}`}
-            aria-pressed={groupByCombo}
-            onClick={() =>
-              setGroupByCombo((current) => {
-                const next = !current;
-                saveUiState('result-grid-group-combo', String(next));
-                return next;
-              })
-            }
+            className="icon-button"
+            title="이전 조합"
+            aria-label="이전 조합"
+            onClick={() => setComboFilter(stepComboFilter(effectiveComboFilter, comboGroups, -1))}
           >
-            조합별 묶기
+            ‹
           </button>
-        )}
-      </div>
-    ) : undefined;
+          <button
+            className="icon-button"
+            title="다음 조합"
+            aria-label="다음 조합"
+            onClick={() => setComboFilter(stepComboFilter(effectiveComboFilter, comboGroups, 1))}
+          >
+            ›
+          </button>
+        </span>
+      )}
+      {favoriteRecordsCount > 0 && (
+        <button
+          className={`combo-toggle ${effectiveComboFilter === 'favorites' ? 'active' : ''}`}
+          aria-pressed={effectiveComboFilter === 'favorites'}
+          onClick={() => setComboFilter(effectiveComboFilter === 'favorites' ? 'all' : 'favorites')}
+        >
+          <span className="combo-fav-mark">★</span> 대표만 <small>{favoriteRecordsCount}</small>
+        </button>
+      )}
+      {showGrid && effectiveComboFilter === 'all' && comboGroups.length > 1 && (
+        <button
+          className={`combo-toggle ${groupByCombo ? 'active' : ''}`}
+          aria-pressed={groupByCombo}
+          onClick={() =>
+            setGroupByCombo((current) => {
+              const next = !current;
+              saveUiState('result-grid-group-combo', String(next));
+              return next;
+            })
+          }
+        >
+          조합별 묶기
+        </button>
+      )}
+    </div>
+  ) : undefined;
 
   return (
     <div className="emotion-detail">
@@ -658,8 +664,9 @@ export function EmotionDetail({
               browser={browser}
               menu={resultActions}
               favoriteId={favoriteId}
-              comboFavoriteIds={comboFavoriteIds}
+              comboFavoriteIds={multiCombo ? comboFavoriteIds : undefined}
               comboNumbers={
+                hasMultipleComboGroups &&
                 !groupedSections &&
                 (effectiveComboFilter === 'all' || effectiveComboFilter === 'favorites')
                   ? comboNumbers
@@ -696,7 +703,7 @@ export function EmotionDetail({
             browser={browser}
             menu={resultActions}
             favoriteId={favoriteId}
-            comboFavoriteIds={comboFavoriteIds}
+            comboFavoriteIds={multiCombo ? comboFavoriteIds : undefined}
             strip={!showGrid}
             onOpen={() => setStage('result')}
             tools={
@@ -708,7 +715,7 @@ export function EmotionDetail({
                     const kept = keptCoverIds(
                       visibleRecords,
                       project.favorites,
-                      project.comboFavorites,
+                      multiCombo ? project.comboFavorites : undefined,
                     );
                     picking.selectAll(
                       visibleRecords
@@ -718,7 +725,7 @@ export function EmotionDetail({
                   }}
                 >
                   {(favoriteId && visibleRecords.some((record) => record.id === favoriteId)) ||
-                  visibleRecords.some((record) => comboFavoriteIds.has(record.id))
+                  (multiCombo && visibleRecords.some((record) => comboFavoriteIds.has(record.id)))
                     ? '대표 제외 모두 선택'
                     : '최신 제외 모두 선택'}
                 </button>

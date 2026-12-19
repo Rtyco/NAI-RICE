@@ -101,6 +101,7 @@ export function compareTargetOptions(options: {
   const sourceItems: Array<{ value: string; label: string }> = [];
   const regularItems: Array<{ value: string; label: string }> = [];
 
+  const showCombo = new Set(records.map((record) => record.comboKey ?? '')).size > 1;
   records.forEach((record, index) => {
     if (record.id === excludeId) return;
     const isFav = isFavoriteRecord(record.id, favoriteId, favoriteIds);
@@ -110,7 +111,7 @@ export function compareTargetOptions(options: {
     if (isFav) tags.push(favoriteLabel);
     const star = isFav ? '★ ' : '';
     const prefix = tags.length ? `[${tags.join('·')}] ` : '';
-    const combo = record.comboName ? ` · ${record.comboName}` : '';
+    const combo = showCombo && record.comboName ? ` · ${record.comboName}` : '';
     const item = {
       value: encodeCompareChoice({ kind: 'record', id: record.id }),
       label: `${star}${prefix}#${index + 1} seed ${record.seed}${combo} (${record.width}×${record.height})`,

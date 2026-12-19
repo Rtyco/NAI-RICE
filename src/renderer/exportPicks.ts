@@ -20,7 +20,9 @@ export type ExportPick = {
   /** 씬 모음 안 순서, 1부터 */
   number: number;
   record: GenerationSummary;
-  /** 조합 칸이 있는 씬의 결과만. 지금 조합 순서이고, 후보를 지운 조합은 그 뒤다. */
+  /** 조합이 둘 이상(또는 조합 없는 결과와 섞인 씬)일 때만 채운다. */
+  comboName?: string;
+  /** 조합이 둘 이상일 때 지금 조합 순서(후보를 지운 조합은 그 뒤). 조합이 하나뿐이면 비운다. */
   comboNumber?: { number: number; total: number };
 };
 
@@ -41,13 +43,17 @@ export function exportPicks(
   return emotions.flatMap((emotion, index) => {
     const own = emotionRecords(records, emotion.id);
     const order = comboOrder(emotion, own);
+    // SD Studio에서 가져온 일반 씬은 후보 하나짜리 칸을 갖는다. 조합이 하나뿐이면 이름을 붙이지 않는다.
+    const multiCombo =
+      order.length > 1 || (order.length === 1 && own.some((record) => !record.comboKey));
     const pick = (key: string, record: GenerationSummary): ExportPick => {
-      const at = record.comboKey ? order.indexOf(record.comboKey) : -1;
+      const at = multiCombo && record.comboKey ? order.indexOf(record.comboKey) : -1;
       return {
         key,
         emotion,
         number: index + 1,
         record,
+        ...(multiCombo && record.comboName ? { comboName: record.comboName } : {}),
         ...(at >= 0 && { comboNumber: { number: at + 1, total: order.length } }),
       };
     };
@@ -64,7 +70,7 @@ export function exportPicks(
     }
     return [...groups].flatMap(([comboKey, group]) => {
       const favoriteId =
-        scope === 'combo' && comboKey
+        scope === 'combo' && multiCombo && comboKey
           ? (comboFavorites?.[emotion.id]?.[comboKey] ?? favorites[emotion.id])
           : favorites[emotion.id];
       const record = coverRecord(group, favoriteId, target);

@@ -21,6 +21,7 @@ function recordSide(
   record: GenerationSummary,
   index: number,
   options?: {
+    showCombo?: boolean;
     isFavorite?: boolean;
     favoriteTitle?: string;
     onFavorite?: () => void;
@@ -28,7 +29,7 @@ function recordSide(
     onPin?: () => void;
   },
 ): CompareSide {
-  const combo = record.comboName ? ` · ${record.comboName}` : '';
+  const combo = options?.showCombo && record.comboName ? ` · ${record.comboName}` : '';
   return {
     src: projectMedia(projectId, record.file),
     label: `#${index + 1}${combo}`,
@@ -254,6 +255,11 @@ export function useCompare(options: {
 
   const leftIsPartner = Boolean(activePin ? pinSide === 'left' : unpinnedSwapped);
 
+  const showCombo = useMemo(
+    () => new Set(records.map((record) => record.comboKey ?? '')).size > 1,
+    [records],
+  );
+
   const buildChoiceSide = useCallback(
     (choice: CompareChoice, side: PinSide, otherChoice: CompareChoice): CompareSide | undefined => {
       const isSidePinned = Boolean(pinned && sameCompareChoice(choice, pinned));
@@ -283,6 +289,7 @@ export function useCompare(options: {
         if (!record) return undefined;
         const favored = isFavorite?.(record);
         return recordSide(projectId, record, index, {
+          showCombo,
           isFavorite: favored,
           favoriteTitle: favored ? `${favoriteLabel} 해제` : `${favoriteLabel} 지정`,
           onFavorite: onToggleFavorite ? () => onToggleFavorite(record) : undefined,
@@ -303,6 +310,7 @@ export function useCompare(options: {
       referenceLabel,
       referenceSrc,
       selected?.id,
+      showCombo,
       unpin,
     ],
   );

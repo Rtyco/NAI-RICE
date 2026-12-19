@@ -102,16 +102,13 @@ export function ExportDialog({
       seed: item.record.seed,
       model: item.record.model,
       createdAt: item.record.createdAt,
-      combo: scope === 'scene' ? undefined : item.record.comboName,
+      combo: scope === 'scene' ? undefined : item.comboName,
       comboNumber: scope === 'scene' ? undefined : item.comboNumber,
     });
 
-  const sheetItems = selected.map(({ emotion, record }) => ({
+  const sheetItems = selected.map(({ emotion, record, comboName }) => ({
     record,
-    label:
-      scope !== 'scene' && record.comboName
-        ? `${emotion.name} · ${record.comboName}`
-        : emotion.name,
+    label: scope !== 'scene' && comboName ? `${emotion.name} · ${comboName}` : emotion.name,
   }));
   const sheetSize = sheetLayout(
     sheetItems.length,
@@ -363,8 +360,8 @@ export function ExportDialog({
             initial={DEFAULT_EXPORT_FILENAME_TEMPLATE}
             onChange={setFilenameTemplate}
           />
-          {scope !== 'scene' && !namesCombo && (
-            <p className="hint">조합 칸이 있는 씬은 파일 이름 뒤에 조합 이름을 붙입니다.</p>
+          {scope !== 'scene' && !namesCombo && candidates.some((item) => item.comboName) && (
+            <p className="hint">조합이 둘 이상인 씬은 파일 이름 뒤에 조합 이름을 붙입니다.</p>
           )}
           {templateError ? (
             <p className="field-error">{templateError}</p>

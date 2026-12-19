@@ -10,7 +10,7 @@ export function ExportPickGrid(props: {
 }) {
   return (
     <div className="export-grid">
-      {props.picks.map(({ key, emotion, record }) => (
+      {props.picks.map(({ key, emotion, record, comboName }) => (
         <label key={key} className={`export-item ${props.excluded.has(key) ? 'off' : ''}`}>
           <input
             type="checkbox"
@@ -28,7 +28,7 @@ export function ExportPickGrid(props: {
             loading="lazy"
           />
           <span>{emotion.name}</span>
-          {props.showCombo && record.comboName && <small>{record.comboName}</small>}
+          {props.showCombo && comboName && <small>{comboName}</small>}
         </label>
       ))}
     </div>

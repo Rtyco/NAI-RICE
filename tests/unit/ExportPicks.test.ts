@@ -67,6 +67,57 @@ describe('exportPicks', () => {
       ['b-1', undefined],
     ]);
   });
+
+  it('조합이 하나뿐인 씬(SD Studio 단일 슬롯 등)은 조합 이름과 번호를 비워 파일명에 붙지 않게 해', () => {
+    const singleComboEmotion: Emotion = {
+      id: 's',
+      name: '화남',
+      prompt: '',
+      slots: [[option('only')]],
+    };
+    const singleRecords = [record('s-1', 's', 1, 'only'), record('s-2', 's', 2, 'only')];
+    const [comboPick] = picks.exportPicks(
+      [singleComboEmotion],
+      singleRecords,
+      { s: 's-1' },
+      'favorite',
+      'combo',
+      { s: { only: 's-2' } },
+    );
+    expect(comboPick.record.id).toBe('s-1');
+    expect(comboPick.comboName).toBeUndefined();
+    expect(comboPick.comboNumber).toBeUndefined();
+    expect(
+      renderExportFilename('{emotion}_{combo}', {
+        emotion: comboPick.emotion.name,
+        number: 1,
+        total: 1,
+        character: '',
+        project: '',
+        seed: 1,
+        model: '',
+        createdAt: comboPick.record.createdAt,
+        combo: comboPick.comboName,
+        comboNumber: comboPick.comboNumber,
+      }),
+    ).toBe('화남');
+
+    const allPicks = picks.exportPicks([singleComboEmotion], singleRecords, {}, 'favorite', 'all');
+    expect(allPicks.every((item) => item.comboName === undefined && !item.comboNumber)).toBe(true);
+
+    // 이전 기록의 다른 조합이 섞여 있으면 둘을 구분하려고 조합 이름을 유지한다.
+    const mixed = picks.exportPicks(
+      [singleComboEmotion],
+      [...singleRecords, record('s-old', 's', 3, 'old')],
+      {},
+      'favorite',
+      'combo',
+    );
+    expect(mixed.map((item) => [item.record.id, item.comboName, item.comboNumber])).toEqual([
+      ['s-2', 'only', { number: 1, total: 2 }],
+      ['s-old', 'old', { number: 2, total: 2 }],
+    ]);
+  });
 });
 
 describe('조합 이름 토큰', () => {
