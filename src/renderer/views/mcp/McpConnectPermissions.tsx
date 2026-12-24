@@ -297,8 +297,9 @@ export function McpConnectPermissions() {
               설정·이미지가 서비스 제공자 정책에 따라 학습·수집될 수 있습니다.
             </p>
             <p>
-              <b>계정 제한(밴) 위험:</b> NovelAI 자동화·대량 요청 정책에 따라 계정 이용이 제한될 수
-              있으므로 Opus 무료 범위·승인 대기·요청 간격 설정을 유지하십시오.
+              <b>계정 이용 제한(밴) 위험:</b> MCP에 연결한 외부 AI 서비스·API(구독 계정·API 키)와
+              NovelAI 양쪽 모두, 약관·콘텐츠 정책 위반이나 자동·반복 요청에 따라 계정 또는 API
+              이용이 제한될 수 있습니다. Opus 무료 범위·승인 대기·요청 간격 설정을 유지하십시오.
             </p>
             <div>
               <button
@@ -306,7 +307,7 @@ export function McpConnectPermissions() {
                 className="link-button"
                 onClick={() => void confirmMcpRiskWarning({ force: true })}
               >
-                주의 사항 전문 팝업 보기
+                주의 사항 전문 보기
               </button>
             </div>
           </div>

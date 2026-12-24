@@ -22,8 +22,9 @@ export function McpRiskWarningMessage({
       <div className="mcp-risk-box danger">
         <b>계정 이용 제한(밴) 위험</b>
         <p>
-          외부 AI 에이전트를 통한 자동·반복 요청이나 약관에 어긋나는 연동 사용은 연결한 AI 서비스
-          또는 NovelAI 측 정책에 따라 계정 이용 제한(정지·밴) 사유가 될 수 있습니다.
+          MCP에 연결해 사용하는 외부 AI 서비스·API(구독 계정·API 키)와 NovelAI 양쪽 모두, 약관에
+          어긋나는 연동·콘텐츠 정책 위반·자동·반복 요청 시 각 서비스 정책에 따라 계정 또는 API 이용
+          제한(정지·밴) 사유가 될 수 있습니다.
         </p>
       </div>
       <p className="hint">

@@ -156,8 +156,8 @@ function OnboardingView() {
         <div className="mcp-onboarding-risk">
           <Icon name="shield" size={14} />
           <span>
-            로컬 AI가 아닌 외부 AI에 연결하면 프롬프트·이미지가 학습될 수 있으며, 자동화 정책에 따라
-            계정 제한 위험이 있습니다.
+            로컬 AI가 아닌 외부 AI에 연결하면 프롬프트·이미지가 학습될 수 있으며, 연결한 외부 AI
+            서비스·API와 NovelAI 양쪽 모두 정책 위반 시 계정·API 이용 제한(밴) 위험이 있습니다.
           </span>
           <button
             type="button"
