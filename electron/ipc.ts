@@ -347,6 +347,10 @@ export function registerIpc(services: AppServices): void {
     return { label: snippet.label };
   });
   ipcMain.handle('mcp:activities', () => aiTools.getActivities());
+  ipcMain.handle('mcp:tools', () => aiTools.getToolCatalog());
+  ipcMain.handle('mcp:test-tool', (_event, name: unknown, args?: unknown) =>
+    aiTools.testReadOnlyTool(z.string().min(1).parse(name), args),
+  );
   ipcMain.handle('mcp:undo-activity', (_event, activityId: unknown) =>
     aiTools.undoActivity(z.string().min(1).parse(activityId)),
   );

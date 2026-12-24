@@ -5,9 +5,10 @@ import {
   type McpActivityEntry,
   type McpClientKind,
   type McpServerStatus,
+  type McpToolInfo,
 } from '../core/ai/types';
 import { mcpEndpointUrl } from '../core/ai/mcpConfig';
-import { mcpApi } from './desktop';
+import { mcpApi, queueApi } from './desktop';
 import { setWorkspaceMode, useLayout } from './layout';
 import { confirmMcpRiskWarning } from './mcpWarning';
 import {
@@ -21,6 +22,8 @@ import {
   toast,
   useStore,
 } from './store';
+
+export type McpConsoleTab = 'console' | 'connect' | 'tools';
 
 const MCP_CLIENT_KEY = 'mcp-client-kind';
 
@@ -36,8 +39,13 @@ function readSelectedClient(): McpClientKind {
 export type McpStoreState = {
   status: McpServerStatus;
   activities: McpActivityEntry[];
+  tools: McpToolInfo[];
   unreadCount: number;
+  activeTab: McpConsoleTab;
+  /** 설정하면 활동 콘솔을 해당 작업으로만 필터링한다. undefined면 전체 작업. */
   selectedProjectId?: string;
+  selectedActivityId?: string;
+  selectedToolName?: string;
   selectedClient: McpClientKind;
   busy: boolean;
   /** MCP가 최근에 건드린 작업 ID → 시각 */
@@ -58,7 +66,9 @@ const INITIAL_STATUS: McpServerStatus = {
 export const useMcpStore = create<McpStoreState>(() => ({
   status: INITIAL_STATUS,
   activities: [],
+  tools: [],
   unreadCount: 0,
+  activeTab: 'console',
   selectedClient: readSelectedClient(),
   busy: false,
   touchedProjects: {},
@@ -73,11 +83,18 @@ export async function initializeMcp(): Promise<void> {
   if (mcpInitialized) return;
   mcpInitialized = true;
   try {
-    const [status, activities] = await Promise.all([
+    const [status, activities, tools] = await Promise.all([
       mcpApi().mcpStatus(),
       mcpApi().mcpActivities(),
+      mcpApi().mcpTools(),
     ]);
-    set({ status, activities });
+    set({
+      status,
+      activities,
+      tools,
+      selectedActivityId: activities[0]?.id,
+      selectedToolName: tools[0]?.name,
+    });
   } catch {
     // 초기화 실패는 무시하고 필요 시 수동 시작에서 알린다.
   }
@@ -93,11 +110,11 @@ export function subscribeMcp(): () => void {
           0,
           100,
         ),
+        selectedActivityId: state.selectedActivityId ?? entry.id,
         unreadCount: !inMcp && entry.kind !== 'read' ? state.unreadCount + 1 : state.unreadCount,
         ...(entry.projectId
           ? {
               touchedProjects: { ...state.touchedProjects, [entry.projectId]: entry.timestamp },
-              ...(!state.selectedProjectId ? { selectedProjectId: entry.projectId } : {}),
             }
           : {}),
       }));
@@ -116,9 +133,31 @@ export function subscribeMcp(): () => void {
   return () => stops.forEach((stop) => stop());
 }
 
+export function setMcpTab(activeTab: McpConsoleTab): void {
+  set({ activeTab });
+}
+
 export function selectMcpProject(projectId: string | undefined): void {
   set({ selectedProjectId: projectId });
   if (projectId) void loadGenerations(projectId);
+}
+
+/** 사이드바에서 작업을 다시 누르면 필터를 해제한다. */
+export function toggleMcpProjectFilter(projectId: string): void {
+  const next = get().selectedProjectId === projectId ? undefined : projectId;
+  set({ selectedProjectId: next, activeTab: 'console' });
+  if (next) void loadGenerations(next);
+}
+
+export function selectMcpActivity(selectedActivityId: string | undefined): void {
+  set({ selectedActivityId });
+}
+
+export function openMcpToolPlayground(toolName?: string): void {
+  set((state) => ({
+    activeTab: 'tools',
+    selectedToolName: toolName ?? state.selectedToolName ?? state.tools[0]?.name,
+  }));
 }
 
 export function selectMcpClient(client: McpClientKind): void {
@@ -170,6 +209,25 @@ export async function stopMcpServer(): Promise<void> {
   }
 }
 
+/** 긴급 중지: MCP 서버 중지 + 생성 큐 일시 중지를 한 번에 실행한다. */
+export async function emergencyStopMcp(): Promise<void> {
+  set({ busy: true });
+  try {
+    const [status] = await Promise.all([
+      mcpApi().mcpStop(),
+      queueApi()
+        .pauseQueue()
+        .catch(() => undefined),
+    ]);
+    set({ status });
+    toast('긴급 중지: MCP 서버를 중지하고 생성 큐를 일시 중지했습니다.');
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  } finally {
+    set({ busy: false });
+  }
+}
+
 export async function regenerateMcpToken(): Promise<void> {
   set({ busy: true });
   try {
@@ -204,7 +262,7 @@ export async function undoMcpActivity(activityId: string): Promise<void> {
 export async function clearMcpActivities(): Promise<void> {
   try {
     await mcpApi().mcpClearActivities();
-    set({ activities: [], unreadCount: 0 });
+    set({ activities: [], selectedActivityId: undefined, unreadCount: 0 });
   } catch (error) {
     toast(errorMessage(error), 'error');
   }
@@ -224,16 +282,11 @@ export function openInNormalMode(projectId: string, emotionId?: string): void {
   if (emotionId) openEmotion(emotionId);
 }
 
-/** MCP 모드에서 보여 줄 작업 ID(고른 작업 → 마지막 작업 → 첫 작업). */
+/** MCP 모드에서 단축키(F5 등)가 참조할 작업 ID. */
 export function resolveMcpProjectId(): string | undefined {
   const library = useStore.getState().library;
   if (!library?.projects.length) return undefined;
   const picked = get().selectedProjectId;
   if (picked && library.projects.some((item) => item.id === picked)) return picked;
-  const view = useStore.getState().view;
-  if (view.kind === 'project' && library.projects.some((item) => item.id === view.projectId))
-    return view.projectId;
-  return (
-    library.projects.find((item) => item.id === library.lastProjectId)?.id ?? library.projects[0].id
-  );
+  return undefined;
 }

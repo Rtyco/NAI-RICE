@@ -272,4 +272,19 @@ describe('AiTools', () => {
     const written = await readdir(data.directory);
     expect(written).toEqual(data.files);
   });
+
+  it('도구 카탈로그와 읽기 전용 도구 테스트 실행기를 안전하게 제공한다', async () => {
+    const fixture = await makeFixture();
+    const catalog = fixture.tools.getToolCatalog();
+    expect(catalog.length).toBe(13);
+    expect(catalog.filter((tool) => tool.readOnly).length).toBe(5);
+
+    const res = await fixture.tools.testReadOnlyTool('list_projects', {});
+    expect(res.ok).toBe(true);
+    expect(fixture.tools.getActivities()).toHaveLength(0);
+
+    await expect(
+      fixture.tools.testReadOnlyTool('create_project', { name: '차단 테스트' }),
+    ).rejects.toThrow('읽기 전용 도구');
+  });
 });

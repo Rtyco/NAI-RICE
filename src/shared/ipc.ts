@@ -3,6 +3,8 @@ import type {
   McpClientKind,
   McpConfigSnippet,
   McpServerStatus,
+  McpToolInfo,
+  McpToolTestResult,
 } from '../core/ai/types';
 import type {
   ExportFormat,
@@ -516,6 +518,8 @@ export type McpApi = {
   mcpConfigPreview: (client: McpClientKind) => Promise<McpConfigSnippet>;
   mcpCopyConfig: (client: McpClientKind) => Promise<{ label: string }>;
   mcpActivities: () => Promise<McpActivityEntry[]>;
+  mcpTools: () => Promise<McpToolInfo[]>;
+  mcpTestTool: (name: string, args?: Record<string, unknown>) => Promise<McpToolTestResult>;
   mcpUndoActivity: (
     activityId: string,
   ) => Promise<{ message: string; activities: McpActivityEntry[] }>;

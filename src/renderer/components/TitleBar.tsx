@@ -37,6 +37,12 @@ function locationOf({ library, view, detailEmotionId }: StoreState): string {
   return '';
 }
 
+const MCP_TAB_LABELS = {
+  console: '활동 콘솔',
+  connect: '연결 · 권한',
+  tools: '도구 테스트',
+} as const;
+
 /** 오른쪽 끝에는 Windows 창 버튼이 겹친다(`titleBarOverlay`). */
 export function TitleBar() {
   const caps = appCapabilities();
@@ -51,12 +57,15 @@ export function TitleBar() {
   const mcpPort = useMcpStore((state) => state.status.port);
   const mcpError = useMcpStore((state) => state.status.error);
   const unreadMcp = useMcpStore((state) => state.unreadCount);
+  const mcpTab = useMcpStore((state) => state.activeTab);
   const mcpProjectId = useMcpStore((state) => state.selectedProjectId);
   const mcpProjectName = useStore(
     (state) => state.library?.projects.find((item) => item.id === mcpProjectId)?.name,
   );
   const displayLocation =
-    workspaceMode === 'mcp' ? ['MCP', mcpProjectName].filter(Boolean).join(' › ') : location;
+    workspaceMode === 'mcp'
+      ? ['MCP', MCP_TAB_LABELS[mcpTab], mcpProjectName].filter(Boolean).join(' › ')
+      : location;
   return (
     <div className="titlebar">
       <button

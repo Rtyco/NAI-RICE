@@ -1,39 +1,74 @@
-import { useEffect } from 'react';
-import { PanelResizer } from '../../components/PanelResizer';
-import { historyShownOf, promptPanelStageOf, useLayout } from '../../layout';
-import { resolveMcpProjectId, selectMcpProject, useMcpStore } from '../../mcpStore';
+import { Icon } from '../../components/Icon';
+import { setMcpTab, useMcpStore } from '../../mcpStore';
 import { useStore } from '../../store';
-import { McpActivityFeed } from './McpActivityFeed';
-import { McpLeftPanel } from './McpLeftPanel';
-import { McpProjectStage } from './McpProjectStage';
+import { McpActivityConsole } from './McpActivityConsole';
+import { McpApprovalBanner } from './McpApprovalBanner';
+import { McpConnectPermissions } from './McpConnectPermissions';
+import { McpServerBar } from './McpServerBar';
+import { McpToolsPlayground } from './McpToolsPlayground';
 
-/** 일반 모드의 `PromptPanelLayout`과 같은 3열(왼쪽 F7 · 가운데 · 오른쪽 F8) 리사이즈/접기 구조를 쓴다. */
+/**
+ * 안 A: 전용 MCP 관제 콘솔.
+ * 일반 모드의 이미지 생성 UI를 복제하지 않고 서버 상태 · 활동 콘솔 · 연결/권한 · 도구 테스트에 집중한다.
+ */
 export function McpWorkspaceView() {
-  const leftStage = useLayout(promptPanelStageOf);
-  const rightCollapsed = useLayout((state) => !historyShownOf(state));
-  const selectedProjectId = useMcpStore((state) => state.selectedProjectId);
-  const projects = useStore((state) => state.library!.projects);
-
-  const activeProjectId =
-    selectedProjectId && projects.some((item) => item.id === selectedProjectId)
-      ? selectedProjectId
-      : resolveMcpProjectId();
-
-  useEffect(() => {
-    if (activeProjectId && activeProjectId !== selectedProjectId) {
-      selectMcpProject(activeProjectId);
-    }
-  }, [activeProjectId, selectedProjectId]);
+  const activeTab = useMcpStore((state) => state.activeTab);
+  const activities = useMcpStore((state) => state.activities);
+  const tools = useMcpStore((state) => state.tools);
+  const status = useMcpStore((state) => state.status);
+  const freeOnly = useStore((state) => state.library!.settings.mcp.freeOnly);
 
   return (
-    <div
-      className={`prompt-panel-view mcp-workspace-view panel-${leftStage} ${rightCollapsed ? 'history-collapsed' : ''}`}
-    >
-      <McpLeftPanel />
-      {leftStage === 'open' && <PanelResizer panel="prompt-panel" />}
-      <McpProjectStage projectId={activeProjectId} />
-      <McpActivityFeed />
-      {!rightCollapsed && <PanelResizer panel="mcp-activity" />}
-    </div>
+    <section className="mcp-console-view" aria-label="MCP 관제 콘솔">
+      <McpServerBar />
+
+      {status.error && <div className="missing-banner">⚠ MCP 서버 오류: {status.error}</div>}
+
+      <div className="mcp-editor-tabs" role="tablist" aria-label="MCP 콘솔 탭">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'console'}
+          className={`mcp-editor-tab ${activeTab === 'console' ? 'active' : ''}`}
+          onClick={() => setMcpTab('console')}
+        >
+          <Icon name="queue" size={14} />
+          <span>활동 콘솔</span>
+          <span className="mcp-tab-count">{activities.length}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'connect'}
+          className={`mcp-editor-tab ${activeTab === 'connect' ? 'active' : ''}`}
+          onClick={() => setMcpTab('connect')}
+        >
+          <Icon name="shield" size={14} />
+          <span>연결 · 권한</span>
+          {!freeOnly && <span className="mcp-tab-warn">유료 허용</span>}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'tools'}
+          className={`mcp-editor-tab ${activeTab === 'tools' ? 'active' : ''}`}
+          onClick={() => setMcpTab('tools')}
+        >
+          <Icon name="mcp" size={14} />
+          <span>도구 테스트</span>
+          <span className="mcp-tab-count">{tools.length || 13}</span>
+        </button>
+      </div>
+
+      <McpApprovalBanner />
+
+      <div className="mcp-console-body">
+        {activeTab === 'console' && <McpActivityConsole />}
+        {activeTab === 'connect' && <McpConnectPermissions />}
+        {activeTab === 'tools' && <McpToolsPlayground />}
+      </div>
+    </section>
   );
 }

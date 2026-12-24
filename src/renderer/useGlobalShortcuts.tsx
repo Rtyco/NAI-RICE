@@ -72,16 +72,16 @@ function cycleProject(step: 1 | -1): void {
   else openProject(projects[next].id);
 }
 
-/** 라이브러리에서는 목록, 작업·자유 생성·MCP에서는 왼쪽 패널 */
+/** 라이브러리에서는 목록, 작업·자유 생성에서는 왼쪽 패널 */
 function cycleLeftPanel(): void {
-  if (useLayout.getState().workspaceMode === 'mcp') return cyclePromptPanel();
+  if (useLayout.getState().workspaceMode === 'mcp') return;
   const { view } = useStore.getState();
   if (view.kind === 'library') cycleLibraryList();
   else if (view.kind === 'project' || view.kind === 'free') cyclePromptPanel();
 }
 
 function toggleTopBarHere(): void {
-  if (useLayout.getState().workspaceMode === 'mcp') return toggleTopBar();
+  if (useLayout.getState().workspaceMode === 'mcp') return;
   const { view } = useStore.getState();
   if (view.kind === 'project' || view.kind === 'free') toggleTopBar();
 }

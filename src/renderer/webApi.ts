@@ -548,6 +548,8 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     mcpConfigPreview: () => unsupported('MCP 서버'),
     mcpCopyConfig: () => unsupported('MCP 서버'),
     mcpActivities: async () => [],
+    mcpTools: async () => [],
+    mcpTestTool: () => unsupported('MCP 서버'),
     mcpUndoActivity: () => unsupported('MCP 서버'),
     mcpClearActivities: async () => undefined,
     mcpOpenExportFolder: () => unsupported('폴더 열기'),

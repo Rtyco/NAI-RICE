@@ -75,6 +75,21 @@ export type McpConfigSnippet = {
   content: string;
 };
 
+export type McpToolInfo = {
+  name: string;
+  description: string;
+  kind: McpActivityKind;
+  readOnly: boolean;
+  inputSchema: Record<string, unknown>;
+};
+
+export type McpToolTestResult = {
+  ok: boolean;
+  durationMs: number;
+  data: unknown;
+  error?: string;
+};
+
 export const MCP_CLIENTS: Array<{
   id: McpClientKind;
   label: string;

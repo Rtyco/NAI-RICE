@@ -155,7 +155,6 @@ function shownPanels(): ShownPanels {
   const sidebar = sidebarStageOf(layout);
   if (sidebar === 'open') panels.push('sidebar');
   if (layout.workspaceMode === 'mcp') {
-    if (promptPanelStageOf(layout) === 'open') panels.push('prompt-panel');
     if (historyShownOf(layout)) panels.push('mcp-activity');
     return { panels, fixed: sidebar === 'icons' ? 60 : 0 };
   }

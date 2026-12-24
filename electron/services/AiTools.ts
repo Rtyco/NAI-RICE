@@ -3,7 +3,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { z } from 'zod';
-import type { McpActivityEntry, McpActivityKind, McpSettings } from '../../src/core/ai/types';
+import type {
+  McpActivityEntry,
+  McpActivityKind,
+  McpSettings,
+  McpToolInfo,
+  McpToolTestResult,
+} from '../../src/core/ai/types';
 import type {
   CharacterPromptSet,
   Emotion,
@@ -673,6 +679,42 @@ export class AiTools {
 
   definitions(): McpToolDefinition[] {
     return MCP_TOOL_DEFINITIONS;
+  }
+
+  getToolCatalog(): McpToolInfo[] {
+    return MCP_TOOL_DEFINITIONS.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      kind: toolKind(tool.name),
+      readOnly: tool.annotations?.readOnlyHint === true,
+      inputSchema: tool.inputSchema,
+    }));
+  }
+
+  async testReadOnlyTool(name: string, rawArgs: unknown): Promise<McpToolTestResult> {
+    const def = MCP_TOOL_DEFINITIONS.find((item) => item.name === name);
+    if (!def) throw new Error(`알 수 없는 MCP 도구입니다: ${name}`);
+    if (def.annotations?.readOnlyHint !== true) {
+      throw new Error('테스트 실행은 읽기 전용 도구에서만 사용할 수 있습니다.');
+    }
+    const started = Date.now();
+    const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
+    try {
+      const library = await this.deps.library.readCurrent();
+      const execution = await this.executeTool(name, args, library.settings.mcp);
+      return {
+        ok: true,
+        durationMs: Math.max(1, Date.now() - started),
+        data: execution.data,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        durationMs: Math.max(1, Date.now() - started),
+        data: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   getActivities(): McpActivityEntry[] {

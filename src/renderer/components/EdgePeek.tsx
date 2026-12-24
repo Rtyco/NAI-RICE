@@ -30,9 +30,9 @@ function edges(
   state: LayoutState,
 ): { left?: string; right?: string } {
   const mcp = state.workspaceMode === 'mcp';
-  const results = mcp || kind === 'project' || kind === 'free';
+  const results = !mcp && (kind === 'project' || kind === 'free');
   const leftHidden = mcp
-    ? promptPanelStageOf(state) === 'hidden'
+    ? false
     : kind === 'library'
       ? libraryListStageOf(state) === 'hidden'
       : results && promptPanelStageOf(state) === 'hidden';

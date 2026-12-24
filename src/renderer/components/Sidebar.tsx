@@ -32,7 +32,7 @@ import {
 import { generateProjects } from '../actions';
 import { SECTIONS } from '../sections';
 import { setWorkspaceMode, sidebarStageOf, useLayout, workspaceModeOf } from '../layout';
-import { selectMcpProject, useMcpStore } from '../mcpStore';
+import { toggleMcpProjectFilter, useMcpStore } from '../mcpStore';
 import {
   openFree,
   openLibrary,
@@ -373,7 +373,7 @@ export function Sidebar() {
         }
         picked={picked}
         onPick={(event) => selection.clickItem(event, project.id)}
-        open={() => (isMcp ? selectMcpProject(project.id) : openProject(project.id))}
+        open={() => (isMcp ? toggleMcpProjectFilter(project.id) : openProject(project.id))}
         rename={(name) => updateProject(project.id, (current) => ({ ...current, name }))}
         remove={() => void deleteProject(project)}
         menu={{

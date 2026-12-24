@@ -166,6 +166,8 @@ function createPreviewApi(): DesktopApi {
       label: buildMcpConfigSnippet(client, previewMcpStatus.port, 'preview-token').label,
     }),
     mcpActivities: async () => [],
+    mcpTools: async () => [],
+    mcpTestTool: async () => ({ ok: false, durationMs: 0, data: null, error: '미리 보기 모드' }),
     mcpUndoActivity: async () => ({ message: '실행 취소했습니다.', activities: [] }),
     mcpClearActivities: async () => undefined,
     mcpOpenExportFolder: async () => undefined,
