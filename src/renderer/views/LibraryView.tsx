@@ -27,6 +27,7 @@ import { NewProjectDialog } from '../components/Sidebar';
 import { SidePanelToggle } from '../components/SidePanel';
 import { Menu } from '../components/ui';
 import { importFromPicker } from '../importers';
+import { appCapabilities } from '../desktop';
 import { openProjectFolder, projectAvatarUrl, projectExportMenu } from '../projectOps';
 import { useBoxSelection } from '../components/useBoxSelection';
 import { dragPayload } from '../components/listDrag';
@@ -222,7 +223,10 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
               ? () => exportItem(section, item)
               : undefined,
           exports: section === 'projects' ? projectExportMenu(item as Project) : undefined,
-          folder: section === 'projects' ? () => openProjectFolder(item.id) : undefined,
+          folder:
+            section === 'projects' && appCapabilities().canOpenFolders
+              ? () => openProjectFolder(item.id)
+              : undefined,
           exportVibes:
             section === 'vibes'
               ? () => exportVibeItems(picked ? [...selection.selected] : [item.id])
@@ -233,6 +237,29 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
           ungroup: item.folder
             ? () => updateLibrary((current) => setFolder(current, section, [item.id], undefined))
             : undefined,
+          ...(() => {
+            const touch =
+              appCapabilities().runtime === 'web' ||
+              window.matchMedia?.('(pointer: coarse)').matches;
+            if (!touch || items.length < 2) return {};
+            const index = items.findIndex((entry) => entry.id === item.id);
+            const prev = index > 0 ? items[index - 1] : undefined;
+            const next = index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
+            return {
+              moveUp: prev
+                ? () =>
+                    updateLibrary((current) =>
+                      moveNextTo(current, section, [item.id], item.id, prev.id, false),
+                    )
+                : undefined,
+              moveDown: next
+                ? () =>
+                    updateLibrary((current) =>
+                      moveNextTo(current, section, [item.id], item.id, next.id, false),
+                    )
+                : undefined,
+            };
+          })(),
         }}
       />
     );
@@ -453,13 +480,15 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
                   >
                     <Icon name="project" /> <span className="head-label">작업 열기</span>
                   </button>
-                  <button
-                    className="with-icon"
-                    title="폴더 열기"
-                    onClick={() => openProjectFolder(selected.id)}
-                  >
-                    <Icon name="folder" /> <span className="head-label">폴더 열기</span>
-                  </button>
+                  {appCapabilities().canOpenFolders && (
+                    <button
+                      className="with-icon"
+                      title="폴더 열기"
+                      onClick={() => openProjectFolder(selected.id)}
+                    >
+                      <Icon name="folder" /> <span className="head-label">폴더 열기</span>
+                    </button>
+                  )}
                   <Menu label="내보내기" items={projectExportMenu(selected as Project)} />
                   <span className="zone-divider" />
                 </>

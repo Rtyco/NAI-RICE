@@ -1,4 +1,3 @@
-import { safeStorage } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -14,7 +13,11 @@ export type StoredAccount = { id: string; name: string };
 /** 목록 순서가 다음 계정으로 바꿀 때의 순서다. */
 export type StoredAccounts = { activeId?: string; accounts: StoredAccount[] };
 
-type Cipher = Pick<typeof safeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>;
+export type TokenCipher = {
+  isEncryptionAvailable(): boolean;
+  encryptString(plainText: string): Buffer;
+  decryptString(encrypted: Buffer): string;
+};
 
 /** `token`은 운영체제 보안 저장소로 암호화한 base64 */
 type VaultFile = { activeId?: string; accounts: Array<StoredAccount & { token: string }> };
@@ -41,7 +44,7 @@ export class TokenVault {
 
   constructor(
     userDataDirectory: string,
-    private readonly cipher: Cipher = safeStorage,
+    private readonly cipher: TokenCipher,
   ) {
     this.filePath = path.join(userDataDirectory, 'novelai-accounts.vault');
     this.legacyPath = path.join(userDataDirectory, 'novelai-token.vault');

@@ -1,0 +1,14 @@
+.git
+.env
+node_modules
+dist-electron
+dist-renderer
+dist-server
+release
+release-*
+coverage
+legacy
+ForTest
+docker-data
+*.log
+.DS_Store

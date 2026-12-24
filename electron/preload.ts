@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { McpActivityEntry, McpServerStatus } from '../src/core/ai/types';
 import type { GenerationSummary, QueueView } from '../src/core/domain/types';
 import type {
+  AppCapabilities,
   DesktopApi,
   GenerationPreview,
   McpExternalLibraryChange,
@@ -9,6 +10,16 @@ import type {
   WindowState,
   WorkspaceMoveProgress,
 } from '../src/shared/ipc';
+
+// sandbox: true preload은 상대 경로 청크를 require할 수 없어 상수를 직접 둔다.
+const DESKTOP_CAPABILITIES: AppCapabilities = {
+  runtime: 'electron',
+  canOpenFolders: true,
+  canMoveWorkspace: true,
+  canControlWindow: true,
+  mcpAvailable: true,
+  hasAuth: false,
+};
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, payload: T) => listener(payload);
@@ -124,6 +135,7 @@ const api: DesktopApi = {
   onWindowState: (listener) => subscribe<WindowState>('app:window-state', listener),
   onTokenStatus: (listener) => subscribe<TokenStatus>('token:status', listener),
 
+  capabilities: () => DESKTOP_CAPABILITIES,
   appVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdate: () => ipcRenderer.invoke('app:check-update'),
   loadTokenizer: (name) => ipcRenderer.invoke('app:load-tokenizer', name),

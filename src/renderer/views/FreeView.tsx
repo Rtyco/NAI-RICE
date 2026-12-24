@@ -35,7 +35,7 @@ import { Icon } from '../components/Icon';
 import { NumberField, Toggle } from '../components/ui';
 import { useResultBrowser } from '../components/useResultBrowser';
 import { useResultGrid } from '../components/useResultGrid';
-import { fileApi, libraryApi } from '../desktop';
+import { appCapabilities, fileApi, libraryApi } from '../desktop';
 import { FREE_TARGET, sendToFreeDirector, sendToFreeImg2Img } from '../freeImageOps';
 import {
   projectMedia,
@@ -389,17 +389,19 @@ export function FreeView() {
         {!director && !topShown && chainBar}
         <div className="header-spacer" />
         <AccountMeter />
-        <button
-          className="with-icon"
-          title="자유 생성 결과 폴더 열기"
-          onClick={() =>
-            void run('폴더를 여는 중', () =>
-              libraryApi().openInExplorer({ kind: 'outputs', projectId: FREE_PROJECT_ID }),
-            )
-          }
-        >
-          <Icon name="folder" size={14} /> <span className="header-label">폴더</span>
-        </button>
+        {appCapabilities().canOpenFolders && (
+          <button
+            className="with-icon"
+            title="자유 생성 결과 폴더 열기"
+            onClick={() =>
+              void run('폴더를 여는 중', () =>
+                libraryApi().openInExplorer({ kind: 'outputs', projectId: FREE_PROJECT_ID }),
+              )
+            }
+          >
+            <Icon name="folder" size={14} /> <span className="header-label">폴더</span>
+          </button>
+        )}
         <SidePanelToggle />
         <HistoryToggle />
       </header>

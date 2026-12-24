@@ -27,12 +27,15 @@
   .modal.wide,
   .modal.large {
     width: 100vw;
-    max-height: calc(100vh - var(--titlebar-height));
-    margin-top: var(--titlebar-height);
+    max-height: calc(100dvh - var(--titlebar-height) - env(safe-area-inset-top));
+    margin-top: calc(var(--titlebar-height) + env(safe-area-inset-top));
     border-radius: 0;
   }
   .modal.large {
-    height: calc(100vh - var(--titlebar-height));
+    height: calc(100dvh - var(--titlebar-height) - env(safe-area-inset-top));
+  }
+  .queue-bar {
+    padding-bottom: env(safe-area-inset-bottom);
   }
   .four-column-fields,
   .four-column-fields.three {

@@ -1,12 +1,14 @@
-import type {
-  AccountApi,
-  AppApi,
-  DesktopApi,
-  FileApi,
-  LibraryApi,
-  McpApi,
-  QueueApi,
-  StorageApi,
+import {
+  DESKTOP_CAPABILITIES,
+  type AccountApi,
+  type AppApi,
+  type AppCapabilities,
+  type DesktopApi,
+  type FileApi,
+  type LibraryApi,
+  type McpApi,
+  type QueueApi,
+  type StorageApi,
 } from '../shared/ipc';
 
 /** 화면 코드가 어떤 기능에 기대는지 드러나도록 API를 기능별로 좁혀 준다. */
@@ -19,3 +21,5 @@ export const queueApi = (): QueueApi => desktop();
 export const storageApi = (): StorageApi => desktop();
 export const appApi = (): AppApi => desktop();
 export const mcpApi = (): McpApi => desktop();
+export const appCapabilities = (): AppCapabilities =>
+  window.referenceDesk?.capabilities?.() ?? DESKTOP_CAPABILITIES;

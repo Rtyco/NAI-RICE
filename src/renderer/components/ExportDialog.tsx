@@ -28,7 +28,7 @@ import {
 import { Modal } from './Dialogs';
 import { ExportPickGrid } from './ExportPickGrid';
 import { NumberField, SelectField, TemplateField, Toggle } from './ui';
-import { fileApi } from '../desktop';
+import { appCapabilities, fileApi } from '../desktop';
 
 const SHEET_KEY = 'export-sheet';
 const SHEET_DEFAULT: SheetOptions = { columns: 5, cellWidth: 384, dark: false };
@@ -63,7 +63,8 @@ export function ExportDialog({
   const [quality, setQuality] = useState(settings.export.quality);
   const [target, setTarget] = useState(settings.export.target);
   const [scope, setScope] = useState<ExportScope>(settings.export.scope);
-  const [mode, setMode] = useState<'folder' | 'zip' | 'sheet'>('folder');
+  const canOpenFolders = appCapabilities().canOpenFolders;
+  const [mode, setMode] = useState<'folder' | 'zip' | 'sheet'>(canOpenFolders ? 'folder' : 'zip');
   const [sheet, setSheet] = useState(readSheetOptions);
   const [filenameTemplate, setFilenameTemplate] = useState(settings.export.filenameTemplate);
   const [processing, setProcessing] = useState<ExportProcessing>(() => ({
@@ -209,11 +210,18 @@ export function ExportDialog({
         <SelectField
           label="저장 방식"
           value={mode}
-          options={[
-            { value: 'folder', label: '폴더' },
-            { value: 'zip', label: 'ZIP 파일' },
-            { value: 'sheet', label: '한 장으로 모으기' },
-          ]}
+          options={
+            canOpenFolders
+              ? [
+                  { value: 'folder', label: '폴더' },
+                  { value: 'zip', label: 'ZIP 파일' },
+                  { value: 'sheet', label: '한 장으로 모으기' },
+                ]
+              : [
+                  { value: 'zip', label: 'ZIP 다운로드' },
+                  { value: 'sheet', label: '한 장으로 모으기' },
+                ]
+          }
           onChange={setMode}
         />
       </div>

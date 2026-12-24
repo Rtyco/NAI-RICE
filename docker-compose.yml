@@ -1,0 +1,51 @@
+# NAI RICE 보안 로컬 Docker 구성 (포트 0개 개방 + Tailscale 전용 HTTPS)
+# 호스트와 공유기에 어떤 포트도 열지 않습니다.
+# 본인 Tailscale 계정의 승인된 기기만 https://<TS_HOSTNAME>.<tailnet>.ts.net 으로 접속할 수 있습니다.
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-nai-rice}
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:?TS_AUTHKEY를 .env 파일에 설정하십시오}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=true
+      - TS_SERVE_CONFIG=/config/serve.json
+      - TS_EXTRA_ARGS=${TS_EXTRA_ARGS:-}
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./docker/tailscale-serve.json:/config/serve.json:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  nai-rice:
+    build: .
+    restart: unless-stopped
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    user: '1000:1000'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:size=512m,noexec,nosuid,nodev
+    environment:
+      - NAI_RICE_HOST=127.0.0.1
+      - NAI_RICE_PORT=38471
+      - NAI_RICE_WORKSPACE_DIR=/data/workspace
+      - NAI_RICE_STATE_DIR=/data/state
+      - NAI_RICE_RENDERER_DIR=/app/dist-renderer
+    volumes:
+      - ${WORKSPACE_DIR:-./docker-data/workspace}:/data/workspace
+      - ${STATE_DIR:-./docker-data/state}:/data/state
+
+volumes:
+  tailscale-state:

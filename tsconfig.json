@@ -23,5 +23,5 @@
     "types": ["node", "vite/client"]
   },
   "include": ["src", "electron", "tests", "*.ts"],
-  "exclude": ["release", "dist-electron", "dist-renderer"]
+  "exclude": ["release", "dist-electron", "dist-renderer", "dist-server"]
 }

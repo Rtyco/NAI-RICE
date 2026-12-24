@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isActive } from '../../core/jobs/JobLifecycle';
 import { resolveProject } from '../../core/model/defaults';
-import { libraryApi } from '../desktop';
+import { appCapabilities, libraryApi } from '../desktop';
 import { openFind } from '../find';
 import { clearProjectResults } from '../generationOps';
 import { importFromPicker } from '../importers';
@@ -81,6 +81,7 @@ function CommandPalette() {
   const resolved = library && currentProject ? resolveProject(library, currentProject) : undefined;
 
   const items = useMemo<CommandItem[]>(() => {
+    const caps = appCapabilities();
     const list: CommandItem[] = [
       {
         id: 'new-project',
@@ -91,24 +92,29 @@ function CommandPalette() {
         icon: 'plus',
         run: () => void openDialog((close) => <NewProjectDialog close={close} />),
       },
-      {
-        id: 'toggle-workspace-mode',
-        group: '화면',
-        label: workspaceMode === 'mcp' ? '일반 모드로 전환' : 'MCP 모드로 전환',
-        detail: mcpRunning ? 'MCP 서버 실행 중' : 'MCP 서버 중지됨',
-        shortcut: 'Ctrl+Shift+M',
-        keywords: 'mcp normal workspace mode 전환',
-        icon: 'mcp',
-        run: () => void toggleMcpWorkspaceMode(),
-      },
-      {
-        id: 'mcp-server-toggle',
-        group: 'MCP',
-        label: mcpRunning ? '로컬 MCP 서버 중지' : '로컬 MCP 서버 시작',
-        keywords: 'mcp server start stop agent',
-        icon: mcpRunning ? 'pause' : 'play',
-        run: () => void (mcpRunning ? stopMcpServer() : startMcpServer(library?.settings.mcp.port)),
-      },
+      ...(caps.mcpAvailable
+        ? ([
+            {
+              id: 'toggle-workspace-mode',
+              group: '화면',
+              label: workspaceMode === 'mcp' ? '일반 모드로 전환' : 'MCP 모드로 전환',
+              detail: mcpRunning ? 'MCP 서버 실행 중' : 'MCP 서버 중지됨',
+              shortcut: 'Ctrl+Shift+M',
+              keywords: 'mcp normal workspace mode 전환',
+              icon: 'mcp',
+              run: () => void toggleMcpWorkspaceMode(),
+            },
+            {
+              id: 'mcp-server-toggle',
+              group: 'MCP',
+              label: mcpRunning ? '로컬 MCP 서버 중지' : '로컬 MCP 서버 시작',
+              keywords: 'mcp server start stop agent',
+              icon: mcpRunning ? 'pause' : 'play',
+              run: () =>
+                void (mcpRunning ? stopMcpServer() : startMcpServer(library?.settings.mcp.port)),
+            },
+          ] as CommandItem[])
+        : []),
       {
         id: 'open-free',
         group: '화면',
@@ -293,14 +299,19 @@ function CommandPalette() {
         icon: 'keyboard',
         run: () => setSettingsOpen(true, 'keys'),
       },
-      {
-        id: 'open-workspace',
-        group: '저장 공간',
-        label: '작업 폴더 열기',
-        keywords: 'folder explorer',
-        icon: 'folder',
-        run: () => void run('폴더를 여는 중', () => libraryApi().openInExplorer({ kind: 'root' })),
-      },
+      ...(caps.canOpenFolders
+        ? ([
+            {
+              id: 'open-workspace',
+              group: '저장 공간',
+              label: '작업 폴더 열기',
+              keywords: 'folder explorer',
+              icon: 'folder',
+              run: () =>
+                void run('폴더를 여는 중', () => libraryApi().openInExplorer({ kind: 'root' })),
+            },
+          ] as CommandItem[])
+        : []),
     );
 
     for (const section of SECTIONS) {

@@ -48,12 +48,14 @@ import type { TokenizerFiles } from './services/TokenizerFiles';
 import type { Library } from './services/Library';
 import type { UpdateChecker } from './services/UpdateChecker';
 import type { VibeFiles } from './services/VibeFiles';
+import type { WorkspaceLock } from '../src/server/WorkspaceLock';
 import type { WorkspaceMover } from './services/WorkspaceMover';
 import type { WorkspaceShell } from './services/WorkspaceShell';
 
 export type AppServices = {
   version: string;
   library: Library;
+  workspaceLock: WorkspaceLock;
   workspace: WorkspaceShell;
   exporter: Exporter;
   files: FilePicker;
@@ -99,7 +101,8 @@ export function registerIpc(services: AppServices): void {
         void mcp.start(snapshot.library.settings.mcp.port).catch(() => undefined);
       }
     }
-    return snapshot;
+    const lockNotice = services.workspaceLock.notice;
+    return lockNotice ? { ...snapshot, notices: [...snapshot.notices, lockNotice] } : snapshot;
   });
   ipcMain.handle('library:save', (_event, data: LibraryData) => library.save(data));
   ipcMain.handle('reference:save-images', (_event, request: ReferenceImageSave) =>

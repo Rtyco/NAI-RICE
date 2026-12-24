@@ -306,6 +306,8 @@ export type LibraryApi = {
   mediaUrl: (owner: MediaOwner, relative: string) => string;
   openInExplorer: (target: OpenTarget) => Promise<void>;
   showGeneration: (projectId: string, generationId: string) => Promise<void>;
+  /** 웹 모드 다중 기기 동기화. Electron에서는 등록하지 않아도 된다. */
+  onLibraryChanged?: (listener: (change: ExternalLibraryChange) => void) => () => void;
 };
 
 export type FileApi = {
@@ -400,6 +402,8 @@ export type StorageUsage = {
     /** Chromium HTTP·코드·GPU·맞춤법 캐시 */
     cache: number;
     queue: number;
+    /** 웹 모드 `.trash/` 폴더 크기 */
+    trash?: number;
   };
 };
 
@@ -429,6 +433,8 @@ export type StorageApi = {
   repairProject: (projectId: string) => Promise<ProjectInspection>;
   /** 비운 바이트(대략) */
   clearAppCache: () => Promise<number>;
+  /** 웹 모드 `.trash/` 비우기. 비운 바이트(대략). */
+  emptyTrash?: () => Promise<number>;
   workspaceLocation: () => Promise<WorkspaceLocationInfo>;
   pickWorkspaceFolder: () => Promise<string | null>;
   planWorkspaceMove: (folder: string) => Promise<WorkspaceMovePlan>;
@@ -440,7 +446,33 @@ export type StorageApi = {
   finishWorkspaceMove: (trash: boolean) => Promise<void>;
 };
 
+export type RuntimeKind = 'electron' | 'web';
+
+export type AppCapabilities = {
+  runtime: RuntimeKind;
+  canOpenFolders: boolean;
+  canMoveWorkspace: boolean;
+  canControlWindow: boolean;
+  mcpAvailable: boolean;
+  hasAuth: boolean;
+};
+
+export const DESKTOP_CAPABILITIES: AppCapabilities = {
+  runtime: 'electron',
+  canOpenFolders: true,
+  canMoveWorkspace: true,
+  canControlWindow: true,
+  mcpAvailable: true,
+  hasAuth: false,
+};
+
+export type ExternalLibraryChange = {
+  library: Library;
+  message?: string;
+};
+
 export type AppApi = {
+  capabilities: () => AppCapabilities;
   appVersion: () => Promise<string>;
   checkForUpdate: () => Promise<UpdateCheckResult>;
   /** NovelAI 웹의 압축된 토크나이저 파일. 처음 한 번만 받는다. */
@@ -454,6 +486,10 @@ export type AppApi = {
   setZoomLevel: (level: number) => void;
   windowState: () => Promise<WindowState>;
   onWindowState: (listener: (state: WindowState) => void) => () => void;
+  /** 웹 서버 모드 전용 인증 관리 */
+  authSessionInfo?: () => Promise<{ sessions: number }>;
+  changePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
+  logout?: (all?: boolean) => Promise<void>;
 };
 
 /** `zoomed`는 배율을 바꿔서 보낸 상태. */

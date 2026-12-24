@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal } from '../components/Dialogs';
 import { Icon, type IconName } from '../components/Icon';
+import { appCapabilities } from '../desktop';
 import { setSettingsOpen, useStore } from '../store';
 import { AccountTab } from './settings/AccountTab';
 import { AppearanceTab } from './settings/AppearanceTab';
@@ -8,15 +9,26 @@ import { InfoTab } from './settings/InfoTab';
 import { McpTab } from './settings/McpTab';
 import { NotifyTab } from './settings/NotifyTab';
 import { OutputTab } from './settings/OutputTab';
+import { SecurityTab } from './settings/SecurityTab';
 import { ShortcutsTab } from './settings/ShortcutsTab';
 import { StorageTab } from './settings/StorageTab';
 import { TagsTab } from './settings/TagsTab';
 
 type Tab =
-  'account' | 'mcp' | 'output' | 'notify' | 'tags' | 'appearance' | 'storage' | 'keys' | 'info';
+  | 'account'
+  | 'security'
+  | 'mcp'
+  | 'output'
+  | 'notify'
+  | 'tags'
+  | 'appearance'
+  | 'storage'
+  | 'keys'
+  | 'info';
 
-const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
+const ALL_TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
   { id: 'account', label: 'NovelAI 계정 · 요청', icon: 'account' },
+  { id: 'security', label: '접속 보안', icon: 'shield' },
   { id: 'mcp', label: 'MCP 서버', icon: 'mcp' },
   { id: 'output', label: '결과 · 내보내기', icon: 'output' },
   { id: 'notify', label: '알림', icon: 'bell' },
@@ -28,15 +40,21 @@ const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
 ];
 
 export function SettingsModal() {
+  const caps = appCapabilities();
+  const tabs = ALL_TABS.filter((item) => {
+    if (item.id === 'mcp') return caps.mcpAvailable;
+    if (item.id === 'security') return caps.hasAuth;
+    return true;
+  });
   const [tab, setTab] = useState<Tab>(() => {
     const initial = useStore.getState().settingsTab;
-    return TABS.find((item) => item.id === initial)?.id ?? 'account';
+    return tabs.find((item) => item.id === initial)?.id ?? 'account';
   });
   return (
     <Modal title="프로그램 설정" onClose={() => setSettingsOpen(false)} wide>
       <div className="settings-layout">
         <nav className="settings-tabs">
-          {TABS.map((item) => (
+          {tabs.map((item) => (
             <button
               key={item.id}
               className={tab === item.id ? 'active' : ''}
@@ -49,6 +67,7 @@ export function SettingsModal() {
         </nav>
         <div className="settings-body">
           {tab === 'account' && <AccountTab />}
+          {tab === 'security' && <SecurityTab />}
           {tab === 'mcp' && <McpTab />}
           {tab === 'output' && <OutputTab />}
           {tab === 'notify' && <NotifyTab />}

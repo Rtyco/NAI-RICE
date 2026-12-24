@@ -1,4 +1,4 @@
-import { libraryApi } from '../desktop';
+import { appCapabilities, libraryApi } from '../desktop';
 import { sectionInfo } from '../sections';
 import {
   cycleSidebar,
@@ -39,6 +39,7 @@ function locationOf({ library, view, detailEmotionId }: StoreState): string {
 
 /** 오른쪽 끝에는 Windows 창 버튼이 겹친다(`titleBarOverlay`). */
 export function TitleBar() {
+  const caps = appCapabilities();
   const workspaceMode = useLayout(workspaceModeOf);
   const sidebar = useLayout(sidebarStageOf);
   const focusing = useLayout(focusingOf);
@@ -79,30 +80,32 @@ export function TitleBar() {
       ) : (
         version && <small className="titlebar-version">v{version}</small>
       )}
-      <div className="workspace-mode-switch" role="group" aria-label="작업 모드">
-        <button
-          type="button"
-          className={workspaceMode === 'normal' ? 'active' : ''}
-          aria-pressed={workspaceMode === 'normal'}
-          title="일반 모드 (Ctrl+Shift+M)"
-          onClick={() => setWorkspaceMode('normal')}
-        >
-          일반
-        </button>
-        <button
-          type="button"
-          className={workspaceMode === 'mcp' ? 'active' : ''}
-          aria-pressed={workspaceMode === 'mcp'}
-          title={`MCP 모드 · ${mcpRunning ? `실행 중 (:${mcpPort})` : '중지됨'} (Ctrl+Shift+M)`}
-          onClick={() => void enterMcpMode()}
-        >
-          <span className={`mcp-dot ${mcpRunning ? 'running' : mcpError ? 'error' : ''}`} />
-          <span>MCP</span>
-          {unreadMcp > 0 && workspaceMode !== 'mcp' && (
-            <span className="mcp-unread-badge">{unreadMcp > 99 ? '99+' : unreadMcp}</span>
-          )}
-        </button>
-      </div>
+      {caps.mcpAvailable && (
+        <div className="workspace-mode-switch" role="group" aria-label="작업 모드">
+          <button
+            type="button"
+            className={workspaceMode === 'normal' ? 'active' : ''}
+            aria-pressed={workspaceMode === 'normal'}
+            title="일반 모드 (Ctrl+Shift+M)"
+            onClick={() => setWorkspaceMode('normal')}
+          >
+            일반
+          </button>
+          <button
+            type="button"
+            className={workspaceMode === 'mcp' ? 'active' : ''}
+            aria-pressed={workspaceMode === 'mcp'}
+            title={`MCP 모드 · ${mcpRunning ? `실행 중 (:${mcpPort})` : '중지됨'} (Ctrl+Shift+M)`}
+            onClick={() => void enterMcpMode()}
+          >
+            <span className={`mcp-dot ${mcpRunning ? 'running' : mcpError ? 'error' : ''}`} />
+            <span>MCP</span>
+            {unreadMcp > 0 && workspaceMode !== 'mcp' && (
+              <span className="mcp-unread-badge">{unreadMcp > 99 ? '99+' : unreadMcp}</span>
+            )}
+          </button>
+        </div>
+      )}
       {saveState === 'error' && (
         <span className="save-indicator error" title="작업 폴더에 저장하지 못했습니다">
           저장 실패
@@ -137,16 +140,18 @@ export function TitleBar() {
         >
           <Icon name={focusing ? 'focus-exit' : 'focus'} size={16} />
         </button>
-        <button
-          className="titlebar-action"
-          title="작업 폴더 열기"
-          aria-label="작업 폴더 열기"
-          onClick={() =>
-            void run('폴더를 여는 중', () => libraryApi().openInExplorer({ kind: 'root' }))
-          }
-        >
-          <Icon name="folder" size={16} />
-        </button>
+        {caps.canOpenFolders && (
+          <button
+            className="titlebar-action"
+            title="작업 폴더 열기"
+            aria-label="작업 폴더 열기"
+            onClick={() =>
+              void run('폴더를 여는 중', () => libraryApi().openInExplorer({ kind: 'root' }))
+            }
+          >
+            <Icon name="folder" size={16} />
+          </button>
+        )}
         <button
           className="titlebar-action"
           title="프로그램 설정 (Ctrl+,)"

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { openCommandPalette, toggleCommandPalette } from './components/commandPaletteStore';
 import { openDialog } from './components/dialogStack';
 import { NewProjectDialog } from './components/Sidebar';
-import { appApi } from './desktop';
+import { appApi, appCapabilities } from './desktop';
 import { importFromPicker } from './importers';
 import { groupFromShortcut } from './components/listFolders';
 import { FREE_PROJECT_ID } from '../core/model/defaults';
@@ -139,7 +139,7 @@ export function useGlobalShortcuts(): void {
       if (ctrl && key === 'Tab') action = () => cycleProject(event.shiftKey ? -1 : 1);
       // 포토샵·Lightroom처럼 입력 칸 밖의 Tab은 패널을 한 번에 숨긴다.
       if (plain && key === 'Tab' && !typing) action = toggleFocusMode;
-      if (ctrl && event.shiftKey && key.toLowerCase() === 'm')
+      if (ctrl && event.shiftKey && key.toLowerCase() === 'm' && appCapabilities().mcpAvailable)
         action = () => void toggleMcpWorkspaceMode();
       if (ctrl && !event.shiftKey && key.toLowerCase() === 'n')
         action = () => void openDialog((close) => <NewProjectDialog close={close} />);
@@ -176,6 +176,7 @@ export function useGlobalShortcuts(): void {
 
   // 캔버스·이미지 보기가 막은 휠은 건너뛴다. 터치패드는 작은 값이 잦게 오므로 휠 한 칸만큼 모일 때마다 한 단계.
   useEffect(() => {
+    if (!appCapabilities().canControlWindow) return;
     let pending = 0;
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey || event.defaultPrevented) return;

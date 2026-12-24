@@ -4,6 +4,7 @@ import { generationKindFor, hasScenePrompt, projectsUsing } from '../core/model/
 import {
   addEmotion,
   duplicateEmotion,
+  moveEmotion,
   patchItem,
   removeEmotion,
   setEmotionsExcluded,
@@ -23,7 +24,7 @@ import {
   updateProject,
   useStore,
 } from './store';
-import { libraryApi } from './desktop';
+import { appCapabilities, libraryApi } from './desktop';
 import {
   forgetSceneImages,
   makeAidFromRecord,
@@ -204,29 +205,54 @@ export function emotionMenu(
     const cover = coverRecord(records, favorite);
     if (cover) action(cover);
   };
-  const folder = {
-    label: '결과 폴더 열기',
-    accessKey: 'E',
-    onSelect: () =>
-      void run('폴더를 여는 중', () =>
-        records[0]
-          ? libraryApi().showGeneration(projectId, records[0].id)
-          : libraryApi().openInExplorer({
-              kind: 'emotion',
-              projectId,
-              emotionName: emotion.name,
-              method: generationKindFor(
-                useStore.getState().library?.projects.find((item) => item.id === projectId)?.mode ??
-                  'reference',
-              ),
-            }),
-      ),
-  };
+  const canOpenFolders = appCapabilities().canOpenFolders;
+  const folder: MenuItem[] = canOpenFolders
+    ? [
+        {
+          label: '결과 폴더 열기',
+          accessKey: 'E',
+          onSelect: () =>
+            void run('폴더를 여는 중', () =>
+              records[0]
+                ? libraryApi().showGeneration(projectId, records[0].id)
+                : libraryApi().openInExplorer({
+                    kind: 'emotion',
+                    projectId,
+                    emotionName: emotion.name,
+                    method: generationKindFor(
+                      useStore.getState().library?.projects.find((item) => item.id === projectId)
+                        ?.mode ?? 'reference',
+                    ),
+                  }),
+            ),
+        },
+      ]
+    : [];
+  const index = set.emotions.findIndex((item) => item.id === emotion.id);
+  const touchReorder =
+    appCapabilities().runtime === 'web' || window.matchMedia?.('(pointer: coarse)').matches;
+  const reorder: MenuItem[] =
+    touchReorder && set.emotions.length > 1 && index >= 0
+      ? [
+          {
+            label: '앞으로 이동',
+            disabled: index === 0,
+            onSelect: () =>
+              updateEmotionSet(set.id, (item) => moveEmotion(item, emotion.id, index - 1)),
+          },
+          {
+            label: '뒤로 이동',
+            disabled: index >= set.emotions.length - 1,
+            onSelect: () =>
+              updateEmotionSet(set.id, (item) => moveEmotion(item, emotion.id, index + 1)),
+          },
+        ]
+      : [];
   const hasActiveQueue = useStore.getState().queue.jobs.some((job) => isActive(job.status));
   // 보기, 생성, 씬 고치기, 대표 이미지, 지우기 순
   return [
     { label: '열기', accessKey: 'O', onSelect: () => openEmotion(emotion.id) },
-    folder,
+    ...folder,
     'divider',
     {
       label: '이 씬만 생성',
@@ -272,6 +298,7 @@ export function emotionMenu(
           .writeText(emotion.prompt)
           .then(() => toast('씬 프롬프트를 클립보드에 복사했습니다.')),
     },
+    ...reorder,
     'divider',
     { heading: records.length ? '대표 이미지 (없으면 최신)' : '대표 이미지 (결과 없음)' },
     {

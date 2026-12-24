@@ -300,6 +300,14 @@ export function initialize(): Promise<void> {
   return initializing;
 }
 
+export function resetWorkspaceSession(): void {
+  initializing = undefined;
+  for (const timer of timers.values()) clearTimeout(timer);
+  timers.clear();
+  tasks.clear();
+  set({ ready: false, library: null, generations: {}, previews: {}, busy: '' });
+}
+
 async function openWorkspace(): Promise<void> {
   try {
     const [snapshot, token, queue, version] = await Promise.all([
@@ -364,6 +372,14 @@ export function subscribeToMain(): () => void {
         return { generations: { ...state.generations, [record.projectId]: [...current, record] } };
       }),
     ),
+    ...(libraryApi().onLibraryChanged
+      ? [
+          libraryApi().onLibraryChanged!((change) => {
+            applyExternalLibrary(change.library);
+            if (change.message) toast(change.message);
+          }),
+        ]
+      : []),
   ];
   return () => stops.forEach((stop) => stop());
 }

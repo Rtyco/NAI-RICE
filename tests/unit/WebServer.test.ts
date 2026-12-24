@@ -1,0 +1,325 @@
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createWebServer } from '../../src/server/index';
+import { NodeAesCipher } from '../../src/server/NodeAesCipher';
+import { ServerShell } from '../../src/server/ServerShell';
+import { WorkspaceLock } from '../../src/server/WorkspaceLock';
+import { TokenVault } from '../../electron/services/TokenVault';
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempDirs.length) {
+    const dir = tempDirs.pop()!;
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+describe('NodeAesCipher & TokenVault', () => {
+  it('encrypts, persists keyfile, decrypts, and rejects tampered data', async () => {
+    const dir = await makeTempDir('nai-cipher-');
+    const keyFile = path.join(dir, '.vault-key');
+    const cipher1 = new NodeAesCipher({ keyFile });
+    expect(cipher1.isEncryptionAvailable()).toBe(true);
+
+    const vault1 = new TokenVault(dir, cipher1);
+    const id = await vault1.add('계정 A', 'pst-secret-token-123');
+    expect(await vault1.read(id)).toBe('pst-secret-token-123');
+
+    // Re-open with the persisted key file.
+    const cipher2 = new NodeAesCipher({ keyFile });
+    const vault2 = new TokenVault(dir, cipher2);
+    expect(await vault2.read(id)).toBe('pst-secret-token-123');
+
+    // Tampered ciphertext must fail authentication tag check.
+    const encrypted = cipher1.encryptString('hello-world');
+    encrypted[encrypted.length - 1] ^= 0xff;
+    expect(() => cipher1.decryptString(encrypted)).toThrow();
+
+    // Wrong key must fail.
+    const wrongCipher = new NodeAesCipher({ key: 'completely-different-key-value' });
+    expect(() => wrongCipher.decryptString(cipher1.encryptString('secret'))).toThrow();
+  });
+});
+
+describe('ServerShell', () => {
+  it('moves deleted folders into workspace .trash and empties them', async () => {
+    const workspace = await makeTempDir('nai-shell-');
+    const outside = await makeTempDir('nai-outside-');
+    const shell = new ServerShell(workspace);
+
+    const target = path.join(workspace, 'projects', 'p1');
+    await fs.mkdir(target, { recursive: true });
+    await fs.writeFile(path.join(target, 'sample.bin'), Buffer.alloc(4096, 1));
+
+    await shell.trashItem(target);
+    expect(await fs.stat(target).catch(() => null)).toBeNull();
+    expect(await shell.trashBytes()).toBeGreaterThanOrEqual(4096);
+
+    const freed = await shell.emptyTrash();
+    expect(freed).toBeGreaterThanOrEqual(4096);
+    expect(await shell.trashBytes()).toBe(0);
+
+    // Must refuse trashing paths outside workspace.
+    await expect(shell.trashItem(outside)).rejects.toThrow();
+  });
+});
+
+describe('WorkspaceLock', () => {
+  it('warns when another runtime recently locked the same workspace', async () => {
+    const workspace = await makeTempDir('nai-lock-');
+    const desktopLock = new WorkspaceLock(workspace, 'electron');
+    expect(await desktopLock.acquire()).toBeUndefined();
+
+    const dockerLock = new WorkspaceLock(workspace, 'web');
+    const notice = await dockerLock.acquire();
+    expect(notice).toContain('Windows 데스크톱 앱');
+
+    await dockerLock.release();
+    await desktopLock.release();
+  });
+});
+
+describe('WebHttpServer security & RPC', () => {
+  const runningStops: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (runningStops.length) {
+      await runningStops.pop()!();
+    }
+  });
+
+  async function bootTestServer() {
+    const root = await makeTempDir('nai-web-');
+    const workspaceDir = path.join(root, 'workspace');
+    const stateDir = path.join(root, 'state');
+    const rendererDir = path.join(root, 'renderer');
+    await fs.mkdir(rendererDir, { recursive: true });
+    await fs.writeFile(path.join(rendererDir, 'index.html'), '<!doctype html><title>NAI</title>');
+
+    const server = await createWebServer({
+      host: '127.0.0.1',
+      port: 0,
+      workspaceDir,
+      stateDir,
+      rendererDir,
+      secureCookie: false,
+      trustProxy: false,
+      version: '1.2.1-test',
+    });
+    runningStops.push(server.stop);
+    const baseUrl = `http://127.0.0.1:${server.httpServer.port}`;
+    return { baseUrl, workspaceDir, stateDir, server };
+  }
+
+  function extractCookie(response: Response): string {
+    const raw = response.headers.get('set-cookie') ?? '';
+    return raw.split(';')[0] ?? '';
+  }
+
+  it('blocks unauthenticated requests, cross-origin mutations, and enforces password setup & lockout', async () => {
+    const { baseUrl } = await bootTestServer();
+
+    // Static shell has strict security headers.
+    const indexRes = await fetch(`${baseUrl}/`);
+    expect(indexRes.status).toBe(200);
+    expect(indexRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(indexRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(indexRes.headers.get('content-security-policy')).toContain("default-src 'self'");
+
+    // Unauthenticated API & media are blocked.
+    const unauthRpc = await fetch(`${baseUrl}/api/rpc/library:load`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: '{}',
+    });
+    expect(unauthRpc.status).toBe(401);
+
+    const unauthMedia = await fetch(`${baseUrl}/api/media/projects/foo/bar.png`);
+    expect(unauthMedia.status).toBe(401);
+
+    // Missing custom client header or cross-origin POST is rejected (CSRF defense).
+    const missingHeader = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'strong-password-123' }),
+    });
+    expect(missingHeader.status).toBe(403);
+
+    const crossOrigin = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        Origin: 'https://attacker.example',
+      },
+      body: JSON.stringify({ password: 'strong-password-123' }),
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    // Short password rejected.
+    const shortRes = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: JSON.stringify({ password: '123' }),
+    });
+    expect(shortRes.status).toBe(400);
+
+    // First-run setup succeeds and issues HttpOnly SameSite=Strict cookie.
+    const setupRes = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: JSON.stringify({ password: 'strong-password-123' }),
+    });
+    expect(setupRes.status).toBe(200);
+    const setCookie = setupRes.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Strict');
+
+    // Second setup attempt must fail.
+    const setupAgain = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: JSON.stringify({ password: 'another-password-123' }),
+    });
+    expect(setupAgain.status).toBe(400);
+
+    // 5 consecutive failed logins trigger 429 lockout.
+    for (let i = 0; i < 4; i += 1) {
+      const bad = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+        body: JSON.stringify({ password: 'wrong-password' }),
+      });
+      expect(bad.status).toBe(401);
+    }
+    const locked = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: JSON.stringify({ password: 'wrong-password' }),
+    });
+    expect(locked.status).toBe(429);
+    expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('supports revision conflict detection, blocks raw import paths, and serves one-time downloads', async () => {
+    const { baseUrl } = await bootTestServer();
+    const setupRes = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: JSON.stringify({ password: 'strong-password-123' }),
+    });
+    const cookie1 = extractCookie(setupRes);
+
+    const login2 = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: JSON.stringify({ password: 'strong-password-123' }),
+    });
+    const cookie2 = extractCookie(login2);
+
+    const rpc = (cookie: string, method: string, body: Record<string, unknown> = {}) =>
+      fetch(`${baseUrl}/api/rpc/${encodeURIComponent(method)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-NAI-RICE-Client': '1',
+          Cookie: cookie,
+        },
+        body: JSON.stringify(body),
+      });
+
+    // Load initial library.
+    const loadRes = await rpc(cookie1, 'library:load');
+    expect(loadRes.status).toBe(200);
+    const loaded = (await loadRes.json()) as { result: { library: any; revision: number } };
+    expect(loaded.result.revision).toBe(1);
+
+    // Save with matching revision succeeds and increments revision.
+    const save1 = await rpc(cookie1, 'library:save', {
+      library: loaded.result.library,
+      baseRevision: loaded.result.revision,
+      clientId: 'client-a',
+    });
+    expect(save1.status).toBe(200);
+    const saved1 = (await save1.json()) as { result: { revision: number } };
+    expect(saved1.result.revision).toBe(2);
+
+    // Stale revision from another device returns 409 Conflict with latest state.
+    const stale = await rpc(cookie2, 'library:save', {
+      library: loaded.result.library,
+      baseRevision: 1,
+      clientId: 'client-b',
+    });
+    expect(stale.status).toBe(409);
+    const conflictBody = (await stale.json()) as { conflict?: { revision: number } };
+    expect(conflictBody.conflict?.revision).toBe(2);
+
+    // Raw server filesystem path on package import is rejected.
+    const rawPathRes = await rpc(cookie1, 'file:read-package', { path: '/etc/passwd' });
+    expect(rawPathRes.status).toBe(400);
+
+    // Media path traversal outside workspace returns 404.
+    const traversalRes = await fetch(`${baseUrl}/api/media/..%2F..%2Fpackage.json`, {
+      headers: { Cookie: cookie1 },
+    });
+    expect(traversalRes.status).toBe(404);
+
+    // Export library produces a one-time download URL.
+    const exportRes = await rpc(cookie1, 'file:export-library', { library: loaded.result.library });
+    expect(exportRes.status).toBe(200);
+    const exported = (await exportRes.json()) as {
+      result: { downloadId: string; filename: string };
+    };
+    const dl1 = await fetch(`${baseUrl}/api/download/${exported.result.downloadId}`, {
+      headers: { Cookie: cookie1 },
+    });
+    expect(dl1.status).toBe(200);
+    expect(dl1.headers.get('content-disposition')).toContain('attachment');
+    expect(await dl1.text()).toContain('"reference-inpaint-library"');
+
+    // Second fetch of the same one-time download token must fail (404).
+    const dl2 = await fetch(`${baseUrl}/api/download/${exported.result.downloadId}`, {
+      headers: { Cookie: cookie1 },
+    });
+    expect(dl2.status).toBe(404);
+
+    // Changing password invalidates session 2 while keeping session 1 active.
+    const pwRes = await fetch(`${baseUrl}/api/auth/password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        Cookie: cookie1,
+      },
+      body: JSON.stringify({
+        currentPassword: 'strong-password-123',
+        newPassword: 'new-strong-password-456',
+      }),
+    });
+    expect(pwRes.status).toBe(200);
+    expect((await rpc(cookie1, 'app:version')).status).toBe(200);
+    expect((await rpc(cookie2, 'app:version')).status).toBe(401);
+
+    // Logout revokes session 1 as well.
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        Cookie: cookie1,
+      },
+      body: JSON.stringify({ all: true }),
+    });
+    expect(logoutRes.status).toBe(200);
+    expect((await rpc(cookie1, 'app:version')).status).toBe(401);
+  });
+});

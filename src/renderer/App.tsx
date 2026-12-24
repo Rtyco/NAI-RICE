@@ -12,6 +12,7 @@ import { QueueBar } from './components/QueueBar';
 import { NewProjectDialog, Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
 import { EmptyState } from './components/ui';
+import { appCapabilities } from './desktop';
 import { importFromPicker } from './importers';
 import { applyAppearance } from './theme';
 import {
@@ -250,9 +251,9 @@ export default function App() {
   );
 
   useEffect(() => subscribeToMain(), []);
-  useEffect(() => subscribeMcp(), []);
+  useEffect(() => (appCapabilities().mcpAvailable ? subscribeMcp() : undefined), []);
   useEffect(() => {
-    void initialize().then(() => initializeMcp());
+    void initialize().then(() => (appCapabilities().mcpAvailable ? initializeMcp() : undefined));
   }, []);
   useGlobalShortcuts();
   useMiddleClickScroll();

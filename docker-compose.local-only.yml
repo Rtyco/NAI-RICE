@@ -1,0 +1,30 @@
+# PC 단독 테스트용 구성 (Tailscale 없이 이 PC의 127.0.0.1에서만 접속)
+# 실행: docker compose -f docker-compose.local-only.yml up --build
+# 절대 0.0.0.0 으로 바꾸지 마십시오. 모바일 접속은 docker-compose.yml (Tailscale)을 사용하십시오.
+
+services:
+  nai-rice-local:
+    build: .
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:38471:38471'
+    user: '1000:1000'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:size=512m,noexec,nosuid,nodev
+    environment:
+      - NAI_RICE_HOST=127.0.0.1
+      - NAI_RICE_PORT=38471
+      - NAI_RICE_INSECURE_LOOPBACK=1
+      - NAI_RICE_WORKSPACE_DIR=/data/workspace
+      - NAI_RICE_STATE_DIR=/data/state
+      - NAI_RICE_RENDERER_DIR=/app/dist-renderer
+    volumes:
+      - ${WORKSPACE_DIR:-./docker-data/workspace}:/data/workspace
+      - ${STATE_DIR:-./docker-data/state}:/data/state

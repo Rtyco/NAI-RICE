@@ -42,6 +42,7 @@ import { projectRefineTarget } from '../refineTargets';
 import { Stepper } from '../components/Stepper';
 import { useShortcut } from '../useShortcut';
 import { Menu } from '../components/ui';
+import { appCapabilities } from '../desktop';
 import { deleteProject, duplicateProject, openProjectFolder } from '../projectOps';
 import { clearProjectResults } from '../generationOps';
 import { queueBarShownOf, topBarShownOf, useLayout } from '../layout';
@@ -416,7 +417,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
               label: '최종 요청 미리 보기 (Ctrl+P)',
               onSelect: openPreview,
             },
-            { label: '작업 폴더 열기', onSelect: () => openProjectFolder(project.id) },
+            ...(appCapabilities().canOpenFolders
+              ? [{ label: '작업 폴더 열기', onSelect: () => openProjectFolder(project.id) }]
+              : []),
             {
               label: '대표 외 결과 삭제',
               onSelect: () => void clearProjectResults(project.id),

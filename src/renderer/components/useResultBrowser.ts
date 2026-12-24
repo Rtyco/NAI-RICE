@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GenerationSummary } from '../../core/domain/types';
 import { deleteResults, deleteShownResult } from '../generationOps';
+import { appCapabilities } from '../desktop';
 import { copyResultImage, revealResult } from '../resultActions';
 import { requestResult, setShownResult, useStore } from '../store';
 import { isTypingTarget, matchesKey } from '../useShortcut';
@@ -95,7 +96,12 @@ export function useResultBrowser(
         copyResultImage(projectId, selected);
       }
       // VS Code의 「파일 탐색기에 표시」
-      if (matchesKey(event, 'Shift+Alt+R') && selected && !dialogOpen) {
+      if (
+        matchesKey(event, 'Shift+Alt+R') &&
+        selected &&
+        !dialogOpen &&
+        appCapabilities().canOpenFolders
+      ) {
         event.preventDefault();
         revealResult(projectId, selected);
       }

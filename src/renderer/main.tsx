@@ -4,8 +4,9 @@ import { buildMcpConfigSnippet, mcpEndpointUrl } from '../core/ai/mcpConfig';
 import { DEFAULT_MCP_PORT, type McpServerStatus } from '../core/ai/types';
 import type { Library } from '../core/domain/types';
 import { createDefaultLibrary } from '../core/model/defaults';
-import type { DesktopApi } from '../shared/ipc';
+import { DESKTOP_CAPABILITIES, type DesktopApi } from '../shared/ipc';
 import App from './App';
+import { WebBootstrap } from './components/AuthGate';
 import { installContextMenuKeys } from './components/contextMenuKeys';
 import { applyAppearance, cachedAppearance } from './theme';
 import { restorePanelWidths, watchPanelFit } from './panelWidths';
@@ -132,6 +133,7 @@ function createPreviewApi(): DesktopApi {
     onWorkspaceMoveProgress: () => () => undefined,
     movedWorkspace: async () => null,
     finishWorkspaceMove: async () => undefined,
+    capabilities: () => DESKTOP_CAPABILITIES,
     appVersion: async () => '0.9.0-preview',
     checkForUpdate: unsupported,
     loadTokenizer: unsupported,
@@ -179,12 +181,15 @@ restorePanelWidths();
 watchPanelFit();
 installContextMenuKeys();
 
-if (import.meta.env.DEV && !window.referenceDesk) {
+const useWebBootstrap =
+  !window.referenceDesk && (!import.meta.env.DEV || import.meta.env.VITE_WEB_MODE === '1');
+
+if (!useWebBootstrap && import.meta.env.DEV && !window.referenceDesk) {
   window.referenceDesk = createPreviewApi();
 }
 
+document.documentElement.dataset.runtime = useWebBootstrap ? 'web' : 'electron';
+
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+  <StrictMode>{useWebBootstrap ? <WebBootstrap /> : <App />}</StrictMode>,
 );

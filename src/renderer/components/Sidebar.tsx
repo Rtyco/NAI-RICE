@@ -20,6 +20,7 @@ import {
   setFolder,
   ungroupFolder,
 } from '../../core/model/folders';
+import { appCapabilities } from '../desktop';
 import {
   deleteProject,
   deleteProjects,
@@ -384,7 +385,9 @@ export function Sidebar() {
             ),
           duplicate: () => duplicateProject(project),
           exports: projectExportMenu(project),
-          folder: () => openProjectFolder(project.id),
+          folder: appCapabilities().canOpenFolders
+            ? () => openProjectFolder(project.id)
+            : undefined,
           pickedCount: selection.selected.size,
           removePicked: () => removeMany([...selection.selected]),
           group: () => group(picked ? [...selection.selected] : [project.id]),
@@ -392,6 +395,30 @@ export function Sidebar() {
             ? () =>
                 updateLibrary((current) => setFolder(current, 'projects', [project.id], undefined))
             : undefined,
+          ...(() => {
+            const touch =
+              appCapabilities().runtime === 'web' ||
+              window.matchMedia?.('(pointer: coarse)').matches;
+            if (!touch || projects.length < 2) return {};
+            const index = projects.findIndex((item) => item.id === project.id);
+            const prev = index > 0 ? projects[index - 1] : undefined;
+            const next =
+              index >= 0 && index < projects.length - 1 ? projects[index + 1] : undefined;
+            return {
+              moveUp: prev
+                ? () =>
+                    updateLibrary((current) =>
+                      moveNextTo(current, 'projects', [project.id], project.id, prev.id, false),
+                    )
+                : undefined,
+              moveDown: next
+                ? () =>
+                    updateLibrary((current) =>
+                      moveNextTo(current, 'projects', [project.id], project.id, next.id, false),
+                    )
+                : undefined,
+            };
+          })(),
         }}
       />
     );

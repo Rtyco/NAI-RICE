@@ -13,8 +13,17 @@
     100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))
   );
 }
-:root[data-fullscreen='true'] {
+:root[data-fullscreen='true'],
+:root[data-runtime='web'] {
   --window-controls-width: 0px;
+}
+:root[data-runtime='web'] .titlebar {
+  height: calc(var(--titlebar-height) + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-left: calc(6px + env(safe-area-inset-left));
+  padding-right: calc(8px + env(safe-area-inset-right));
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 .titlebar {
   position: relative;

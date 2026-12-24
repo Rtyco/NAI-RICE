@@ -4,6 +4,7 @@ import type { GenerationSummary } from '../../core/domain/types';
 import { isActive } from '../../core/jobs/JobLifecycle';
 import { deleteResults } from '../generationOps';
 import { historyShownOf, toggleHistory, useLayout } from '../layout';
+import { appCapabilities } from '../desktop';
 import { copyResultImage, revealResult } from '../resultActions';
 import { projectMedia, showResult, useStore } from '../store';
 import { Icon } from './Icon';
@@ -106,13 +107,17 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
         accessKey: 'C',
         onSelect: () => copyResultImage(projectId, record),
       },
-      {
-        label: '폴더에서 보기',
-        icon: 'folder',
-        group: 'file',
-        accessKey: 'E',
-        onSelect: () => revealResult(projectId, record),
-      },
+      ...(appCapabilities().canOpenFolders
+        ? [
+            {
+              label: '폴더에서 보기',
+              icon: 'folder' as const,
+              group: 'file' as const,
+              accessKey: 'E',
+              onSelect: () => revealResult(projectId, record),
+            },
+          ]
+        : []),
       {
         label: '이 결과 삭제',
         icon: 'trash',

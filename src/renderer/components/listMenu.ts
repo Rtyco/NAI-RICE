@@ -20,6 +20,9 @@ export type ListMenuActions = {
   group?: () => void;
   /** 폴더 안 항목일 때만 */
   ungroup?: () => void;
+  /** 터치/웹 환경 순서 이동 */
+  moveUp?: () => void;
+  moveDown?: () => void;
 };
 
 /** 고른 것 중 하나에서 우클릭하면 묶기·삭제는 고른 것 모두에 한다. */
@@ -78,6 +81,17 @@ export function listMenu(actions: ListMenuActions): MenuItem[] {
       : []),
     ...(actions.ungroup
       ? [{ label: '폴더에서 빼기', accessKey: 'N', onSelect: actions.ungroup }]
+      : []),
+    ...(actions.moveUp || actions.moveDown
+      ? [
+          'divider' as const,
+          { label: '위로 이동', disabled: !actions.moveUp, onSelect: () => actions.moveUp?.() },
+          {
+            label: '아래로 이동',
+            disabled: !actions.moveDown,
+            onSelect: () => actions.moveDown?.(),
+          },
+        ]
       : []),
     'divider',
     actions.pickedCount > 1

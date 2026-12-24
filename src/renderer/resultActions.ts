@@ -1,6 +1,6 @@
 import type { GenerationSummary } from '../core/domain/types';
 import type { ResultAction } from './components/resultMenu';
-import { fileApi, libraryApi } from './desktop';
+import { appCapabilities, fileApi, libraryApi } from './desktop';
 import { makeAidFromRecord, makeReferenceFromRecord } from './freeImageOps';
 import { deleteShownResult, openImg2ImgDialog, openLineFixDialog } from './generationOps';
 import { run, toast } from './store';
@@ -95,16 +95,20 @@ export function commonResultActions(
         fold: 9,
         onSelect: () => options.saveAs(record),
       },
-      {
-        label: '폴더에서 보기',
-        icon: 'folder',
-        group: 'file',
-        accessKey: 'E',
-        shortcut: 'Shift+Alt+R',
-        iconOnly: true,
-        fold: 5,
-        onSelect: () => revealResult(projectId, record),
-      },
+      ...(appCapabilities().canOpenFolders
+        ? [
+            {
+              label: '폴더에서 보기',
+              icon: 'folder' as const,
+              group: 'file' as const,
+              accessKey: 'E',
+              shortcut: 'Shift+Alt+R',
+              iconOnly: true,
+              fold: 5,
+              onSelect: () => revealResult(projectId, record),
+            },
+          ]
+        : []),
       {
         label: '이 결과 삭제',
         icon: 'trash',

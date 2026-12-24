@@ -95,6 +95,21 @@ export class Exporter {
     return filePath;
   }
 
+  async buildImageAs(
+    projectId: string,
+    generationId: string,
+    suggestedName: string,
+    quality: number,
+    format: ExportRequest['format'] = 'png',
+  ): Promise<{ filename: string; data: Buffer }> {
+    const record = await this.library.findGeneration(projectId, generationId);
+    const source = await fs.readFile(await this.library.resolveProjectReal(projectId, record.file));
+    return {
+      filename: `${sanitizeFilenameStem(suggestedName)}.${format}`,
+      data: await convertImage(source, format, quality),
+    };
+  }
+
   async saveImageAs(
     projectId: string,
     generationId: string,
@@ -113,12 +128,18 @@ export class Exporter {
     return filePath;
   }
 
+  async buildSheet(request: SheetExportRequest): Promise<{ filename: string; data: Buffer }> {
+    return {
+      filename: `${sanitizeFilenameStem(request.name)}_${dateStamp()}.${request.format}`,
+      data: await convertImage(Buffer.from(request.png), request.format, request.quality),
+    };
+  }
+
   async exportSheet(request: SheetExportRequest): Promise<string | null> {
-    const filePath = await this.pickSavePath(
-      '한 장으로 모은 이미지 저장',
-      `${sanitizeFilenameStem(request.name)}_${dateStamp()}.${request.format}`,
-      [{ name: request.format.toUpperCase(), extensions: [request.format] }],
-    );
+    const built = await this.buildSheet(request);
+    const filePath = await this.pickSavePath('한 장으로 모은 이미지 저장', built.filename, [
+      { name: request.format.toUpperCase(), extensions: [request.format] },
+    ]);
     if (!filePath) return null;
     await atomicWrite(
       filePath,
@@ -132,6 +153,39 @@ export class Exporter {
     return toPngWithText(
       await fs.readFile(await this.library.resolveProjectReal(projectId, record.file)),
     );
+  }
+
+  async buildImagesZip(
+    request: Omit<ExportRequest, 'mode'>,
+  ): Promise<{ filename: string; data: Buffer; count: number }> {
+    if (!request.items.length) throw new Error('내보낼 이미지가 없습니다.');
+    const records = await this.library.listGenerations(request.projectId);
+    const byId = new Map(records.map((record) => [record.id, record]));
+    const items = request.items.map((item) => {
+      const record = byId.get(item.generationId);
+      if (!record) throw new Error(`생성 기록을 찾을 수 없습니다: ${item.name}`);
+      return { ...item, record };
+    });
+    const names = exportFileNames(
+      items.map((item) => item.name),
+      request.format,
+    );
+    const stem = sanitizeFilenameStem(request.name);
+    const files: Record<string, [Uint8Array, { level: 0 }]> = {};
+    for (let index = 0; index < items.length; index += 1) {
+      const source = await fs.readFile(
+        await this.library.resolveProjectReal(request.projectId, items[index].record.file),
+      );
+      files[names[index]] = [
+        await exportImage(source, request.format, request.quality, request.processing),
+        { level: 0 },
+      ];
+    }
+    return {
+      filename: `${stem}_${dateStamp()}.zip`,
+      data: Buffer.from(zipSync(files)),
+      count: items.length,
+    };
   }
 
   async exportImages(request: ExportRequest): Promise<ExportResult> {
@@ -198,6 +252,13 @@ export class Exporter {
       : undefined;
   }
 
+  async buildReferenceJson(reference: Reference): Promise<{ filename: string; data: unknown }> {
+    return {
+      filename: `${sanitizeFilenameStem(`${reference.name}__reference`)}.json`,
+      data: exportReference(reference, await this.imagesOf(reference)),
+    };
+  }
+
   async exportReference(reference: Reference): Promise<string | null> {
     return this.saveJson(
       exportReference(reference, await this.imagesOf(reference)),
@@ -224,6 +285,14 @@ export class Exporter {
   }
 
   /** 인페인트 이미지는 포함하고 생성 결과는 뺀다. */
+  async buildLibraryJson(library: LibraryData): Promise<{ filename: string; data: unknown }> {
+    const { images, pictures } = await this.mediaOf(library);
+    return {
+      filename: `전체백업_${dateStamp()}.json`,
+      data: exportLibrary(library, images, pictures),
+    };
+  }
+
   async exportLibrary(library: LibraryData): Promise<string | null> {
     const { images, pictures } = await this.mediaOf(library);
     return this.saveJson(
@@ -233,8 +302,10 @@ export class Exporter {
     );
   }
 
-  /** 결과 기록의 `file`은 묶음 안 경로로 바꾼다. */
-  async exportProjectPackage(request: ProjectPackageRequest): Promise<string | null> {
+  async writeProjectPackageTo(
+    request: ProjectPackageRequest,
+    filePath: string,
+  ): Promise<{ filename: string }> {
     const part = projectLibrary(request.library, request.projectId);
     const records = await this.library.listGenerations(request.projectId);
     const byId = new Map(records.map((record) => [record.id, record]));
@@ -261,12 +332,6 @@ export class Exporter {
         ? { comboFavorites: filteredComboFavorites }
         : {}),
     };
-    const filePath = await this.pickSavePath(
-      '작업 내보내기 (이미지 포함)',
-      `${sanitizeFilenameStem(part.projects[0].name)}_${dateStamp()}.tar`,
-      [{ name: 'NAI RICE 작업 묶음', extensions: ['tar'] }],
-    );
-    if (!filePath) return null;
     const { images, pictures } = await this.mediaOf(part);
     await writeTar(filePath, async (writer) => {
       const results = [];
@@ -291,23 +356,32 @@ export class Exporter {
       const manifest = { ...exportProject(part, images, pictures), results };
       await writer.add('project.json', Buffer.from(JSON.stringify(manifest, null, 2)));
     });
+    return { filename: `${sanitizeFilenameStem(part.projects[0].name)}_${dateStamp()}.tar` };
+  }
+
+  /** 결과 기록의 `file`은 묶음 안 경로로 바꾼다. */
+  async exportProjectPackage(request: ProjectPackageRequest): Promise<string | null> {
+    const part = projectLibrary(request.library, request.projectId);
+    const filePath = await this.pickSavePath(
+      '작업 내보내기 (이미지 포함)',
+      `${sanitizeFilenameStem(part.projects[0].name)}_${dateStamp()}.tar`,
+      [{ name: 'NAI RICE 작업 묶음', extensions: ['tar'] }],
+    );
+    if (!filePath) return null;
+    await this.writeProjectPackageTo(request, filePath);
     return filePath;
   }
 
-  /** SD Studio 프로젝트 백업 구성: project.json, outs/<씬 이름>/<파일>. 대표 이미지는 씬의 `mains`. */
-  async exportSDStudioPackage(request: SDStudioPackageRequest): Promise<string | null> {
+  async writeSDStudioPackageTo(
+    request: SDStudioPackageRequest,
+    filePath: string,
+  ): Promise<{ filename: string }> {
     const records = await this.library.listGenerations(request.projectId);
     const byId = new Map(records.map((record) => [record.id, record]));
     const picked = request.generationIds.flatMap((id) => {
       const record = byId.get(id);
       return record && request.sceneNames[record.emotionId] ? [record] : [];
     });
-    const filePath = await this.pickSavePath(
-      'SD Studio 프로젝트로 내보내기 (이미지 포함)',
-      `${sanitizeFilenameStem(request.name)} (SD Studio)_${dateStamp()}.tar`,
-      [{ name: 'SD Studio 프로젝트 백업', extensions: ['tar'] }],
-    );
-    if (!filePath) return null;
     const scenes = (request.project.scenes ?? {}) as Record<string, Record<string, unknown>>;
     const files = new Map<string, string[]>();
     const exported = new Map<string, string>();
@@ -353,7 +427,31 @@ export class Exporter {
         Buffer.from(JSON.stringify({ ...request.project, scenes }, null, 2)),
       );
     });
+    return { filename: `${sanitizeFilenameStem(request.name)} (SD Studio)_${dateStamp()}.tar` };
+  }
+
+  /** SD Studio 프로젝트 백업 구성: project.json, outs/<씬 이름>/<파일>. 대표 이미지는 씬의 `mains`. */
+  async exportSDStudioPackage(request: SDStudioPackageRequest): Promise<string | null> {
+    const filePath = await this.pickSavePath(
+      'SD Studio 프로젝트로 내보내기 (이미지 포함)',
+      `${sanitizeFilenameStem(request.name)} (SD Studio)_${dateStamp()}.tar`,
+      [{ name: 'SD Studio 프로젝트 백업', extensions: ['tar'] }],
+    );
+    if (!filePath) return null;
+    await this.writeSDStudioPackageTo(request, filePath);
     return filePath;
+  }
+
+  async buildProjectJson(
+    library: LibraryData,
+    projectId: string,
+  ): Promise<{ filename: string; data: unknown }> {
+    const part = projectLibrary(library, projectId);
+    const { images, pictures } = await this.mediaOf(part);
+    return {
+      filename: `${sanitizeFilenameStem(part.projects[0].name)}.json`,
+      data: exportProject(part, images, pictures),
+    };
   }
 
   async exportProject(library: LibraryData, projectId: string): Promise<string | null> {

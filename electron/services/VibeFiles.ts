@@ -185,28 +185,36 @@ export class VibeFiles {
     );
   }
 
-  /** 하나면 `.naiv4vibe`, 여럿이면 `.naiv4vibeBundle`. */
-  async export(vibes: Vibe[]): Promise<string | null> {
+  async buildExport(vibes: Vibe[]): Promise<{ filename: string; content: string } | null> {
     if (!vibes.length) return null;
     const documents = [];
     for (const vibe of vibes) documents.push(await this.document(vibe));
     const bundle = documents.length > 1;
     const extension = bundle ? 'naiv4vibeBundle' : 'naiv4vibe';
+    const stem = sanitizeFilenameStem(bundle ? `바이브 ${documents.length}개` : vibes[0].name);
+    return {
+      filename: `${stem}.${extension}`,
+      content: `${JSON.stringify(bundle ? buildVibeBundle(documents) : documents[0], null, 2)}\n`,
+    };
+  }
+
+  /** 하나면 `.naiv4vibe`, 여럿이면 `.naiv4vibeBundle`. */
+  async export(vibes: Vibe[]): Promise<string | null> {
+    const built = await this.buildExport(vibes);
+    if (!built) return null;
+    const bundle = built.filename.endsWith('.naiv4vibeBundle');
+    const extension = bundle ? 'naiv4vibeBundle' : 'naiv4vibe';
     const exportsDir = path.join(this.library.root, 'exports');
     await fs.mkdir(exportsDir, { recursive: true });
-    const stem = sanitizeFilenameStem(bundle ? `바이브 ${documents.length}개` : vibes[0].name);
     const result = await this.dialog.showSaveDialog({
       title: '바이브 내보내기',
-      defaultPath: path.join(exportsDir, `${stem}.${extension}`),
+      defaultPath: path.join(exportsDir, built.filename),
       filters: [
         { name: bundle ? 'NovelAI 바이브 묶음' : 'NovelAI 바이브', extensions: [extension] },
       ],
     });
     if (result.canceled || !result.filePath) return null;
-    await atomicWrite(
-      result.filePath,
-      `${JSON.stringify(bundle ? buildVibeBundle(documents) : documents[0], null, 2)}\n`,
-    );
+    await atomicWrite(result.filePath, built.content);
     return result.filePath;
   }
 }

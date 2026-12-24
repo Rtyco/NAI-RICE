@@ -12,7 +12,7 @@ import { rangeBetween } from '../../components/useBoxSelection';
 import { FREE_PROJECT_ID } from '../../../core/model/defaults';
 import { cleanupTargets } from '../../../core/model/resultCleanup';
 import { Card, NumberField } from '../../components/ui';
-import { fileApi, libraryApi, queueApi, storageApi } from '../../desktop';
+import { appCapabilities, fileApi, libraryApi, queueApi, storageApi } from '../../desktop';
 import { importFromPicker } from '../../importers';
 import { formatBytes } from '../../lib/bytes';
 import { deleteProject } from '../../projectOps';
@@ -368,13 +368,15 @@ export function StorageTab() {
       <Card title="작업 폴더">
         <div className="path-row">
           <code>{root}</code>
-          <button
-            onClick={() =>
-              void run('폴더를 여는 중', () => libraryApi().openInExplorer({ kind: 'root' }))
-            }
-          >
-            폴더 열기
-          </button>
+          {appCapabilities().canOpenFolders && (
+            <button
+              onClick={() =>
+                void run('폴더를 여는 중', () => libraryApi().openInExplorer({ kind: 'root' }))
+              }
+            >
+              폴더 열기
+            </button>
+          )}
         </div>
         {location?.movable && (
           <div className="button-row">
@@ -496,22 +498,42 @@ export function StorageTab() {
         )}
       </Card>
       <Card title="앱 캐시 · 생성 큐">
-        <div className="storage-line">
-          <span>
-            화면 캐시 <b>{usage ? formatBytes(usage.app.cache) : '…'}</b>
-          </span>
-          <button
-            onClick={() =>
-              void run('캐시를 비우는 중', async () => {
-                const freed = await storageApi().clearAppCache();
-                toast(`캐시 ${formatBytes(freed)}를 비웠습니다.`);
-                refresh();
-              })
-            }
-          >
-            캐시 비우기
-          </button>
-        </div>
+        {appCapabilities().runtime === 'electron' ? (
+          <div className="storage-line">
+            <span>
+              화면 캐시 <b>{usage ? formatBytes(usage.app.cache) : '…'}</b>
+            </span>
+            <button
+              onClick={() =>
+                void run('캐시를 비우는 중', async () => {
+                  const freed = await storageApi().clearAppCache();
+                  toast(`캐시 ${formatBytes(freed)}를 비웠습니다.`);
+                  refresh();
+                })
+              }
+            >
+              캐시 비우기
+            </button>
+          </div>
+        ) : (
+          <div className="storage-line">
+            <span>
+              서버 휴지통 (.trash) <b>{usage ? formatBytes(usage.app.trash ?? 0) : '…'}</b>
+            </span>
+            <button
+              disabled={!usage?.app.trash}
+              onClick={() =>
+                void run('휴지통을 비우는 중', async () => {
+                  const freed = (await storageApi().emptyTrash?.()) ?? 0;
+                  toast(`휴지통 ${formatBytes(freed)}를 비웠습니다.`);
+                  refresh();
+                })
+              }
+            >
+              휴지통 비우기
+            </button>
+          </div>
+        )}
         <div className="storage-line">
           <span>
             생성 큐 기록 <b>{usage ? formatBytes(usage.app.queue) : '…'}</b>

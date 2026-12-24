@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, net, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, net, safeStorage, session, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { toGenerationSummary } from '../src/core/model/generationSummary';
@@ -24,6 +24,7 @@ import { QueueNotifier } from './services/QueueNotifier';
 import { TokenVault } from './services/TokenVault';
 import { UpdateChecker } from './services/UpdateChecker';
 import { VibeFiles } from './services/VibeFiles';
+import { WorkspaceLock } from '../src/server/WorkspaceLock';
 import { readLocation, writeLocation } from './services/WorkspaceLocation';
 import { WorkspaceMover } from './services/WorkspaceMover';
 import { WorkspaceShell } from './services/WorkspaceShell';
@@ -89,9 +90,11 @@ async function createServices(): Promise<AppServices> {
   const userData = app.getPath('userData');
   const provider = new NovelAIProvider();
   const library = new Library(await workspaceRoot(userData), app.getVersion());
+  const workspaceLock = new WorkspaceLock(library.root, 'electron');
+  await workspaceLock.acquire();
   const settings = () => library.settings ?? DEFAULT_SETTINGS;
   const account = new AccountService(
-    new TokenVault(userData),
+    new TokenVault(userData, safeStorage),
     provider,
     (status) => broadcast('token:status', status),
     () => settings().accountRotation,
@@ -159,6 +162,7 @@ async function createServices(): Promise<AppServices> {
   return {
     version: app.getVersion(),
     library,
+    workspaceLock,
     workspace: new WorkspaceShell(library, shell),
     exporter: new Exporter(library, dialog),
     files: new FilePicker(dialog),
@@ -241,6 +245,7 @@ app
     services.account.startAutoRefresh(anyWindowVisible);
     app.on('before-quit', () => {
       void services.mcp.stop();
+      void services.workspaceLock.release();
     });
     void cleanUpLeftovers(services);
     app.on('activate', () => {

@@ -1,0 +1,18 @@
+{
+  "name": "NAI RICE",
+  "short_name": "NAI RICE",
+  "description": "캐릭터 씬 이미지 생성·관리 도구",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#070c15",
+  "theme_color": "#0c1424",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
