@@ -388,6 +388,7 @@
 .app-shell.peek-left .prompt-panel.stage-hidden,
 .app-shell.peek-left .library-list.stage-hidden,
 .app-shell.peek-right .history-panel.stage-hidden,
+.app-shell.peek-right .mcp-activity-panel.stage-hidden,
 .app-shell.peek-right .detail-body.side-hidden > .detail-side,
 .app-shell.peek-right .canvas-view.side-hidden > .canvas-settings {
   display: flex;
@@ -417,6 +418,11 @@
   right: 0;
   z-index: 46;
   width: var(--history-panel-width, 220px);
+}
+.app-shell.peek-right .mcp-activity-panel.stage-hidden {
+  right: 0;
+  z-index: 46;
+  width: var(--mcp-activity-width, 320px);
 }
 .app-shell.peek-right .detail-body.side-hidden > .detail-side,
 .app-shell.peek-right .canvas-view.side-hidden > .canvas-settings {

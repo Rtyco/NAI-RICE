@@ -1,13 +1,16 @@
 import { useEffect } from 'react';
+import { PanelResizer } from '../../components/PanelResizer';
+import { historyShownOf, promptPanelStageOf, useLayout } from '../../layout';
 import { resolveMcpProjectId, selectMcpProject, useMcpStore } from '../../mcpStore';
 import { useStore } from '../../store';
 import { McpActivityFeed } from './McpActivityFeed';
-import { McpControlBar } from './McpControlBar';
 import { McpLeftPanel } from './McpLeftPanel';
 import { McpProjectStage } from './McpProjectStage';
 
+/** 일반 모드의 `PromptPanelLayout`과 같은 3열(왼쪽 F7 · 가운데 · 오른쪽 F8) 리사이즈/접기 구조를 쓴다. */
 export function McpWorkspaceView() {
-  const error = useMcpStore((state) => state.status.error);
+  const leftStage = useLayout(promptPanelStageOf);
+  const rightCollapsed = useLayout((state) => !historyShownOf(state));
   const selectedProjectId = useMcpStore((state) => state.selectedProjectId);
   const projects = useStore((state) => state.library!.projects);
 
@@ -23,14 +26,14 @@ export function McpWorkspaceView() {
   }, [activeProjectId, selectedProjectId]);
 
   return (
-    <section className="mcp-workspace">
-      <McpControlBar />
-      {error && <div className="missing-banner">⚠ MCP 서버 오류: {error}</div>}
-      <div className="mcp-body">
-        <McpLeftPanel activeProjectId={activeProjectId} />
-        <McpProjectStage projectId={activeProjectId} />
-        <McpActivityFeed />
-      </div>
-    </section>
+    <div
+      className={`prompt-panel-view mcp-workspace-view panel-${leftStage} ${rightCollapsed ? 'history-collapsed' : ''}`}
+    >
+      <McpLeftPanel />
+      {leftStage === 'open' && <PanelResizer panel="prompt-panel" />}
+      <McpProjectStage projectId={activeProjectId} />
+      <McpActivityFeed />
+      {!rightCollapsed && <PanelResizer panel="mcp-activity" />}
+    </div>
   );
 }

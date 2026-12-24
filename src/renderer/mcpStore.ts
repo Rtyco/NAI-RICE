@@ -9,6 +9,7 @@ import {
 import { mcpEndpointUrl } from '../core/ai/mcpConfig';
 import { mcpApi } from './desktop';
 import { setWorkspaceMode, useLayout } from './layout';
+import { confirmMcpRiskWarning } from './mcpWarning';
 import {
   applyExternalLibrary,
   errorMessage,
@@ -125,7 +126,23 @@ export function selectMcpClient(client: McpClientKind): void {
   saveUiState(MCP_CLIENT_KEY, client);
 }
 
+export async function enterMcpMode(): Promise<boolean> {
+  if (useLayout.getState().workspaceMode === 'mcp') return true;
+  if (!(await confirmMcpRiskWarning())) return false;
+  setWorkspaceMode('mcp');
+  return true;
+}
+
+export async function toggleMcpWorkspaceMode(): Promise<void> {
+  if (useLayout.getState().workspaceMode === 'mcp') {
+    setWorkspaceMode('normal');
+    return;
+  }
+  await enterMcpMode();
+}
+
 export async function startMcpServer(port?: number): Promise<boolean> {
+  if (!(await confirmMcpRiskWarning())) return false;
   set({ busy: true });
   try {
     const status = await mcpApi().mcpStart(port);

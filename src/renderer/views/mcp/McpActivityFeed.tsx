@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { McpActivityEntry, McpActivityKind } from '../../../core/ai/types';
 import { isActive } from '../../../core/jobs/JobLifecycle';
 import { Icon } from '../../components/Icon';
+import { historyShownOf, toggleHistory, useLayout } from '../../layout';
 import {
   clearMcpActivities,
   openMcpExportFolder,
@@ -31,7 +32,12 @@ function formatTime(iso: string): string {
   });
 }
 
+/** 오른쪽 보조 패널(F8). 일반 모드의 히스토리 패널과 같은 46px 머리줄·접기·가장자리 보기 규칙을 쓴다. */
 export function McpActivityFeed() {
+  const collapsed = useLayout((state) => !historyShownOf(state));
+  const peeking = useLayout(
+    (state) => state.peek === 'right' && (!state.peekPart || state.peekPart === 'history'),
+  );
   const activities = useMcpStore((state) => state.activities);
   const queue = useStore((state) => state.queue);
   const [filter, setFilter] = useState<'all' | 'changes'>('all');
@@ -44,43 +50,53 @@ export function McpActivityFeed() {
   const toggleDetail = (id: string) =>
     setExpanded((current) => ({ ...current, [id]: !current[id] }));
 
+  if (collapsed && !peeking) return null;
+
   return (
-    <aside className="mcp-activity">
-      <header className="mcp-panel-head">
-        <span className="mcp-panel-title">
-          <b>MCP 활동</b>
-          <span className="mcp-count">{visible.length}</span>
-        </span>
-        <div className="mcp-activity-controls">
-          <div className="segmented compact" role="group" aria-label="활동 필터">
-            <button
-              type="button"
-              className={filter === 'all' ? 'active' : ''}
-              onClick={() => setFilter('all')}
-            >
-              전체
-            </button>
-            <button
-              type="button"
-              className={filter === 'changes' ? 'active' : ''}
-              onClick={() => setFilter('changes')}
-            >
-              변경·생성
-            </button>
-          </div>
-          {activities.length > 0 && (
-            <button
-              type="button"
-              className="icon-button"
-              title="활동 기록 비우기"
-              aria-label="활동 기록 비우기"
-              onClick={() => void clearMcpActivities()}
-            >
-              <Icon name="clear-list" size={14} />
-            </button>
-          )}
+    <aside
+      className={`history-panel mcp-activity-panel ${collapsed ? 'stage-hidden' : ''}`}
+      aria-label="MCP 활동"
+    >
+      <button
+        type="button"
+        className="history-head"
+        title="MCP 활동 접기 (F8)"
+        onClick={toggleHistory}
+      >
+        <b>MCP 활동</b>
+        <small>{visible.length}</small>
+        <Icon name="chevron" size={16} />
+      </button>
+
+      <div className="mcp-activity-bar">
+        <div className="segmented compact" role="group" aria-label="활동 필터">
+          <button
+            type="button"
+            className={filter === 'all' ? 'active' : ''}
+            onClick={() => setFilter('all')}
+          >
+            전체
+          </button>
+          <button
+            type="button"
+            className={filter === 'changes' ? 'active' : ''}
+            onClick={() => setFilter('changes')}
+          >
+            변경·생성
+          </button>
         </div>
-      </header>
+        {activities.length > 0 && (
+          <button
+            type="button"
+            className="icon-button"
+            title="활동 기록 비우기"
+            aria-label="활동 기록 비우기"
+            onClick={() => void clearMcpActivities()}
+          >
+            <Icon name="clear-list" size={14} />
+          </button>
+        )}
+      </div>
 
       <div className="mcp-activity-list">
         {visible.length ? (

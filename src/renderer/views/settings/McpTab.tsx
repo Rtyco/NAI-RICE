@@ -8,6 +8,7 @@ import {
   stopMcpServer,
   useMcpStore,
 } from '../../mcpStore';
+import { confirmMcpRiskWarning, resetMcpRiskSessionAck } from '../../mcpWarning';
 import { useLibrary } from '../../store';
 import { patchSettings } from './patchSettings';
 
@@ -23,6 +24,38 @@ export function McpTab() {
 
   return (
     <>
+      <Card
+        title="주의 사항"
+        actions={
+          <button
+            type="button"
+            className="with-icon"
+            onClick={() => void confirmMcpRiskWarning({ force: true })}
+          >
+            <Icon name="shield" size={14} /> 주의 사항 보기
+          </button>
+        }
+      >
+        <div className="mcp-risk-banner">
+          <p>
+            <b>외부 AI 학습 위험:</b> 로컬 AI가 아닌 외부 AI에 MCP를 연결하면 프롬프트·캐릭터
+            설정·이미지 썸네일이 해당 서비스 정책에 따라 학습에 쓰일 수 있습니다.
+          </p>
+          <p>
+            <b>계정 이용 제한(밴) 위험:</b> 외부 AI 에이전트 연동이나 자동·반복 요청은 연결한 AI
+            서비스 또는 NovelAI 측 정책 위반으로 계정이 제한될 수 있습니다.
+          </p>
+        </div>
+        <Toggle
+          label="MCP 모드 진입·서버 시작 시 주의 사항 경고 표시"
+          checked={!mcp.hideRiskWarning}
+          onChange={(show) => {
+            if (show) resetMcpRiskSessionAck();
+            patch({ hideRiskWarning: !show });
+          }}
+        />
+      </Card>
+
       <Card
         title="로컬 MCP 서버 (127.0.0.1)"
         subtitle={status.running ? `실행 중 · ${status.url}` : '중지됨'}
@@ -42,8 +75,15 @@ export function McpTab() {
           label="앱 시작 시 로컬 MCP 서버 자동 실행"
           checked={mcp.enabled}
           onChange={(enabled) => {
-            patch({ enabled });
-            if (enabled && !status.running) void startMcpServer(mcp.port);
+            if (!enabled) {
+              patch({ enabled: false });
+              return;
+            }
+            void confirmMcpRiskWarning().then((ok) => {
+              if (!ok) return;
+              patch({ enabled: true });
+              if (!status.running) void startMcpServer(mcp.port);
+            });
           }}
         />
         <div className="two-column-fields">

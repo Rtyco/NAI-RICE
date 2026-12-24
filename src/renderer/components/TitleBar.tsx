@@ -10,7 +10,7 @@ import {
   useLayout,
   workspaceModeOf,
 } from '../layout';
-import { useMcpStore } from '../mcpStore';
+import { enterMcpMode, useMcpStore } from '../mcpStore';
 import { run, setSettingsOpen, useStore, type StoreState } from '../store';
 import { openCommandPalette } from './commandPaletteStore';
 import { Icon } from './Icon';
@@ -50,20 +50,23 @@ export function TitleBar() {
   const mcpPort = useMcpStore((state) => state.status.port);
   const mcpError = useMcpStore((state) => state.status.error);
   const unreadMcp = useMcpStore((state) => state.unreadCount);
-  const displayLocation = workspaceMode === 'mcp' ? 'MCP 모드' : location;
+  const mcpProjectId = useMcpStore((state) => state.selectedProjectId);
+  const mcpProjectName = useStore(
+    (state) => state.library?.projects.find((item) => item.id === mcpProjectId)?.name,
+  );
+  const displayLocation =
+    workspaceMode === 'mcp' ? ['MCP', mcpProjectName].filter(Boolean).join(' › ') : location;
   return (
     <div className="titlebar">
-      {workspaceMode === 'normal' && (
-        <button
-          className="icon-button titlebar-toggle"
-          title={stageTitle('사이드바', 'sidebarStage', sidebar, 'Ctrl+B')}
-          aria-label={stageTitle('사이드바', 'sidebarStage', sidebar)}
-          data-panel-toggle
-          onClick={cycleSidebar}
-        >
-          <Icon name="sidebar" size={16} />
-        </button>
-      )}
+      <button
+        className="icon-button titlebar-toggle"
+        title={stageTitle('사이드바', 'sidebarStage', sidebar, 'Ctrl+B')}
+        aria-label={stageTitle('사이드바', 'sidebarStage', sidebar)}
+        data-panel-toggle
+        onClick={cycleSidebar}
+      >
+        <Icon name="sidebar" size={16} />
+      </button>
       <strong className="titlebar-brand">NAI RICE</strong>
       {update?.newer ? (
         <button
@@ -91,7 +94,7 @@ export function TitleBar() {
           className={workspaceMode === 'mcp' ? 'active' : ''}
           aria-pressed={workspaceMode === 'mcp'}
           title={`MCP 모드 · ${mcpRunning ? `실행 중 (:${mcpPort})` : '중지됨'} (Ctrl+Shift+M)`}
-          onClick={() => setWorkspaceMode('mcp')}
+          onClick={() => void enterMcpMode()}
         >
           <span className={`mcp-dot ${mcpRunning ? 'running' : mcpError ? 'error' : ''}`} />
           <span>MCP</span>
@@ -125,17 +128,15 @@ export function TitleBar() {
         <kbd className="titlebar-kbd">Ctrl+K</kbd>
       </button>
       <div className="titlebar-actions">
-        {workspaceMode === 'normal' && (
-          <button
-            className={`titlebar-action ${focusing ? 'active' : ''}`}
-            title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}
-            aria-label="집중 모드"
-            aria-pressed={focusing}
-            onClick={toggleFocusMode}
-          >
-            <Icon name={focusing ? 'focus-exit' : 'focus'} size={16} />
-          </button>
-        )}
+        <button
+          className={`titlebar-action ${focusing ? 'active' : ''}`}
+          title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}
+          aria-label="집중 모드"
+          aria-pressed={focusing}
+          onClick={toggleFocusMode}
+        >
+          <Icon name={focusing ? 'focus-exit' : 'focus'} size={16} />
+        </button>
         <button
           className="titlebar-action"
           title="작업 폴더 열기"

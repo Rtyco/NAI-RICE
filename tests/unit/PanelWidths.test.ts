@@ -35,6 +35,7 @@ describe('창에 맞춘 패널 폭', () => {
     'prompt-panel': 600,
     'side-panel': 640,
     'history-panel': 420,
+    'mcp-activity': 520,
   };
   const detail = {
     panels: ['sidebar', 'prompt-panel', 'history-panel', 'side-panel'] as const,
@@ -85,5 +86,17 @@ describe('창에 맞춘 패널 폭', () => {
     expect(fitted['library-list']).toBe(60);
     expect(fitted['side-panel']).toBe(460);
     expect(fitted.sidebar).toBe(400);
+  });
+
+  it('MCP 모드 패널(사이드바·연결·활동)도 가운데 최소 폭을 남기고 줄인다', () => {
+    const mcpPanels: PanelWidthsModule.ShownPanels = {
+      panels: ['sidebar', 'prompt-panel', 'mcp-activity'],
+      fixed: 0,
+    };
+    const fitted = widths.fitWidths(1280, widest, mcpPanels);
+    const remaining = 1280 - fitted.sidebar - fitted['prompt-panel'] - fitted['mcp-activity'];
+    expect(remaining).toBe(widths.CENTER_MIN);
+    expect(fitted.sidebar).toBe(200);
+    expect(fitted['mcp-activity']).toBe(240);
   });
 });

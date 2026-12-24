@@ -506,6 +506,10 @@ export const mcpSettingsSchema = z.object({
     .boolean()
     .catch(DEFAULT_MCP_SETTINGS.allowGenerate)
     .default(DEFAULT_MCP_SETTINGS.allowGenerate),
+  hideRiskWarning: z
+    .boolean()
+    .catch(DEFAULT_MCP_SETTINGS.hideRiskWarning)
+    .default(DEFAULT_MCP_SETTINGS.hideRiskWarning),
 });
 
 const appSettingsObjectSchema = z.object({

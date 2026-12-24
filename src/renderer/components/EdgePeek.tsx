@@ -21,7 +21,7 @@ const CLOSE_DELAY = 300;
 
 /** 겹쳐 보이는 패널, 가장자리 띠, 그 안에서 연 메뉴 위에서는 닫지 않는다. */
 const KEEP_OPEN =
-  '.edge-peek, .sidebar, .prompt-panel, .library-list, .history-panel, .detail-side, .canvas-settings, .menu-popup, .context-menu, .modal-backdrop';
+  '.edge-peek, .sidebar, .prompt-panel, .library-list, .history-panel, .mcp-activity-panel, .detail-side, .canvas-settings, .menu-popup, .context-menu, .modal-backdrop';
 
 /** 띠는 숨긴 패널이 있던 자리의 바깥 끝에 둔다. 보이는 사이드바·히스토리 위에는 두지 않는다. */
 function edges(
@@ -29,9 +29,11 @@ function edges(
   sidePanel: boolean,
   state: LayoutState,
 ): { left?: string; right?: string } {
-  const results = kind === 'project' || kind === 'free';
-  const leftHidden =
-    kind === 'library'
+  const mcp = state.workspaceMode === 'mcp';
+  const results = mcp || kind === 'project' || kind === 'free';
+  const leftHidden = mcp
+    ? promptPanelStageOf(state) === 'hidden'
+    : kind === 'library'
       ? libraryListStageOf(state) === 'hidden'
       : results && promptPanelStageOf(state) === 'hidden';
   const sidebar = sidebarStageOf(state);
@@ -42,7 +44,7 @@ function edges(
     left = sidebar === 'icons' ? '60px' : 'calc(var(--sidebar-column, 240px) + 4px)';
   let right: string | undefined;
   if (results && !historyShownOf(state)) right = '0px';
-  else if (sidePanel && !sidePanelShownOf(state))
+  else if (!mcp && sidePanel && !sidePanelShownOf(state))
     right = kind === 'library' ? '0px' : 'calc(var(--history-panel-column, 220px) + 4px)';
   return { left, right };
 }

@@ -15,6 +15,8 @@ export type McpSettings = {
   allowWrite: boolean;
   /** 끄면 생성 큐 등록 도구를 막는다. */
   allowGenerate: boolean;
+  /** 켜면 MCP 모드 진입·서버 시작 시 학습·계정 제한 경고 창을 건너뛴다. */
+  hideRiskWarning: boolean;
 };
 
 export const DEFAULT_MCP_PORT = 28471;
@@ -27,6 +29,7 @@ export const DEFAULT_MCP_SETTINGS: McpSettings = {
   maxBatchCount: 40,
   allowWrite: true,
   allowGenerate: true,
+  hideRiskWarning: false,
 };
 
 export type McpServerStatus = {

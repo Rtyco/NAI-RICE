@@ -68,6 +68,14 @@ export const PANELS = {
     max: 420,
     side: 'right',
   },
+  'mcp-activity': {
+    variable: '--mcp-activity-width',
+    column: '--mcp-activity-column',
+    initial: 320,
+    min: 240,
+    max: 520,
+    side: 'right',
+  },
 } satisfies Record<string, PanelSpec>;
 
 export type PanelId = keyof typeof PANELS;
@@ -104,6 +112,7 @@ export const CENTER_MIN = 320;
 const YIELD_ORDER: PanelId[] = [
   'sidebar',
   'history-panel',
+  'mcp-activity',
   'library-list',
   'prompt-panel',
   'side-panel',
@@ -145,6 +154,11 @@ function shownPanels(): ShownPanels {
   const panels: PanelId[] = [];
   const sidebar = sidebarStageOf(layout);
   if (sidebar === 'open') panels.push('sidebar');
+  if (layout.workspaceMode === 'mcp') {
+    if (promptPanelStageOf(layout) === 'open') panels.push('prompt-panel');
+    if (historyShownOf(layout)) panels.push('mcp-activity');
+    return { panels, fixed: sidebar === 'icons' ? 60 : 0 };
+  }
   if (state.view.kind === 'library') {
     if (libraryListStageOf(layout) === 'open') panels.push('library-list');
   } else if (state.view.kind === 'project' || state.view.kind === 'free') {

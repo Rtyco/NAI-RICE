@@ -14,11 +14,10 @@ import {
   toggleFocusMode,
   toggleHistory,
   toggleTopBar,
-  toggleWorkspaceMode,
   useLayout,
   workspaceModeOf,
 } from '../layout';
-import { startMcpServer, stopMcpServer, useMcpStore } from '../mcpStore';
+import { startMcpServer, stopMcpServer, toggleMcpWorkspaceMode, useMcpStore } from '../mcpStore';
 import { queueCommands } from '../queueSummary';
 import { SECTIONS } from '../sections';
 import {
@@ -100,7 +99,7 @@ function CommandPalette() {
         shortcut: 'Ctrl+Shift+M',
         keywords: 'mcp normal workspace mode 전환',
         icon: 'mcp',
-        run: toggleWorkspaceMode,
+        run: () => void toggleMcpWorkspaceMode(),
       },
       {
         id: 'mcp-server-toggle',

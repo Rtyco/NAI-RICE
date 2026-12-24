@@ -30,7 +30,8 @@ import {
 } from '../projectOps';
 import { generateProjects } from '../actions';
 import { SECTIONS } from '../sections';
-import { sidebarStageOf, useLayout } from '../layout';
+import { setWorkspaceMode, sidebarStageOf, useLayout, workspaceModeOf } from '../layout';
+import { selectMcpProject, useMcpStore } from '../mcpStore';
 import {
   openFree,
   openLibrary,
@@ -269,6 +270,9 @@ export function Sidebar() {
   );
   const view = useStore((state) => state.view);
   const queue = useStore((state) => state.queue);
+  const workspaceMode = useLayout(workspaceModeOf);
+  const mcpProjectId = useMcpStore((state) => state.selectedProjectId);
+  const mcpTouched = useMcpStore((state) => state.touchedProjects);
   // 숨김 단계에서도 펼친 모습으로 그려 둬야 가장자리 보기가 그대로 보여 준다.
   const collapsed = useLayout((state) => sidebarStageOf(state) === 'icons');
   const sections = useStore((state) => state.sidebarSections);
@@ -315,6 +319,8 @@ export function Sidebar() {
     const picked = !collapsed && selection.isSelected(project.id);
     const busy = active.get(project.id);
     const avatar = avatars[project.id];
+    const isMcp = workspaceMode === 'mcp';
+    const touched = isMcp && Boolean(mcpTouched[project.id]);
     return (
       <ListRow
         key={project.id}
@@ -327,11 +333,21 @@ export function Sidebar() {
           </span>
         }
         subtitle={subtitles[project.id]}
-        badge={busy ? <span className="pill busy">{busy}</span> : null}
+        badge={
+          busy ? (
+            <span className="pill busy">{busy}</span>
+          ) : touched ? (
+            <span className="mcp-touched-dot" title="MCP에서 최근 변경한 작업" />
+          ) : null
+        }
         renameLabel="작업 이름"
         deleteTitle="작업 삭제"
         collapsed={collapsed}
-        active={view.kind === 'project' && view.projectId === project.id}
+        active={
+          isMcp
+            ? mcpProjectId === project.id
+            : view.kind === 'project' && view.projectId === project.id
+        }
         dragType={DRAG_TYPE}
         dragging={dragging.includes(project.id)}
         startDrag={(id) => {
@@ -358,7 +374,7 @@ export function Sidebar() {
         }
         picked={picked}
         onPick={(event) => selection.clickItem(event, project.id)}
-        open={() => openProject(project.id)}
+        open={() => (isMcp ? selectMcpProject(project.id) : openProject(project.id))}
         rename={(name) => updateProject(project.id, (current) => ({ ...current, name }))}
         remove={() => void deleteProject(project)}
         menu={{
@@ -389,8 +405,11 @@ export function Sidebar() {
         <nav className="library-nav" aria-label="자유 생성">
           <button
             title={collapsed ? '자유 생성' : undefined}
-            className={view.kind === 'free' ? 'active' : ''}
-            onClick={openFree}
+            className={workspaceMode === 'normal' && view.kind === 'free' ? 'active' : ''}
+            onClick={() => {
+              setWorkspaceMode('normal');
+              openFree();
+            }}
           >
             <Icon name="sparkle" />
             {!collapsed && (
@@ -561,8 +580,17 @@ export function Sidebar() {
                 )
                   .filter(Boolean)
                   .join(' · ')}
-                className={view.kind === 'library' && view.section === section.id ? 'active' : ''}
-                onClick={() => openLibrary(section.id)}
+                className={
+                  workspaceMode === 'normal' &&
+                  view.kind === 'library' &&
+                  view.section === section.id
+                    ? 'active'
+                    : ''
+                }
+                onClick={() => {
+                  setWorkspaceMode('normal');
+                  openLibrary(section.id);
+                }}
               >
                 <Icon name={section.icon} />
                 {!collapsed && (

@@ -58,8 +58,8 @@ function Toasts() {
   const panelShown = useLayout(sidePanelShownOf);
   const historyShown = useLayout(historyShownOf);
   const mcpMode = useLayout(workspaceModeOf) === 'mcp';
-  const besidePanel = !mcpMode && hasPanel && panelShown;
-  const besideHistory = besidePanel && hasHistory && historyShown;
+  const besidePanel = mcpMode ? historyShown : hasPanel && panelShown;
+  const besideHistory = !mcpMode && besidePanel && hasHistory && historyShown;
   return (
     <div
       className={`toast-stack ${besidePanel ? 'beside-panel' : ''} ${besideHistory ? 'beside-history' : ''}`}
@@ -191,13 +191,12 @@ function Welcome() {
 
 /** 패널을 접고 펴도 안의 화면까지 다시 그리지 않게 레이아웃은 바깥 틀만 구독한다. */
 function AppShell({ children }: { children: ReactNode }) {
-  const mode = useLayout(workspaceModeOf);
   const sidebar = useLayout(sidebarStageOf);
   const peek = useLayout((state) => state.peek);
   const peekPart = useLayout((state) => state.peekPart);
   return (
     <main
-      className={`app-shell mode-${mode} sidebar-${sidebar} ${peek ? `peek-${peek}` : ''} ${peekPart ? `peek-only-${peekPart}` : ''}`}
+      className={`app-shell sidebar-${sidebar} ${peek ? `peek-${peek}` : ''} ${peekPart ? `peek-only-${peekPart}` : ''}`}
     >
       {children}
     </main>
@@ -205,12 +204,11 @@ function AppShell({ children }: { children: ReactNode }) {
 }
 
 function SidebarResizer() {
-  const mode = useLayout(workspaceModeOf);
   const open = useLayout((state) => sidebarStageOf(state) === 'open');
-  return mode === 'normal' && open ? <PanelResizer panel="sidebar" /> : null;
+  return open ? <PanelResizer panel="sidebar" /> : null;
 }
 
-function WorkspaceArea({
+function MainWorkspace({
   ready,
   hasLibrary,
   normalContent,
@@ -222,39 +220,20 @@ function WorkspaceArea({
   const mode = useLayout(workspaceModeOf);
   if (mode === 'mcp') {
     return (
-      <div className="main-area">
-        <ErrorBoundary resetKey="mcp">
-          <div className="view-transition" key="mcp">
-            {!ready || !hasLibrary ? (
-              <p className="hint pad">
-                {ready ? '작업 폴더를 열 수 없습니다.' : '작업 폴더를 여는 중…'}
-              </p>
-            ) : (
-              <McpWorkspaceView />
-            )}
-          </div>
-        </ErrorBoundary>
-      </div>
+      <ErrorBoundary resetKey="mcp">
+        <div className="view-transition" key="mcp">
+          {!ready || !hasLibrary ? (
+            <p className="hint pad">
+              {ready ? '작업 폴더를 열 수 없습니다.' : '작업 폴더를 여는 중…'}
+            </p>
+          ) : (
+            <McpWorkspaceView />
+          )}
+        </div>
+      </ErrorBoundary>
     );
   }
-  return (
-    <>
-      {hasLibrary ? <Sidebar /> : <aside className="sidebar" />}
-      <SidebarResizer />
-      <div className="main-area">{normalContent}</div>
-    </>
-  );
-}
-
-function NormalOverlays() {
-  const mode = useLayout(workspaceModeOf);
-  if (mode !== 'normal') return null;
-  return (
-    <>
-      <EdgePeek />
-      <FloatingPalette />
-    </>
-  );
+  return <>{normalContent}</>;
 }
 
 export default function App() {
@@ -305,41 +284,46 @@ export default function App() {
     <>
       <TitleBar />
       <AppShell>
-        <WorkspaceArea
-          ready={ready}
-          hasLibrary={hasLibrary}
-          normalContent={
-            <ErrorBoundary resetKey={viewKey}>
-              <div className="view-transition" key={transitionKey}>
-                {!ready || !hasLibrary ? (
-                  <p className="hint pad">
-                    {ready ? '작업 폴더를 열 수 없습니다.' : '작업 폴더를 여는 중…'}
-                  </p>
-                ) : view.kind === 'project' && projectExists ? (
-                  <PromptPanelLayout
-                    panel={<ProjectPromptPanel projectId={view.projectId} />}
-                    history={<HistoryPanel projectId={view.projectId} />}
-                  >
-                    <ProjectView projectId={view.projectId} />
-                  </PromptPanelLayout>
-                ) : view.kind === 'free' ? (
-                  <PromptPanelLayout
-                    panel={<FreePromptPanel />}
-                    history={<HistoryPanel projectId={FREE_PROJECT_ID} />}
-                  >
-                    <FreeView />
-                  </PromptPanelLayout>
-                ) : view.kind === 'library' ? (
-                  <LibraryView section={view.section} itemId={view.itemId} />
-                ) : (
-                  <Welcome />
-                )}
-              </div>
-            </ErrorBoundary>
-          }
-        />
+        {hasLibrary ? <Sidebar /> : <aside className="sidebar" />}
+        <SidebarResizer />
+        <div className="main-area">
+          <MainWorkspace
+            ready={ready}
+            hasLibrary={hasLibrary}
+            normalContent={
+              <ErrorBoundary resetKey={viewKey}>
+                <div className="view-transition" key={transitionKey}>
+                  {!ready || !hasLibrary ? (
+                    <p className="hint pad">
+                      {ready ? '작업 폴더를 열 수 없습니다.' : '작업 폴더를 여는 중…'}
+                    </p>
+                  ) : view.kind === 'project' && projectExists ? (
+                    <PromptPanelLayout
+                      panel={<ProjectPromptPanel projectId={view.projectId} />}
+                      history={<HistoryPanel projectId={view.projectId} />}
+                    >
+                      <ProjectView projectId={view.projectId} />
+                    </PromptPanelLayout>
+                  ) : view.kind === 'free' ? (
+                    <PromptPanelLayout
+                      panel={<FreePromptPanel />}
+                      history={<HistoryPanel projectId={FREE_PROJECT_ID} />}
+                    >
+                      <FreeView />
+                    </PromptPanelLayout>
+                  ) : view.kind === 'library' ? (
+                    <LibraryView section={view.section} itemId={view.itemId} />
+                  ) : (
+                    <Welcome />
+                  )}
+                </div>
+              </ErrorBoundary>
+            }
+          />
+        </div>
         <QueueBar />
-        <NormalOverlays />
+        <EdgePeek />
+        <FloatingPalette />
         <Toasts />
         {settingsOpen && hasLibrary && <SettingsModal />}
         <DialogHost />
