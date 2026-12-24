@@ -95,6 +95,14 @@ export class McpServer {
     return this.boundPort ?? this.deps.getSettings().port;
   }
 
+  readToken(): Promise<string | undefined> {
+    return this.deps.vault.readMcpToken();
+  }
+
+  ensureToken(): Promise<string> {
+    return this.deps.vault.ensureMcpToken();
+  }
+
   async status(): Promise<McpServerStatus> {
     const vault = await this.deps.vault.getStatus();
     const port = this.activePort;

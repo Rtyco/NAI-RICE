@@ -1,4 +1,5 @@
-export type McpClientKind = 'antigravity' | 'claude-code' | 'cursor' | 'codex' | 'claude-desktop';
+export type McpClientKind =
+  'antigravity' | 'gemini-cli' | 'claude-code' | 'cursor' | 'codex' | 'claude-desktop';
 
 export type McpSettings = {
   /** 앱을 열 때 로컬 MCP 서버를 자동으로 켠다. */
@@ -90,40 +91,66 @@ export type McpToolTestResult = {
   error?: string;
 };
 
+export type McpClientLinkState = 'connected' | 'outdated' | 'not-connected' | 'invalid-file';
+
+export type McpClientInstallStatus = {
+  client: McpClientKind;
+  label: string;
+  shortLabel: string;
+  configPath: string;
+  detected: boolean;
+  state: McpClientLinkState;
+  restartHint: string;
+  error?: string;
+};
+
 export const MCP_CLIENTS: Array<{
   id: McpClientKind;
   label: string;
   shortLabel: string;
   filename: string;
+  restartHint: string;
 }> = [
   {
     id: 'antigravity',
-    label: 'Antigravity / Gemini CLI',
+    label: 'Antigravity',
     shortLabel: 'Antigravity',
-    filename: 'mcp_config.json',
+    filename: '~/.gemini/config/mcp_config.json',
+    restartHint: 'Antigravity의 MCP Servers에서 새로고침하거나 앱을 재시작하십시오.',
+  },
+  {
+    id: 'gemini-cli',
+    label: 'Gemini CLI',
+    shortLabel: 'Gemini CLI',
+    filename: '~/.gemini/settings.json',
+    restartHint: '새 Gemini CLI 세션부터 반영됩니다.',
   },
   {
     id: 'claude-code',
     label: 'Claude Code',
     shortLabel: 'Claude Code',
-    filename: 'CLI 명령',
+    filename: '~/.claude.json',
+    restartHint: '새 Claude Code 세션부터 반영됩니다.',
   },
   {
     id: 'cursor',
     label: 'Cursor',
     shortLabel: 'Cursor',
-    filename: '.cursor/mcp.json',
+    filename: '~/.cursor/mcp.json',
+    restartHint: 'Cursor의 MCP 설정에서 새로고침하거나 창을 다시 불러오십시오.',
   },
   {
     id: 'codex',
     label: 'Codex',
     shortLabel: 'Codex',
-    filename: 'config.toml',
+    filename: '~/.codex/config.toml',
+    restartHint: '새 Codex 세션부터 반영됩니다.',
   },
   {
     id: 'claude-desktop',
     label: 'Claude Desktop (mcp-remote)',
     shortLabel: 'Claude Desktop',
-    filename: 'claude_desktop_config.json',
+    filename: '%APPDATA%\\Claude\\claude_desktop_config.json',
+    restartHint: 'Claude Desktop을 트레이 아이콘까지 완전 종료한 뒤 다시 실행하십시오.',
   },
 ];

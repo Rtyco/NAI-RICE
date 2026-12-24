@@ -11,6 +11,7 @@ import { AccountService } from './services/AccountService';
 import { AiKeyVault } from './services/AiKeyVault';
 import { AiTools } from './services/AiTools';
 import { AppCache } from './services/AppCache';
+import { McpClientInstaller } from './services/McpClientInstaller';
 import { McpServer } from './services/McpServer';
 import { TokenizerFiles } from './services/TokenizerFiles';
 import { Exporter } from './services/Exporter';
@@ -171,6 +172,7 @@ async function createServices(): Promise<AppServices> {
     requests,
     aiTools,
     mcp,
+    mcpClients: new McpClientInstaller(),
     appCache: new AppCache(userData, queueFile, () => session.defaultSession),
     vibes: new VibeFiles(library, dialog),
     mover: new WorkspaceMover({

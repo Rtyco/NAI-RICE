@@ -5,6 +5,7 @@ import { Menu } from '../../components/ui';
 import { appCapabilities, libraryApi } from '../../desktop';
 import { historyShownOf, toggleHistory, useLayout } from '../../layout';
 import {
+  connectMcpClient,
   copyMcpConfig,
   emergencyStopMcp,
   selectMcpClient,
@@ -111,13 +112,23 @@ export function McpServerBar() {
         </button>
         <Menu
           label="▾"
-          items={MCP_CLIENTS.map((client) => ({
-            label: `${client.label} 설정 복사`,
-            onSelect: () => {
-              selectMcpClient(client.id);
-              void copyMcpConfig(client.id);
-            },
-          }))}
+          items={[
+            ...MCP_CLIENTS.map((client) => ({
+              label: `${client.label} 자동 연결`,
+              onSelect: () => {
+                selectMcpClient(client.id);
+                void connectMcpClient(client.id);
+              },
+            })),
+            'divider' as const,
+            ...MCP_CLIENTS.map((client) => ({
+              label: `${client.label} 수동 설정 복사`,
+              onSelect: () => {
+                selectMcpClient(client.id);
+                void copyMcpConfig(client.id);
+              },
+            })),
+          ]}
         />
         {(status.running || hasActiveQueue) && (
           <button

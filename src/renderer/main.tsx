@@ -165,6 +165,9 @@ function createPreviewApi(): DesktopApi {
     mcpCopyConfig: async (client) => ({
       label: buildMcpConfigSnippet(client, previewMcpStatus.port, 'preview-token').label,
     }),
+    mcpClientStatuses: async () => [],
+    mcpConnectClient: unsupported,
+    mcpDisconnectClient: unsupported,
     mcpActivities: async () => [],
     mcpTools: async () => [],
     mcpTestTool: async () => ({ ok: false, durationMs: 0, data: null, error: '미리 보기 모드' }),

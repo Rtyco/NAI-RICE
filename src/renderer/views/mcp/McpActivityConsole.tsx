@@ -8,7 +8,7 @@ import { appCapabilities } from '../../desktop';
 import { historyShownOf, useLayout } from '../../layout';
 import {
   clearMcpActivities,
-  copyMcpConfig,
+  connectMcpClient,
   openInNormalMode,
   openMcpExportFolder,
   openMcpToolPlayground,
@@ -52,7 +52,17 @@ function copyText(text: string, label: string): void {
 function OnboardingView() {
   const status = useMcpStore((state) => state.status);
   const busy = useMcpStore((state) => state.busy);
+  const clientStatuses = useMcpStore((state) => state.clientStatuses);
   const port = useStore((state) => state.library!.settings.mcp.port);
+  const anyConnected = clientStatuses.some((item) => item.state === 'connected');
+  const quickClients = clientStatuses.length
+    ? clientStatuses
+    : MCP_CLIENTS.map((client) => ({
+        client: client.id,
+        label: client.label,
+        shortLabel: client.shortLabel,
+        state: 'not-connected' as const,
+      }));
 
   return (
     <div className="mcp-onboarding">
@@ -93,24 +103,35 @@ function OnboardingView() {
             )}
           </li>
 
-          <li>
-            <span className="mcp-step-num">2</span>
+          <li className={anyConnected ? 'done' : ''}>
+            <span className="mcp-step-num">{anyConnected ? '✓' : '2'}</span>
             <div className="mcp-step-body">
-              <b>AI 클라이언트에 연결 설정 등록</b>
-              <small>설정 파일을 복사해 사용 중인 AI 클라이언트 MCP 설정에 붙여 넣습니다.</small>
+              <b>AI 클라이언트 1클릭 자동 연결</b>
+              <small>
+                사용 중인 AI 앱을 누르면 설정 파일에 자동 등록됩니다(원본은{' '}
+                <code>.nai-rice.bak</code> 백업). 연결 후 해당 AI 앱을 새로고침하거나
+                재시작하십시오.
+              </small>
               <div className="mcp-step-buttons">
-                {MCP_CLIENTS.slice(0, 4).map((client) => (
+                {quickClients.slice(0, 4).map((client) => (
                   <button
-                    key={client.id}
+                    key={client.client}
                     type="button"
-                    className="with-icon"
-                    onClick={() => void copyMcpConfig(client.id)}
+                    className={client.state === 'connected' ? 'with-icon' : 'accent with-icon'}
+                    disabled={busy || client.state === 'connected'}
+                    onClick={() => void connectMcpClient(client.client)}
                   >
-                    <Icon name="copy" size={12} /> {client.shortLabel}
+                    <Icon name={client.state === 'connected' ? 'check-square' : 'mcp'} size={12} />{' '}
+                    {client.shortLabel}{' '}
+                    {client.state === 'connected'
+                      ? '연결됨'
+                      : client.state === 'outdated'
+                        ? '갱신'
+                        : '자동 연결'}
                   </button>
                 ))}
                 <button type="button" className="link-button" onClick={() => setMcpTab('connect')}>
-                  연결 · 권한 탭 열기 →
+                  전체 클라이언트 · 주의 사항 →
                 </button>
               </div>
             </div>

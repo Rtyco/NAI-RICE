@@ -27,6 +27,7 @@ import type {
 import type { AccountService } from './services/AccountService';
 import type { AiTools } from './services/AiTools';
 import type { Exporter } from './services/Exporter';
+import type { McpClientInstaller } from './services/McpClientInstaller';
 import type { McpServer } from './services/McpServer';
 import {
   importPackageResults,
@@ -69,9 +70,17 @@ export type AppServices = {
   mover: WorkspaceMover;
   aiTools: AiTools;
   mcp: McpServer;
+  mcpClients: McpClientInstaller;
 };
 
-const mcpClientSchema = z.enum(['antigravity', 'claude-code', 'cursor', 'codex', 'claude-desktop']);
+const mcpClientSchema = z.enum([
+  'antigravity',
+  'gemini-cli',
+  'claude-code',
+  'cursor',
+  'codex',
+  'claude-desktop',
+]);
 const mcpPortSchema = z.number().int().min(1024).max(65535).optional();
 
 export function registerIpc(services: AppServices): void {
@@ -90,6 +99,7 @@ export function registerIpc(services: AppServices): void {
     mover,
     aiTools,
     mcp,
+    mcpClients,
   } = services;
 
   let mcpBooted = false;
@@ -346,6 +356,16 @@ export function registerIpc(services: AppServices): void {
     await clipboard.writeText(snippet.content);
     return { label: snippet.label };
   });
+  ipcMain.handle('mcp:client-statuses', async () =>
+    mcpClients.inspectAll(mcp.activePort, await mcp.readToken()),
+  );
+  ipcMain.handle('mcp:connect-client', async (_event, client: unknown) => {
+    const token = await mcp.ensureToken();
+    return mcpClients.connect(mcpClientSchema.parse(client), mcp.activePort, token);
+  });
+  ipcMain.handle('mcp:disconnect-client', async (_event, client: unknown) =>
+    mcpClients.disconnect(mcpClientSchema.parse(client), mcp.activePort, await mcp.readToken()),
+  );
   ipcMain.handle('mcp:activities', () => aiTools.getActivities());
   ipcMain.handle('mcp:tools', () => aiTools.getToolCatalog());
   ipcMain.handle('mcp:test-tool', (_event, name: unknown, args?: unknown) =>

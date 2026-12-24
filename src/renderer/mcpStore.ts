@@ -3,6 +3,7 @@ import {
   DEFAULT_MCP_PORT,
   MCP_CLIENTS,
   type McpActivityEntry,
+  type McpClientInstallStatus,
   type McpClientKind,
   type McpServerStatus,
   type McpToolInfo,
@@ -40,6 +41,7 @@ export type McpStoreState = {
   status: McpServerStatus;
   activities: McpActivityEntry[];
   tools: McpToolInfo[];
+  clientStatuses: McpClientInstallStatus[];
   unreadCount: number;
   activeTab: McpConsoleTab;
   /** 설정하면 활동 콘솔을 해당 작업으로만 필터링한다. undefined면 전체 작업. */
@@ -67,6 +69,7 @@ export const useMcpStore = create<McpStoreState>(() => ({
   status: INITIAL_STATUS,
   activities: [],
   tools: [],
+  clientStatuses: [],
   unreadCount: 0,
   activeTab: 'console',
   selectedClient: readSelectedClient(),
@@ -83,20 +86,31 @@ export async function initializeMcp(): Promise<void> {
   if (mcpInitialized) return;
   mcpInitialized = true;
   try {
-    const [status, activities, tools] = await Promise.all([
+    const [status, activities, tools, clientStatuses] = await Promise.all([
       mcpApi().mcpStatus(),
       mcpApi().mcpActivities(),
       mcpApi().mcpTools(),
+      mcpApi().mcpClientStatuses(),
     ]);
     set({
       status,
       activities,
       tools,
+      clientStatuses,
       selectedActivityId: activities[0]?.id,
       selectedToolName: tools[0]?.name,
     });
   } catch {
     // 초기화 실패는 무시하고 필요 시 수동 시작에서 알린다.
+  }
+}
+
+export async function refreshMcpClients(): Promise<void> {
+  try {
+    const clientStatuses = await mcpApi().mcpClientStatuses();
+    set({ clientStatuses });
+  } catch {
+    // 무시
   }
 }
 
@@ -186,6 +200,7 @@ export async function startMcpServer(port?: number): Promise<boolean> {
   try {
     const status = await mcpApi().mcpStart(port);
     set({ status });
+    void refreshMcpClients();
     toast(`MCP 서버를 시작했습니다 (${status.url}).`);
     return true;
   } catch (error) {
@@ -233,7 +248,8 @@ export async function regenerateMcpToken(): Promise<void> {
   try {
     const status = await mcpApi().mcpRegenerateToken();
     set({ status });
-    toast('MCP 인증 토큰을 재발급했습니다. 연결된 클라이언트의 설정을 다시 복사하십시오.');
+    await refreshMcpClients();
+    toast('MCP 인증 토큰을 재발급했습니다. 연결된 클라이언트의 설정을 갱신하십시오.');
   } catch (error) {
     toast(errorMessage(error), 'error');
   } finally {
@@ -247,6 +263,50 @@ export async function copyMcpConfig(client: McpClientKind): Promise<void> {
     toast(`${label} 연결 설정을 복사했습니다.`);
   } catch (error) {
     toast(errorMessage(error), 'error');
+  }
+}
+
+/** 1클릭 자동 연결: 주의 사항 확인 → 필요 시 서버 시작 → 클라이언트 설정 파일 안전 병합 */
+export async function connectMcpClient(client: McpClientKind): Promise<boolean> {
+  if (!(await confirmMcpRiskWarning())) return false;
+  set({ busy: true });
+  try {
+    const port = useStore.getState().library?.settings.mcp.port ?? DEFAULT_MCP_PORT;
+    if (!get().status.running) {
+      const started = await mcpApi().mcpStart(port);
+      set({ status: started });
+    }
+    const { status } = await mcpApi().mcpConnectClient(client);
+    const [serverStatus, clientStatuses] = await Promise.all([
+      mcpApi().mcpStatus(),
+      mcpApi().mcpClientStatuses(),
+    ]);
+    set({ status: serverStatus, clientStatuses });
+    toast(`${status.label}에 연결했습니다. ${status.restartHint}`);
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function disconnectMcpClient(client: McpClientKind): Promise<void> {
+  set({ busy: true });
+  try {
+    const { status, changed } = await mcpApi().mcpDisconnectClient(client);
+    const clientStatuses = await mcpApi().mcpClientStatuses();
+    set({ clientStatuses });
+    toast(
+      changed
+        ? `${status.label} 연결을 해제했습니다. ${status.restartHint}`
+        : `${status.label}에 등록된 NAI RICE 설정이 없습니다.`,
+    );
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  } finally {
+    set({ busy: false });
   }
 }
 

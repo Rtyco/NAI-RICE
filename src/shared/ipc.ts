@@ -1,5 +1,6 @@
 import type {
   McpActivityEntry,
+  McpClientInstallStatus,
   McpClientKind,
   McpConfigSnippet,
   McpServerStatus,
@@ -517,6 +518,13 @@ export type McpApi = {
   mcpRegenerateToken: () => Promise<McpServerStatus>;
   mcpConfigPreview: (client: McpClientKind) => Promise<McpConfigSnippet>;
   mcpCopyConfig: (client: McpClientKind) => Promise<{ label: string }>;
+  mcpClientStatuses: () => Promise<McpClientInstallStatus[]>;
+  mcpConnectClient: (
+    client: McpClientKind,
+  ) => Promise<{ status: McpClientInstallStatus; backedUp: boolean }>;
+  mcpDisconnectClient: (
+    client: McpClientKind,
+  ) => Promise<{ status: McpClientInstallStatus; changed: boolean }>;
   mcpActivities: () => Promise<McpActivityEntry[]>;
   mcpTools: () => Promise<McpToolInfo[]>;
   mcpTestTool: (name: string, args?: Record<string, unknown>) => Promise<McpToolTestResult>;

@@ -731,6 +731,92 @@
   gap: 14px;
   min-width: 0;
 }
+.mcp-client-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcp-client-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-1);
+}
+.mcp-client-row.state-connected {
+  border-color: var(--green-line);
+  background: color-mix(in srgb, var(--green-bg) 40%, var(--bg-1));
+}
+.mcp-client-row.state-outdated,
+.mcp-client-row.state-invalid-file {
+  border-color: var(--orange-line);
+}
+.mcp-client-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mcp-client-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mcp-client-title b {
+  font-size: 12.5px;
+}
+.mcp-detected-tag {
+  color: var(--teal-text);
+  font-size: 11px;
+}
+.mcp-client-path {
+  color: var(--muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-client-error {
+  color: var(--orange-text);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.mcp-client-btns {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcp-client-btns button {
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mcp-connect-caveats {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-1);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.mcp-connect-caveats b {
+  color: var(--text);
+}
+.mcp-connect-caveats ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.5;
+}
 .mcp-status-row {
   display: flex;
   align-items: center;
