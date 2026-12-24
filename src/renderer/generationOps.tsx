@@ -4,6 +4,7 @@ import { confirmDialog, openDialog } from './components/dialogStack';
 import { DirectorToolDialog } from './components/DirectorToolDialog';
 import { Img2ImgDialog } from './components/Img2ImgDialog';
 import { LineFixDialog } from './components/LineFixDialog';
+import { ResultsExportDialog } from './components/ResultsExportDialog';
 import { SceneSetDialog } from './components/SceneSetDialog';
 import { FREE_PROJECT_ID } from '../core/model/defaults';
 import { activeFavoriteIds, cleanupTargets, keptCoverIds } from '../core/model/resultCleanup';
@@ -201,5 +202,35 @@ export function openDirectorToolDialog(projectId: string, records: GenerationSum
 export function openSceneSetDialog(projectId: string, record: GenerationSummary): void {
   void openDialog((close) => (
     <SceneSetDialog projectId={projectId} record={record} close={close} />
+  ));
+}
+
+export function openResultsExportDialog(
+  projectId: string,
+  records: GenerationSummary[],
+  initialSelectedIds?: string[],
+): void {
+  if (!records.length) return;
+  const library = useStore.getState().library;
+  const project =
+    projectId === FREE_PROJECT_ID
+      ? undefined
+      : library?.projects.find((item) => item.id === projectId);
+  const exportName = project?.name ?? '자유 생성';
+  const title =
+    projectId === FREE_PROJECT_ID
+      ? '자유 생성 이미지 내보내기'
+      : `선택한 이미지 내보내기 · ${exportName}`;
+  const favorites = favoriteIds(projectId);
+  void openDialog((close) => (
+    <ResultsExportDialog
+      projectId={projectId}
+      title={title}
+      exportName={exportName}
+      records={records}
+      favoriteIds={favorites}
+      initialSelectedIds={initialSelectedIds}
+      close={close}
+    />
   ));
 }

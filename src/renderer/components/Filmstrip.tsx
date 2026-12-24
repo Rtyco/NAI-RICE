@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 import type { GenerationSummary } from '../../core/domain/types';
-import { openDirectorToolDialog, openImg2ImgDialog, openLineFixDialog } from '../generationOps';
+import {
+  openDirectorToolDialog,
+  openImg2ImgDialog,
+  openLineFixDialog,
+  openResultsExportDialog,
+} from '../generationOps';
 import { useLayout } from '../layout';
 import { projectMedia } from '../store';
 import { Icon } from './Icon';
@@ -64,6 +69,15 @@ export function Filmstrip(props: {
         {picking.selected.size > 0 ? (
           <>
             <span>{picking.selected.size}장 선택</span>
+            <button
+              className="with-icon"
+              title="선택한 결과 내보내기"
+              onClick={() =>
+                openResultsExportDialog(props.projectId, records, [...picking.selected])
+              }
+            >
+              <Icon name="export" size={14} /> 내보내기
+            </button>
             <button
               className="with-icon"
               title="선택한 결과 다듬기 (i2i)"

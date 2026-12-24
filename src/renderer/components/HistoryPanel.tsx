@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { GenerationSummary } from '../../core/domain/types';
 import { isActive } from '../../core/jobs/JobLifecycle';
-import { deleteResults } from '../generationOps';
+import { deleteResults, openResultsExportDialog } from '../generationOps';
 import { historyShownOf, toggleHistory, useLayout } from '../layout';
 import { appCapabilities } from '../desktop';
 import { copyResultImage, revealResult } from '../resultActions';
@@ -80,6 +80,13 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
     if (multi) {
       return showResultMenu(event, [
         {
+          label: `선택한 ${picking.selected.size}장 내보내기`,
+          icon: 'export',
+          group: 'file',
+          accessKey: 'X',
+          onSelect: () => openResultsExportDialog(projectId, records, [...picking.selected]),
+        },
+        {
           label: `선택한 ${picking.selected.size}장 삭제`,
           icon: 'trash',
           group: 'delete',
@@ -139,6 +146,12 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
       {picking.selected.size > 0 && (
         <div className="history-selection-bar">
           <span>{picking.selected.size}장 선택</span>
+          <button
+            className="link-button"
+            onClick={() => openResultsExportDialog(projectId, records, [...picking.selected])}
+          >
+            내보내기
+          </button>
           <button
             className="link-button danger"
             onClick={() => {

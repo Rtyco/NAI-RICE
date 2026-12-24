@@ -39,6 +39,7 @@ export function ExportPickGrid(props: {
   excluded: Set<string>;
   onExcludedChange: (excluded: Set<string>) => void;
   showCombo: boolean;
+  searchPlaceholder?: string;
 }) {
   const { picks, excluded, onExcludedChange } = props;
   const [query, setQuery] = useState('');
@@ -359,8 +360,10 @@ export function ExportPickGrid(props: {
             <input
               type="search"
               value={query}
-              placeholder={props.showCombo ? '씬·조합 검색' : '씬 검색'}
-              aria-label="내보낼 씬 검색"
+              placeholder={
+                props.searchPlaceholder ?? (props.showCombo ? '씬·조합 검색' : '씬 검색')
+              }
+              aria-label="내보낼 이미지 검색"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {

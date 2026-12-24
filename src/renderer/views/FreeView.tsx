@@ -37,6 +37,7 @@ import { useResultBrowser } from '../components/useResultBrowser';
 import { useResultGrid } from '../components/useResultGrid';
 import { appCapabilities, fileApi, libraryApi } from '../desktop';
 import { FREE_TARGET, sendToFreeDirector, sendToFreeImg2Img } from '../freeImageOps';
+import { openResultsExportDialog } from '../generationOps';
 import {
   projectMedia,
   resolveFreeGeneration,
@@ -389,6 +390,20 @@ export function FreeView() {
         {!director && !topShown && chainBar}
         <div className="header-spacer" />
         <AccountMeter />
+        <button
+          className="with-icon"
+          title="자유 생성 이미지 내보내기"
+          disabled={!records.length}
+          onClick={() =>
+            openResultsExportDialog(
+              FREE_PROJECT_ID,
+              records,
+              browser.picking.selected.size ? [...browser.picking.selected] : undefined,
+            )
+          }
+        >
+          <Icon name="export" size={14} /> <span className="header-label">내보내기</span>
+        </button>
         {appCapabilities().canOpenFolders && (
           <button
             className="with-icon"
