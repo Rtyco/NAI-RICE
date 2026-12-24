@@ -1,4 +1,4 @@
-import type { McpSettings } from '../ai/types';
+import type { AgentSettings, McpSettings } from '../ai/types';
 
 export type { McpSettings };
 
@@ -535,6 +535,7 @@ export type AppSettings = {
   };
   lineFix: LineFixSettings;
   mcp: McpSettings;
+  agent: AgentSettings;
   update: {
     autoCheck: boolean;
     /** 더 새 버전이 나오면 다시 알린다. */

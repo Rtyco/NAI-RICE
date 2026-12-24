@@ -559,5 +559,26 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     onMcpStatus: noopUnsub,
     onMcpActivity: noopUnsub,
     onMcpLibraryChanged: noopUnsub,
+
+    agentKeyStatus: async () => ({
+      stored: { 'openai-compat': false, gemini: false, anthropic: false },
+      previews: { 'openai-compat': '', gemini: '', anthropic: '' },
+      secureStorageAvailable: false,
+    }),
+    agentSaveKey: () => unsupported('AI 에이전트'),
+    agentClearKey: () => unsupported('AI 에이전트'),
+    agentTestConnection: () => unsupported('AI 에이전트'),
+    agentState: async () => ({
+      messages: [],
+      running: false,
+      stepCount: 0,
+      maxSteps: 10,
+      totalUsage: { inputTokens: 0, outputTokens: 0 },
+    }),
+    agentSend: () => unsupported('AI 에이전트'),
+    agentApprove: () => unsupported('AI 에이전트'),
+    agentStop: async () => undefined,
+    agentReset: () => unsupported('AI 에이전트'),
+    onAgentState: noopUnsub,
   };
 }

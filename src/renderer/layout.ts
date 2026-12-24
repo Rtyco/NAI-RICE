@@ -45,6 +45,7 @@ const FOLDS: Record<FoldPanel, { key: string; part?: FocusPart }> = {
 
 export type LayoutState = {
   workspaceMode: WorkspaceMode;
+  agentDrawerOpen: boolean;
   sidebarStage: PanelStage;
   libraryListStage: PanelStage;
   promptPanelStage: PanelStage;
@@ -117,10 +118,13 @@ function readStage(panel: StagePanel): PanelStage {
   return order.includes(stage) ? stage : iconsAs;
 }
 
+const AGENT_DRAWER_KEY = 'agent-drawer-open';
+
 const readFold = (panel: FoldPanel) => readUiState(FOLDS[panel].key, (raw) => raw === '1', false);
 
 export const useLayout = create<LayoutState>(() => ({
   workspaceMode: 'normal',
+  agentDrawerOpen: readUiState(AGENT_DRAWER_KEY, (raw) => raw === '1', false),
   sidebarStage: readStage('sidebarStage'),
   libraryListStage: readStage('libraryListStage'),
   promptPanelStage: readStage('promptPanelStage'),
@@ -170,6 +174,17 @@ export const topBarShownOf = (state: LayoutState) => unfolded(state, 'topBarColl
 export const queueBarShownOf = (state: LayoutState) => !forcedHidden(state, 'queueBar');
 export const focusingOf = (state: LayoutState) => state.focusHidden.length > 0;
 export const workspaceModeOf = (state: LayoutState) => state.workspaceMode;
+export const agentDrawerOpenOf = (state: LayoutState) => state.agentDrawerOpen;
+
+export function setAgentDrawerOpen(open: boolean): void {
+  if (get().agentDrawerOpen === open) return;
+  set({ agentDrawerOpen: open });
+  saveUiState(AGENT_DRAWER_KEY, open ? '1' : '0');
+}
+
+export function toggleAgentDrawer(): void {
+  setAgentDrawerOpen(!get().agentDrawerOpen);
+}
 
 export function setWorkspaceMode(workspaceMode: WorkspaceMode): void {
   if (get().workspaceMode === workspaceMode) return;
@@ -336,7 +351,9 @@ export function savePalettePosition(): void {
 export function resetLayout(): void {
   for (const { key } of [...Object.values(STAGES), ...Object.values(FOLDS)]) removeUiState(key);
   removeUiState(PALETTE_POSITION_KEY);
+  removeUiState(AGENT_DRAWER_KEY);
   set({
+    agentDrawerOpen: false,
     sidebarStage: 'open',
     libraryListStage: 'open',
     promptPanelStage: 'open',

@@ -1,4 +1,8 @@
 import type {
+  AgentContextSummary,
+  AgentKeyStatus,
+  AgentProviderKind,
+  AgentSessionState,
   McpActivityEntry,
   McpClientInstallStatus,
   McpClientKind,
@@ -6,6 +10,7 @@ import type {
   McpServerStatus,
   McpToolInfo,
   McpToolTestResult,
+  RisuCardAttachment,
 } from '../core/ai/types';
 import type {
   ExportFormat,
@@ -538,10 +543,30 @@ export type McpApi = {
   onMcpLibraryChanged: (listener: (change: McpExternalLibraryChange) => void) => () => void;
 };
 
+export type AgentSendRequest = {
+  text: string;
+  context?: AgentContextSummary;
+  card?: RisuCardAttachment;
+};
+
+export type AgentApi = {
+  agentKeyStatus: () => Promise<AgentKeyStatus>;
+  agentSaveKey: (provider: AgentProviderKind, key: string) => Promise<AgentKeyStatus>;
+  agentClearKey: (provider: AgentProviderKind) => Promise<AgentKeyStatus>;
+  agentTestConnection: () => Promise<{ ok: boolean; message: string }>;
+  agentState: () => Promise<AgentSessionState>;
+  agentSend: (request: AgentSendRequest) => Promise<AgentSessionState>;
+  agentApprove: (stepId: string, approved: boolean) => Promise<void>;
+  agentStop: () => Promise<void>;
+  agentReset: () => Promise<AgentSessionState>;
+  onAgentState: (listener: (state: AgentSessionState) => void) => () => void;
+};
+
 export type DesktopApi = LibraryApi &
   FileApi &
   AccountApi &
   QueueApi &
   StorageApi &
   AppApi &
-  McpApi;
+  McpApi &
+  AgentApi;

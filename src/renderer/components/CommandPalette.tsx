@@ -6,10 +6,12 @@ import { openFind } from '../find';
 import { clearProjectResults } from '../generationOps';
 import { importFromPicker } from '../importers';
 import {
+  agentDrawerOpenOf,
   cycleLibraryList,
   cyclePromptPanel,
   cycleSidebar,
   setWorkspaceMode,
+  toggleAgentDrawer,
   toggleFilmstrip,
   toggleFocusMode,
   toggleHistory,
@@ -64,6 +66,7 @@ function CommandPalette() {
   const view = useStore((state) => state.view);
   const queue = useStore((state) => state.queue);
   const workspaceMode = useLayout(workspaceModeOf);
+  const agentOpen = useLayout(agentDrawerOpenOf);
   const mcpRunning = useMcpStore((state) => state.status.running);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -94,6 +97,23 @@ function CommandPalette() {
       },
       ...(caps.mcpAvailable
         ? ([
+            {
+              id: 'toggle-agent-drawer',
+              group: 'AI',
+              label: agentOpen ? 'AI 에이전트 닫기' : 'AI 에이전트 열기',
+              shortcut: 'Ctrl+Shift+A',
+              keywords: 'ai agent chat cline risu card 에이전트 채팅',
+              icon: 'agent',
+              run: toggleAgentDrawer,
+            },
+            {
+              id: 'open-agent-settings',
+              group: 'AI',
+              label: 'AI 에이전트 설정 열기',
+              keywords: 'ai agent api key ollama gemini claude 설정',
+              icon: 'settings',
+              run: () => setSettingsOpen(true, 'agent'),
+            },
             {
               id: 'toggle-workspace-mode',
               group: '화면',
@@ -362,6 +382,7 @@ function CommandPalette() {
 
     return list;
   }, [
+    agentOpen,
     currentProject,
     library,
     mcpRunning,

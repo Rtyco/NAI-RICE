@@ -3,13 +3,17 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { maskMcpToken } from '../../src/core/ai/mcpConfig';
+import type { AgentKeyStatus, AgentProviderKind } from '../../src/core/ai/types';
 import { atomicWrite } from './fsUtils';
 
 type Cipher = Pick<typeof safeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>;
 
-/** `mcpToken`은 운영체제 보안 저장소로 암호화한 base64 */
+const AGENT_PROVIDERS: AgentProviderKind[] = ['openai-compat', 'gemini', 'anthropic'];
+
+/** 모든 토큰·API 키는 운영체제 보안 저장소로 암호화한 base64 */
 type AiVaultFile = {
   mcpToken?: string;
+  providerKeys?: Partial<Record<AgentProviderKind, string>>;
 };
 
 export type AiKeyVaultStatus = {
@@ -20,8 +24,16 @@ export type AiKeyVaultStatus = {
 
 function readVaultFile(text: string): AiVaultFile {
   const value = JSON.parse(text) as Partial<AiVaultFile>;
+  const providerKeys: Partial<Record<AgentProviderKind, string>> = {};
+  if (value.providerKeys && typeof value.providerKeys === 'object') {
+    for (const provider of AGENT_PROVIDERS) {
+      const encoded = value.providerKeys[provider];
+      if (typeof encoded === 'string' && encoded) providerKeys[provider] = encoded;
+    }
+  }
   return {
     ...(typeof value.mcpToken === 'string' && value.mcpToken ? { mcpToken: value.mcpToken } : {}),
+    ...(Object.keys(providerKeys).length ? { providerKeys } : {}),
   };
 }
 
@@ -48,9 +60,9 @@ export class AiKeyVault {
     return atomicWrite(this.filePath, JSON.stringify(file));
   }
 
-  private requireCipher(): void {
+  private requireCipher(label = 'MCP 토큰'): void {
     if (!this.cipher.isEncryptionAvailable()) {
-      throw new Error('운영체제 보안 저장소를 사용할 수 없어 MCP 토큰을 저장하지 않았습니다.');
+      throw new Error(`운영체제 보안 저장소를 사용할 수 없어 ${label}을(를) 저장하지 않았습니다.`);
     }
   }
 
@@ -82,11 +94,67 @@ export class AiKeyVault {
   }
 
   async regenerateMcpToken(): Promise<string> {
-    this.requireCipher();
+    this.requireCipher('MCP 토큰');
     const token = randomBytes(32).toString('hex');
     const file = await this.load();
     file.mcpToken = this.cipher.encryptString(token).toString('base64');
     await this.write(file);
     return token;
+  }
+
+  async readProviderKey(provider: AgentProviderKind): Promise<string | undefined> {
+    if (!this.cipher.isEncryptionAvailable()) return undefined;
+    const file = await this.load();
+    const encoded = file.providerKeys?.[provider];
+    if (!encoded) return undefined;
+    try {
+      return this.cipher.decryptString(Buffer.from(encoded, 'base64'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async setProviderKey(provider: AgentProviderKind, rawKey: string): Promise<AgentKeyStatus> {
+    const trimmed = rawKey.trim();
+    if (!trimmed) return this.clearProviderKey(provider);
+    this.requireCipher('API 키');
+    const file = await this.load();
+    file.providerKeys = {
+      ...(file.providerKeys ?? {}),
+      [provider]: this.cipher.encryptString(trimmed).toString('base64'),
+    };
+    await this.write(file);
+    return this.getProviderKeyStatus();
+  }
+
+  async clearProviderKey(provider: AgentProviderKind): Promise<AgentKeyStatus> {
+    const file = await this.load();
+    if (file.providerKeys && provider in file.providerKeys) {
+      const next = { ...file.providerKeys };
+      delete next[provider];
+      file.providerKeys = Object.keys(next).length ? next : undefined;
+      await this.write(file);
+    }
+    return this.getProviderKeyStatus();
+  }
+
+  async getProviderKeyStatus(): Promise<AgentKeyStatus> {
+    const secureStorageAvailable = this.cipher.isEncryptionAvailable();
+    const stored: Record<AgentProviderKind, boolean> = {
+      'openai-compat': false,
+      gemini: false,
+      anthropic: false,
+    };
+    const previews: Record<AgentProviderKind, string> = {
+      'openai-compat': '',
+      gemini: '',
+      anthropic: '',
+    };
+    for (const provider of AGENT_PROVIDERS) {
+      const key = await this.readProviderKey(provider);
+      stored[provider] = Boolean(key);
+      previews[provider] = key ? maskMcpToken(key) : '';
+    }
+    return { stored, previews, secureStorageAvailable };
   }
 }

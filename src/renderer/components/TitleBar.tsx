@@ -1,15 +1,18 @@
 import { appCapabilities, libraryApi } from '../desktop';
 import { sectionInfo } from '../sections';
 import {
+  agentDrawerOpenOf,
   cycleSidebar,
   focusingOf,
   setWorkspaceMode,
   sidebarStageOf,
   stageTitle,
+  toggleAgentDrawer,
   toggleFocusMode,
   useLayout,
   workspaceModeOf,
 } from '../layout';
+import { useAgentStore } from '../agentStore';
 import { enterMcpMode, useMcpStore } from '../mcpStore';
 import { run, setSettingsOpen, useStore, type StoreState } from '../store';
 import { openCommandPalette } from './commandPaletteStore';
@@ -49,6 +52,9 @@ export function TitleBar() {
   const workspaceMode = useLayout(workspaceModeOf);
   const sidebar = useLayout(sidebarStageOf);
   const focusing = useLayout(focusingOf);
+  const agentOpen = useLayout(agentDrawerOpenOf);
+  const agentRunning = useAgentStore((state) => state.session.running);
+  const agentApproval = useAgentStore((state) => Boolean(state.session.pendingApproval));
   const saveState = useStore((state) => state.saveState);
   const location = useStore(locationOf);
   const version = useStore((state) => state.version);
@@ -140,6 +146,23 @@ export function TitleBar() {
         <kbd className="titlebar-kbd">Ctrl+K</kbd>
       </button>
       <div className="titlebar-actions">
+        {caps.mcpAvailable && (
+          <button
+            className={`titlebar-action ${agentOpen ? 'active' : ''} ${agentRunning ? 'agent-running' : ''} ${agentApproval ? 'agent-approval' : ''}`}
+            title={
+              agentApproval
+                ? 'AI 에이전트 · 승인 대기 (Ctrl+Shift+A)'
+                : agentOpen
+                  ? 'AI 에이전트 닫기 (Ctrl+Shift+A)'
+                  : 'AI 에이전트 열기 (Ctrl+Shift+A)'
+            }
+            aria-label="AI 에이전트"
+            aria-pressed={agentOpen}
+            onClick={toggleAgentDrawer}
+          >
+            <Icon name="agent" size={16} />
+          </button>
+        )}
         <button
           className={`titlebar-action ${focusing ? 'active' : ''}`}
           title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}

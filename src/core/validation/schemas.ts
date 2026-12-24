@@ -3,7 +3,7 @@ import {
   DEFAULT_EXPORT_FILENAME_TEMPLATE,
   DEFAULT_OUTPUT_FILENAME_TEMPLATE,
 } from '../output/OutputFilename';
-import { DEFAULT_MCP_SETTINGS } from '../ai/types';
+import { DEFAULT_AGENT_SETTINGS, DEFAULT_MCP_SETTINGS } from '../ai/types';
 import {
   DEFAULT_DIVIDER,
   DEFAULT_EXPORT_PROCESSING,
@@ -512,6 +512,46 @@ export const mcpSettingsSchema = z.object({
     .default(DEFAULT_MCP_SETTINGS.hideRiskWarning),
 });
 
+export const agentSettingsSchema = z.object({
+  provider: z
+    .enum(['openai-compat', 'gemini', 'anthropic'])
+    .catch(DEFAULT_AGENT_SETTINGS.provider)
+    .default(DEFAULT_AGENT_SETTINGS.provider),
+  baseUrl: z.string().catch(DEFAULT_AGENT_SETTINGS.baseUrl).default(DEFAULT_AGENT_SETTINGS.baseUrl),
+  model: z.string().catch(DEFAULT_AGENT_SETTINGS.model).default(DEFAULT_AGENT_SETTINGS.model),
+  autoApproveRead: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.autoApproveRead)
+    .default(DEFAULT_AGENT_SETTINGS.autoApproveRead),
+  allowWrite: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.allowWrite)
+    .default(DEFAULT_AGENT_SETTINGS.allowWrite),
+  allowGenerate: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.allowGenerate)
+    .default(DEFAULT_AGENT_SETTINGS.allowGenerate),
+  allowExport: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.allowExport)
+    .default(DEFAULT_AGENT_SETTINGS.allowExport),
+  allowImageTransfer: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.allowImageTransfer)
+    .default(DEFAULT_AGENT_SETTINGS.allowImageTransfer),
+  maxSteps: z
+    .number()
+    .int()
+    .min(1)
+    .max(25)
+    .catch(DEFAULT_AGENT_SETTINGS.maxSteps)
+    .default(DEFAULT_AGENT_SETTINGS.maxSteps),
+  includeContext: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.includeContext)
+    .default(DEFAULT_AGENT_SETTINGS.includeContext),
+});
+
 const appSettingsObjectSchema = z.object({
   outputFilenameTemplate: z.string().min(1).default(DEFAULT_OUTPUT_FILENAME_TEMPLATE),
   keepDiagnosticCanvas: z.boolean().default(true),
@@ -596,6 +636,9 @@ const appSettingsObjectSchema = z.object({
   mcp: mcpSettingsSchema
     .catch(() => ({ ...DEFAULT_MCP_SETTINGS }))
     .default(() => ({ ...DEFAULT_MCP_SETTINGS })),
+  agent: agentSettingsSchema
+    .catch(() => ({ ...DEFAULT_AGENT_SETTINGS }))
+    .default(() => ({ ...DEFAULT_AGENT_SETTINGS })),
   update: z
     .object({
       autoCheck: z.boolean().default(true),

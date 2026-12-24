@@ -25,6 +25,7 @@ import {
   useStore,
 } from './store';
 import {
+  agentDrawerOpenOf,
   hasSidePanel,
   historyShownOf,
   sidebarStageOf,
@@ -32,7 +33,9 @@ import {
   useLayout,
   workspaceModeOf,
 } from './layout';
+import { initializeAgent, subscribeAgent } from './agentStore';
 import { initializeMcp, subscribeMcp } from './mcpStore';
+import { AiAgentDrawer } from './components/AiAgentDrawer';
 import { LibraryView } from './views/LibraryView';
 import { FreeView } from './views/FreeView';
 import { ProjectView } from './views/ProjectView';
@@ -193,11 +196,12 @@ function Welcome() {
 /** 패널을 접고 펴도 안의 화면까지 다시 그리지 않게 레이아웃은 바깥 틀만 구독한다. */
 function AppShell({ children }: { children: ReactNode }) {
   const sidebar = useLayout(sidebarStageOf);
+  const agentOpen = useLayout(agentDrawerOpenOf) && appCapabilities().mcpAvailable;
   const peek = useLayout((state) => state.peek);
   const peekPart = useLayout((state) => state.peekPart);
   return (
     <main
-      className={`app-shell sidebar-${sidebar} ${peek ? `peek-${peek}` : ''} ${peekPart ? `peek-only-${peekPart}` : ''}`}
+      className={`app-shell sidebar-${sidebar} ${agentOpen ? 'agent-open' : ''} ${peek ? `peek-${peek}` : ''} ${peekPart ? `peek-only-${peekPart}` : ''}`}
     >
       {children}
     </main>
@@ -207,6 +211,17 @@ function AppShell({ children }: { children: ReactNode }) {
 function SidebarResizer() {
   const open = useLayout((state) => sidebarStageOf(state) === 'open');
   return open ? <PanelResizer panel="sidebar" /> : null;
+}
+
+function AgentDrawerHost({ hasLibrary }: { hasLibrary: boolean }) {
+  const open = useLayout(agentDrawerOpenOf) && appCapabilities().mcpAvailable;
+  if (!open || !hasLibrary) return null;
+  return (
+    <>
+      <PanelResizer panel="ai-agent" />
+      <AiAgentDrawer />
+    </>
+  );
 }
 
 function MainWorkspace({
@@ -252,8 +267,14 @@ export default function App() {
 
   useEffect(() => subscribeToMain(), []);
   useEffect(() => (appCapabilities().mcpAvailable ? subscribeMcp() : undefined), []);
+  useEffect(() => (appCapabilities().mcpAvailable ? subscribeAgent() : undefined), []);
   useEffect(() => {
-    void initialize().then(() => (appCapabilities().mcpAvailable ? initializeMcp() : undefined));
+    void initialize().then(() => {
+      if (appCapabilities().mcpAvailable) {
+        void initializeMcp();
+        void initializeAgent();
+      }
+    });
   }, []);
   useGlobalShortcuts();
   useMiddleClickScroll();
@@ -323,6 +344,7 @@ export default function App() {
           />
         </div>
         <QueueBar />
+        <AgentDrawerHost hasLibrary={hasLibrary} />
         <EdgePeek />
         <FloatingPalette />
         <Toasts />

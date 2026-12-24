@@ -15,6 +15,7 @@ import {
   cyclePromptPanel,
   cycleSidebar,
   setWorkspaceMode,
+  toggleAgentDrawer,
   toggleFilmstrip,
   toggleFocusMode,
   toggleHistory,
@@ -141,6 +142,8 @@ export function useGlobalShortcuts(): void {
       if (plain && key === 'Tab' && !typing) action = toggleFocusMode;
       if (ctrl && event.shiftKey && key.toLowerCase() === 'm' && appCapabilities().mcpAvailable)
         action = () => void toggleMcpWorkspaceMode();
+      if (ctrl && event.shiftKey && key.toLowerCase() === 'a' && appCapabilities().mcpAvailable)
+        action = toggleAgentDrawer;
       if (ctrl && !event.shiftKey && key.toLowerCase() === 'n')
         action = () => void openDialog((close) => <NewProjectDialog close={close} />);
       if (ctrl && !event.shiftKey && key.toLowerCase() === 'o')

@@ -1,4 +1,4 @@
-import { DEFAULT_MCP_SETTINGS } from '../ai/types';
+import { DEFAULT_AGENT_SETTINGS, DEFAULT_MCP_SETTINGS } from '../ai/types';
 import type {
   AppSettings,
   CanvasLayout,
@@ -321,6 +321,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   lineFix: DEFAULT_LINE_FIX,
   mcp: { ...DEFAULT_MCP_SETTINGS },
+  agent: { ...DEFAULT_AGENT_SETTINGS },
   update: { autoCheck: true, skippedVersion: '', seenVersion: '', showWhatsNew: true },
 };
 

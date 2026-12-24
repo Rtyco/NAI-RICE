@@ -25,6 +25,8 @@ import type {
   SourceInputRequest,
 } from '../src/shared/ipc';
 import type { AccountService } from './services/AccountService';
+import type { AiAgentService } from './services/AiAgent';
+import type { AiKeyVault } from './services/AiKeyVault';
 import type { AiTools } from './services/AiTools';
 import type { Exporter } from './services/Exporter';
 import type { McpClientInstaller } from './services/McpClientInstaller';
@@ -68,10 +70,49 @@ export type AppServices = {
   vibes: VibeFiles;
   tokenizers: TokenizerFiles;
   mover: WorkspaceMover;
+  aiVault: AiKeyVault;
   aiTools: AiTools;
+  aiAgent: AiAgentService;
   mcp: McpServer;
   mcpClients: McpClientInstaller;
 };
+
+const agentProviderSchema = z.enum(['openai-compat', 'gemini', 'anthropic']);
+const agentSendSchema = z.object({
+  text: z.string(),
+  context: z
+    .object({
+      screen: z.enum(['project', 'free', 'library', 'home', 'mcp']),
+      projectId: z.string().optional(),
+      projectName: z.string().optional(),
+      emotionId: z.string().optional(),
+      emotionName: z.string().optional(),
+      librarySection: z.string().optional(),
+      libraryItemName: z.string().optional(),
+    })
+    .optional(),
+  card: z
+    .object({
+      sourceName: z.string(),
+      format: z.enum(['png', 'json', 'charx']),
+      name: z.string(),
+      creator: z.string(),
+      tags: z.array(z.string()),
+      description: z.string(),
+      personality: z.string(),
+      scenario: z.string(),
+      firstMessage: z.string(),
+      alternateGreetingsCount: z.number().int().min(0),
+      loreEntries: z.array(
+        z.object({
+          name: z.string(),
+          keys: z.array(z.string()),
+          content: z.string(),
+        }),
+      ),
+    })
+    .optional(),
+});
 
 const mcpClientSchema = z.enum([
   'antigravity',
@@ -97,7 +138,9 @@ export function registerIpc(services: AppServices): void {
     vibes,
     tokenizers,
     mover,
+    aiVault,
     aiTools,
+    aiAgent,
     mcp,
     mcpClients,
   } = services;
@@ -371,9 +414,12 @@ export function registerIpc(services: AppServices): void {
   ipcMain.handle('mcp:test-tool', (_event, name: unknown, args?: unknown) =>
     aiTools.testReadOnlyTool(z.string().min(1).parse(name), args),
   );
-  ipcMain.handle('mcp:undo-activity', (_event, activityId: unknown) =>
-    aiTools.undoActivity(z.string().min(1).parse(activityId)),
-  );
+  ipcMain.handle('mcp:undo-activity', async (_event, activityId: unknown) => {
+    const id = z.string().min(1).parse(activityId);
+    const result = await aiTools.undoActivity(id);
+    aiAgent.markActivityUndone(id);
+    return result;
+  });
   ipcMain.handle('mcp:clear-activities', () => {
     aiTools.clearActivities();
   });
@@ -387,4 +433,24 @@ export function registerIpc(services: AppServices): void {
     const error = await shell.openPath(verified);
     if (error) throw new Error(error);
   });
+
+  ipcMain.handle('agent:key-status', () => aiVault.getProviderKeyStatus());
+  ipcMain.handle('agent:save-key', (_event, provider: unknown, key: unknown) =>
+    aiVault.setProviderKey(agentProviderSchema.parse(provider), z.string().parse(key)),
+  );
+  ipcMain.handle('agent:clear-key', (_event, provider: unknown) =>
+    aiVault.clearProviderKey(agentProviderSchema.parse(provider)),
+  );
+  ipcMain.handle('agent:test-connection', () => aiAgent.testConnection());
+  ipcMain.handle('agent:state', () => aiAgent.getState());
+  ipcMain.handle('agent:send', (_event, request: unknown) =>
+    aiAgent.sendMessage(agentSendSchema.parse(request)),
+  );
+  ipcMain.handle('agent:approve', (_event, stepId: unknown, approved: unknown) => {
+    aiAgent.resolveApproval(z.string().min(1).parse(stepId), z.boolean().parse(approved));
+  });
+  ipcMain.handle('agent:stop', () => {
+    aiAgent.stop();
+  });
+  ipcMain.handle('agent:reset', () => aiAgent.reset());
 }

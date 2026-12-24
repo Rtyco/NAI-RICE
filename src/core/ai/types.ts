@@ -1,3 +1,210 @@
+export type AgentProviderKind = 'openai-compat' | 'gemini' | 'anthropic';
+
+export type AgentTrustLevel = 'local' | 'cloud-paid' | 'cloud-caution';
+
+export type AgentSettings = {
+  provider: AgentProviderKind;
+  /** OpenAI 호환 엔드포인트 (로컬 주소 외에는 https://만 허용) */
+  baseUrl: string;
+  model: string;
+  /** 읽기 전용 도구 자동 승인 */
+  autoApproveRead: boolean;
+  /** 라이브러리 쓰기 도구 허용 (외부 MCP와 별도 제어) */
+  allowWrite: boolean;
+  /** 생성 큐 등록 도구 허용 (외부 MCP와 별도 제어) */
+  allowGenerate: boolean;
+  /** 내보내기 도구 허용 (외부 MCP와 별도 제어) */
+  allowExport: boolean;
+  /** 이미지 썸네일(Vision) 외부 전송 허용 (기본 꺼짐) */
+  allowImageTransfer: boolean;
+  /** 1회 요청당 최대 도구 호출 횟수 (1~25) */
+  maxSteps: number;
+  /** 현재 보고 있는 작업·씬 컨텍스트 자동 첨부 */
+  includeContext: boolean;
+};
+
+export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
+  provider: 'openai-compat',
+  baseUrl: 'http://127.0.0.1:11434/v1',
+  model: 'qwen2.5:14b',
+  autoApproveRead: true,
+  allowWrite: true,
+  allowGenerate: true,
+  allowExport: true,
+  allowImageTransfer: false,
+  maxSteps: 10,
+  includeContext: true,
+};
+
+export const AGENT_ENDPOINT_PRESETS: Array<{
+  id: string;
+  label: string;
+  provider: AgentProviderKind;
+  baseUrl: string;
+  defaultModel: string;
+  local?: boolean;
+}> = [
+  {
+    id: 'ollama',
+    label: 'Ollama (로컬)',
+    provider: 'openai-compat',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    defaultModel: 'qwen2.5:14b',
+    local: true,
+  },
+  {
+    id: 'lmstudio',
+    label: 'LM Studio (로컬)',
+    provider: 'openai-compat',
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    defaultModel: 'local-model',
+    local: true,
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI API',
+    provider: 'openai-compat',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4.1-mini',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    provider: 'openai-compat',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'anthropic/claude-sonnet-4',
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek API',
+    provider: 'openai-compat',
+    baseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini API',
+    provider: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    defaultModel: 'gemini-2.5-flash',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic (Claude API)',
+    provider: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-4-5',
+  },
+];
+
+export type AgentKeyStatus = {
+  stored: Record<AgentProviderKind, boolean>;
+  previews: Record<AgentProviderKind, string>;
+  secureStorageAvailable: boolean;
+};
+
+export type RisuLoreEntry = {
+  name: string;
+  keys: string[];
+  content: string;
+};
+
+export type RisuCardAttachment = {
+  sourceName: string;
+  format: 'png' | 'json' | 'charx';
+  name: string;
+  creator: string;
+  tags: string[];
+  description: string;
+  personality: string;
+  scenario: string;
+  firstMessage: string;
+  alternateGreetingsCount: number;
+  loreEntries: RisuLoreEntry[];
+  portrait?: {
+    dataUrl: string;
+    mime: string;
+    filename: string;
+  };
+};
+
+export type AgentContextSummary = {
+  screen: 'project' | 'free' | 'library' | 'home' | 'mcp';
+  projectId?: string;
+  projectName?: string;
+  emotionId?: string;
+  emotionName?: string;
+  librarySection?: string;
+  libraryItemName?: string;
+};
+
+export type AgentToolStepStatus = 'pending' | 'running' | 'done' | 'rejected' | 'error';
+
+export type AgentToolStep = {
+  id: string;
+  tool: string;
+  kind: McpActivityKind;
+  args: Record<string, unknown>;
+  status: AgentToolStepStatus;
+  summary?: string;
+  resultSummary?: string;
+  error?: string;
+  activityId?: string;
+  undoable?: boolean;
+  undone?: boolean;
+  enqueuedCount?: number;
+  anlasEstimate?: number;
+  exportPath?: string;
+};
+
+export type AgentTokenUsage = {
+  inputTokens: number;
+  outputTokens: number;
+};
+
+export type AgentMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+  cardName?: string;
+  steps?: AgentToolStep[];
+  usage?: AgentTokenUsage;
+  error?: string;
+};
+
+export type AgentPendingApproval = {
+  stepId: string;
+  messageId: string;
+  tool: string;
+  kind: McpActivityKind;
+  args: Record<string, unknown>;
+  description: string;
+};
+
+export type AgentSessionState = {
+  messages: AgentMessage[];
+  running: boolean;
+  stepCount: number;
+  maxSteps: number;
+  pendingApproval?: AgentPendingApproval;
+  totalUsage: AgentTokenUsage;
+  lastError?: string;
+};
+
+export type ToolExecutionSource = 'mcp' | 'agent';
+
+export type ToolExecutionPolicy = {
+  source: ToolExecutionSource;
+  allowWrite: boolean;
+  allowGenerate: boolean;
+  allowExport: boolean;
+  allowImageTransfer: boolean;
+  freeOnly: boolean;
+  pauseOnEnqueue: boolean;
+  maxBatchCount: number;
+};
+
 export type McpClientKind =
   'antigravity' | 'gemini-cli' | 'claude-code' | 'cursor' | 'codex' | 'claude-desktop';
 

@@ -9,6 +9,7 @@ import type {
   McpSettings,
   McpToolInfo,
   McpToolTestResult,
+  ToolExecutionPolicy,
 } from '../../src/core/ai/types';
 import type {
   CharacterPromptSet,
@@ -129,6 +130,12 @@ function dateStamp(): string {
   return new Date().toISOString().slice(0, 10).replaceAll('-', '');
 }
 
+const listProjectsArgsSchema = z.object({
+  query: z.string().trim().min(1).optional(),
+  folder: z.string().trim().min(1).optional(),
+  limit: z.number().int().min(1).max(200).default(50),
+});
+
 const getProjectArgsSchema = z.object({
   projectId: z.string().min(1).optional(),
   projectName: z.string().min(1).optional(),
@@ -146,6 +153,9 @@ const listLibraryArgsSchema = z.object({
       'references',
     ])
     .optional(),
+  query: z.string().trim().min(1).optional(),
+  folder: z.string().trim().min(1).optional(),
+  limit: z.number().int().min(1).max(200).default(50),
 });
 
 const getSceneResultsArgsSchema = z.object({
@@ -276,8 +286,22 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'list_projects',
     description:
-      'NAI RICE의 모든 작업(프로젝트) 목록과 각 작업의 모드, 연결된 프리셋·캐릭터·씬 모음, 씬 수 및 결과 수를 조회합니다.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      'NAI RICE의 작업(프로젝트) 목록과 각 작업의 모드, 연결된 프리셋·캐릭터·씬 모음, 씬 수 및 결과 수를 조회합니다. query·folder·limit으로 결과를 줄일 수 있습니다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '작업 이름·캐릭터·씬 모음 이름 검색어' },
+        folder: { type: 'string', description: '특정 폴더 이름 필터' },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 200,
+          default: 50,
+          description: '최대 반환 개수',
+        },
+      },
+      additionalProperties: false,
+    },
     annotations: { readOnlyHint: true },
   },
   {
@@ -297,7 +321,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'list_library',
     description:
-      '라이브러리 항목(presets, characters, emotionSets, pieceSets, characterReferences, vibes, references)의 요약을 조회합니다.',
+      '라이브러리 항목(presets, characters, emotionSets, pieceSets, characterReferences, vibes, references)의 요약을 조회합니다. section·query·folder·limit으로 필요한 항목만 좁혀 조회하십시오.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -313,6 +337,15 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             'references',
           ],
           description: '생략하면 모든 섹션 요약을 반환합니다.',
+        },
+        query: { type: 'string', description: '항목 이름 검색어' },
+        folder: { type: 'string', description: '폴더 이름 필터' },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 200,
+          default: 50,
+          description: '섹션당 최대 반환 개수',
         },
       },
       additionalProperties: false,
@@ -691,6 +724,19 @@ export class AiTools {
     }));
   }
 
+  private policyFromMcp(mcp: McpSettings): ToolExecutionPolicy {
+    return {
+      source: 'mcp',
+      allowWrite: mcp.allowWrite,
+      allowGenerate: mcp.allowGenerate,
+      allowExport: true,
+      allowImageTransfer: true,
+      freeOnly: mcp.freeOnly,
+      pauseOnEnqueue: mcp.pauseOnEnqueue,
+      maxBatchCount: mcp.maxBatchCount,
+    };
+  }
+
   async testReadOnlyTool(name: string, rawArgs: unknown): Promise<McpToolTestResult> {
     const def = MCP_TOOL_DEFINITIONS.find((item) => item.name === name);
     if (!def) throw new Error(`알 수 없는 MCP 도구입니다: ${name}`);
@@ -701,7 +747,12 @@ export class AiTools {
     const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
     try {
       const library = await this.deps.library.readCurrent();
-      const execution = await this.executeTool(name, args, library.settings.mcp);
+      const execution = await this.executeTool(
+        name,
+        args,
+        library.settings.mcp,
+        this.policyFromMcp(library.settings.mcp),
+      );
       return {
         ok: true,
         durationMs: Math.max(1, Date.now() - started),
@@ -768,7 +819,11 @@ export class AiTools {
     });
   }
 
-  async callTool(name: string, rawArgs: unknown): Promise<McpToolCallOutput> {
+  async callTool(
+    name: string,
+    rawArgs: unknown,
+    policyOverride?: ToolExecutionPolicy,
+  ): Promise<McpToolCallOutput> {
     const started = Date.now();
     const id = randomUUID();
     const timestamp = new Date().toISOString();
@@ -778,19 +833,33 @@ export class AiTools {
     try {
       const library = await this.deps.library.readCurrent();
       const mcp = library.settings.mcp;
-      if (kind === 'write' && !mcp.allowWrite) {
+      const policy = policyOverride ?? this.policyFromMcp(mcp);
+      const channelLabel = policy.source === 'agent' ? 'AI 에이전트' : 'MCP';
+      if (kind === 'write' && !policy.allowWrite) {
         throw new Error(
-          '라이브러리 쓰기가 꺼져 있어 수정할 수 없습니다. MCP 설정에서 허용하십시오.',
+          `라이브러리 쓰기가 꺼져 있어 수정할 수 없습니다. ${channelLabel} 설정에서 허용하십시오.`,
         );
       }
-      if (kind === 'generate' && !mcp.allowGenerate) {
-        throw new Error('생성 큐 등록이 꺼져 있습니다. MCP 설정에서 허용하십시오.');
+      if (kind === 'generate' && !policy.allowGenerate) {
+        throw new Error(`생성 큐 등록이 꺼져 있습니다. ${channelLabel} 설정에서 허용하십시오.`);
+      }
+      if (kind === 'export' && !policy.allowExport) {
+        throw new Error(`내보내기 도구가 꺼져 있습니다. ${channelLabel} 설정에서 허용하십시오.`);
       }
 
+      // 비용 안전장치(freeOnly·pauseOnEnqueue·maxBatchCount)는 채널과 무관하게 항상 강제한다.
+      const effectiveMcp: McpSettings = {
+        ...mcp,
+        freeOnly: policy.freeOnly,
+        pauseOnEnqueue: policy.pauseOnEnqueue,
+        maxBatchCount: policy.maxBatchCount,
+      };
       const execution =
         kind === 'write'
-          ? await this.mutex.run('mutation', () => this.executeTool(name, args, mcp))
-          : await this.executeTool(name, args, mcp);
+          ? await this.mutex.run('mutation', () =>
+              this.executeTool(name, args, effectiveMcp, policy),
+            )
+          : await this.executeTool(name, args, effectiveMcp, policy);
 
       const entry: McpActivityEntry = {
         id,
@@ -817,7 +886,7 @@ export class AiTools {
       if (execution.afterLibrary) {
         this.deps.onLibraryChanged?.({
           library: execution.afterLibrary,
-          message: `MCP: ${execution.summary}`,
+          message: `${channelLabel}: ${execution.summary}`,
           activityId: id,
         });
       }
@@ -848,6 +917,7 @@ export class AiTools {
     name: string,
     rawArgs: unknown,
     mcp: McpSettings,
+    policy: ToolExecutionPolicy,
   ): Promise<{
     data: unknown;
     summary: string;
@@ -862,7 +932,7 @@ export class AiTools {
   }> {
     switch (name) {
       case 'list_projects':
-        return this.listProjects();
+        return this.listProjects(listProjectsArgsSchema.parse(rawArgs));
       case 'get_project':
         return this.getProject(getProjectArgsSchema.parse(rawArgs));
       case 'list_library':
@@ -870,7 +940,7 @@ export class AiTools {
       case 'get_queue_status':
         return this.getQueueStatus();
       case 'get_scene_results':
-        return this.getSceneResults(getSceneResultsArgsSchema.parse(rawArgs));
+        return this.getSceneResults(getSceneResultsArgsSchema.parse(rawArgs), policy);
       case 'create_project':
         return this.createProject(createProjectArgsSchema.parse(rawArgs));
       case 'update_project':
@@ -892,9 +962,11 @@ export class AiTools {
     }
   }
 
-  private async listProjects() {
+  private async listProjects(args: z.infer<typeof listProjectsArgsSchema>) {
     const library = await this.deps.library.readCurrent();
-    const projects = await Promise.all(
+    const q = args.query?.toLowerCase();
+    const folderFilter = args.folder?.toLowerCase();
+    const allProjects = await Promise.all(
       library.projects.map(async (project) => {
         const resolved = resolveProject(library, project);
         const records = await this.deps.library.listGenerations(project.id);
@@ -918,9 +990,22 @@ export class AiTools {
         };
       }),
     );
+    const filtered = allProjects.filter((item) => {
+      if (folderFilter && (item.folder ?? '').toLowerCase() !== folderFilter) return false;
+      if (!q) return true;
+      const hay =
+        `${item.name} ${item.folder ?? ''} ${item.presetName} ${item.characterNames.join(' ')} ${item.emotionSetName}`.toLowerCase();
+      return hay.includes(q);
+    });
+    const projects = filtered.slice(0, args.limit);
     return {
-      data: { projects, total: projects.length },
-      summary: `작업 목록 ${projects.length}개를 조회했습니다.`,
+      data: {
+        projects,
+        total: filtered.length,
+        returned: projects.length,
+        ...(filtered.length > projects.length ? { truncated: true } : {}),
+      },
+      summary: `작업 목록 ${projects.length}개(전체 ${filtered.length}개)를 조회했습니다.`,
     };
   }
 
@@ -1010,59 +1095,83 @@ export class AiTools {
 
   private async listLibrary(args: z.infer<typeof listLibraryArgsSchema>) {
     const library = await this.deps.library.readCurrent();
+    const q = args.query?.toLowerCase();
+    const folderFilter = args.folder?.toLowerCase();
+    const filterList = <T extends { name: string; folder?: string }>(items: T[]): T[] =>
+      items
+        .filter((item) => {
+          if (folderFilter && (item.folder ?? '').toLowerCase() !== folderFilter) return false;
+          if (!q) return true;
+          return `${item.name} ${item.folder ?? ''}`.toLowerCase().includes(q);
+        })
+        .slice(0, args.limit);
     const all = {
-      presets: library.presets.map((item) => ({
-        id: item.id,
-        name: item.name,
-        folder: item.folder,
-        model: item.generation.model,
-        width: item.generation.width,
-        height: item.generation.height,
-        steps: item.generation.steps,
-      })),
-      characters: library.characters.map((item) => ({
-        id: item.id,
-        name: item.name,
-        folder: item.folder,
-        promptSets: item.promptSets.map((set) => ({ id: set.id, name: set.name })),
-      })),
-      emotionSets: library.emotionSets.map((item) => ({
-        id: item.id,
-        name: item.name,
-        folder: item.folder,
-        sceneCount: item.emotions.length,
-        sceneNames: item.emotions.map((emotion) => emotion.name),
-      })),
-      pieceSets: library.pieceSets.map((item) => ({
-        id: item.id,
-        name: item.name,
-        folder: item.folder,
-        pieces: item.pieces.map((piece) => ({
-          id: piece.id,
-          name: piece.name,
-          multi: piece.multi,
+      presets: filterList(
+        library.presets.map((item) => ({
+          id: item.id,
+          name: item.name,
+          folder: item.folder,
+          model: item.generation.model,
+          width: item.generation.width,
+          height: item.generation.height,
+          steps: item.generation.steps,
         })),
-      })),
-      characterReferences: library.characterReferences.map((item) => ({
-        id: item.id,
-        name: item.name,
-        folder: item.folder,
-        target: item.target,
-        hasImage: Boolean(item.image),
-      })),
-      vibes: library.vibes.map((item) => ({
-        id: item.id,
-        name: item.name,
-        folder: item.folder,
-        strength: item.strength,
-        hasImage: Boolean(item.image),
-      })),
-      references: library.references.map((item) => ({
-        id: item.id,
-        name: item.name,
-        folder: item.folder,
-        hasImage: Boolean(item.image),
-      })),
+      ),
+      characters: filterList(
+        library.characters.map((item) => ({
+          id: item.id,
+          name: item.name,
+          folder: item.folder,
+          promptSets: item.promptSets.map((set) => ({ id: set.id, name: set.name })),
+        })),
+      ),
+      emotionSets: filterList(
+        library.emotionSets.map((item) => ({
+          id: item.id,
+          name: item.name,
+          folder: item.folder,
+          sceneCount: item.emotions.length,
+          sceneNames: item.emotions.slice(0, 30).map((emotion) => emotion.name),
+        })),
+      ),
+      pieceSets: filterList(
+        library.pieceSets.map((item) => ({
+          id: item.id,
+          name: item.name,
+          folder: item.folder,
+          pieces: item.pieces.slice(0, 40).map((piece) => ({
+            id: piece.id,
+            name: piece.name,
+            multi: piece.multi,
+          })),
+        })),
+      ),
+      characterReferences: filterList(
+        library.characterReferences.map((item) => ({
+          id: item.id,
+          name: item.name,
+          folder: item.folder,
+          target: item.target,
+          hasImage: Boolean(item.image),
+        })),
+      ),
+      vibes: filterList(
+        library.vibes.map((item) => ({
+          id: item.id,
+          name: item.name,
+          folder: item.folder,
+          strength: item.strength,
+          hasImage: Boolean(item.image),
+        })),
+      ),
+      references: filterList(
+        library.references.map((item) => ({
+          id: item.id,
+          name: item.name,
+          folder: item.folder,
+          hasImage: Boolean(item.image),
+        })),
+      ),
     };
     const data = args.section ? { [args.section]: all[args.section] } : all;
     return {
@@ -1109,7 +1218,10 @@ export class AiTools {
     };
   }
 
-  private async getSceneResults(args: z.infer<typeof getSceneResultsArgsSchema>) {
+  private async getSceneResults(
+    args: z.infer<typeof getSceneResultsArgsSchema>,
+    policy: ToolExecutionPolicy,
+  ) {
     const library = await this.deps.library.readCurrent();
     const project = library.projects.find((item) => item.id === args.projectId);
     if (!project) throw new Error('지정한 작업을 찾을 수 없습니다.');
@@ -1124,6 +1236,8 @@ export class AiTools {
       .filter((record) => !targetEmotionId || record.emotionId === targetEmotionId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, args.limit);
+    const allowThumbnails = args.includeThumbnails && policy.allowImageTransfer;
+    const thumbnailsBlocked = args.includeThumbnails && !policy.allowImageTransfer;
     const images: Array<{ data: string; mimeType: string }> = [];
     const results = [];
     for (const record of filtered) {
@@ -1132,7 +1246,7 @@ export class AiTools {
         project.favorites[record.emotionId] === record.id ||
         (Boolean(record.comboKey) &&
           project.comboFavorites?.[record.emotionId]?.[record.comboKey!] === record.id);
-      if (args.includeThumbnails && images.length < 8) {
+      if (allowThumbnails && images.length < 8) {
         try {
           const absolute = await this.deps.library.resolveProjectReal(project.id, record.file);
           const resized = await sharp(await fs.readFile(absolute))
@@ -1161,7 +1275,17 @@ export class AiTools {
     return {
       projectId: project.id,
       projectName: project.name,
-      data: { projectId: project.id, total: filtered.length, results },
+      data: {
+        projectId: project.id,
+        total: filtered.length,
+        results,
+        ...(thumbnailsBlocked
+          ? {
+              thumbnailsSkipped:
+                '이미지 외부 전송 설정이 꺼져 있어 썸네일을 제외했습니다. AI 에이전트 설정에서 켤 수 있습니다.',
+            }
+          : {}),
+      },
       images,
       summary: `작업 「${project.name}」 결과 ${results.length}개를 조회했습니다.`,
     };

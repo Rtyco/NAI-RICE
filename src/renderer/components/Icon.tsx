@@ -369,6 +369,13 @@ const ICONS = {
     </>
   ),
   shield: <path d="M12 3 5 6v5.5c0 4.6 3 7.9 7 9.5 4-1.6 7-4.9 7-9.5V6Z" />,
+  // 내장 AI 에이전트 서랍(말풍선 + 내부 다이아몬드). mcp·sparkle·settings와 구분.
+  agent: (
+    <>
+      <path d="M4 6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-4 3.5V17H7a3 3 0 0 1-3-3Z" />
+      <path d="m12 6.8 1.5 2.7 2.7 1.5-2.7 1.5L12 15.2l-1.5-2.7L7.8 11l2.7-1.5Z" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

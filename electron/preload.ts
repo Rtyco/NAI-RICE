@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { McpActivityEntry, McpServerStatus } from '../src/core/ai/types';
+import type { AgentSessionState, McpActivityEntry, McpServerStatus } from '../src/core/ai/types';
 import type { GenerationSummary, QueueView } from '../src/core/domain/types';
 import type {
   AppCapabilities,
@@ -164,6 +164,17 @@ const api: DesktopApi = {
   onMcpActivity: (listener) => subscribe<McpActivityEntry>('mcp:activity', listener),
   onMcpLibraryChanged: (listener) =>
     subscribe<McpExternalLibraryChange>('mcp:library-changed', listener),
+
+  agentKeyStatus: () => ipcRenderer.invoke('agent:key-status'),
+  agentSaveKey: (provider, key) => ipcRenderer.invoke('agent:save-key', provider, key),
+  agentClearKey: (provider) => ipcRenderer.invoke('agent:clear-key', provider),
+  agentTestConnection: () => ipcRenderer.invoke('agent:test-connection'),
+  agentState: () => ipcRenderer.invoke('agent:state'),
+  agentSend: (request) => ipcRenderer.invoke('agent:send', request),
+  agentApprove: (stepId, approved) => ipcRenderer.invoke('agent:approve', stepId, approved),
+  agentStop: () => ipcRenderer.invoke('agent:stop'),
+  agentReset: () => ipcRenderer.invoke('agent:reset'),
+  onAgentState: (listener) => subscribe<AgentSessionState>('agent:state', listener),
 };
 
 contextBridge.exposeInMainWorld('referenceDesk', api);

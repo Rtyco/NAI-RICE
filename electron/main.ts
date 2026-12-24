@@ -8,6 +8,7 @@ import { estimateJobAnlas } from '../src/core/providers/NaiCost';
 import { NovelAIProvider } from '../src/core/providers/NovelAIProvider';
 import { registerIpc, type AppServices } from './ipc';
 import { AccountService } from './services/AccountService';
+import { AiAgentService } from './services/AiAgent';
 import { AiKeyVault } from './services/AiKeyVault';
 import { AiTools } from './services/AiTools';
 import { AppCache } from './services/AppCache';
@@ -160,6 +161,15 @@ async function createServices(): Promise<AppServices> {
     version: app.getVersion(),
     onStatusChanged: (status) => broadcast('mcp:status', status),
   });
+  const aiAgent = new AiAgentService({
+    tools: aiTools,
+    vault: aiVault,
+    getSettings: () => {
+      const current = settings();
+      return { agent: current.agent, mcp: current.mcp };
+    },
+    onStateChanged: (state) => broadcast('agent:state', state),
+  });
   return {
     version: app.getVersion(),
     library,
@@ -170,7 +180,9 @@ async function createServices(): Promise<AppServices> {
     account,
     queue,
     requests,
+    aiVault,
     aiTools,
+    aiAgent,
     mcp,
     mcpClients: new McpClientInstaller(),
     appCache: new AppCache(userData, queueFile, () => session.defaultSession),
@@ -246,6 +258,7 @@ app
     createWindow(APP_NAME, moduleDirectory);
     services.account.startAutoRefresh(anyWindowVisible);
     app.on('before-quit', () => {
+      services.aiAgent.stop();
       void services.mcp.stop();
       void services.workspaceLock.release();
     });

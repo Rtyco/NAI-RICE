@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { isRisuCardPng, parseRisuCardBytes } from '../../core/importers/RisuCard';
 import { embeddedVibeFile, readImageMetadata } from '../../core/metadata/NaiMetadata';
 import { readImageText } from '../../core/metadata/WebpMetadata';
 import { VIBE_FILE_PATTERN } from '../../core/vibes/VibeFile';
+import { attachRisuCardFile } from '../agentStore';
 import { importVibeFile } from '../aidImport';
-import { fileApi } from '../desktop';
+import { appCapabilities, fileApi } from '../desktop';
 import { importJsonText, importPackage } from '../importers';
 import { blobToDataUrl, decodePixels } from '../lib/image';
 import { run } from '../store';
@@ -16,6 +18,13 @@ async function importDroppedFile(file: File): Promise<void> {
   const name = file.name;
   if (VIBE_FILE_PATTERN.test(name)) {
     await importVibeFile(await file.text(), name);
+    return;
+  }
+  if (/\.charx$/i.test(name)) {
+    if (!appCapabilities().mcpAvailable) {
+      throw new Error('Risu 카드 첨부는 데스크톱 앱에서 사용할 수 있습니다.');
+    }
+    await attachRisuCardFile(file);
     return;
   }
   if (/\.tar$/i.test(name)) {
@@ -43,9 +52,22 @@ async function importDroppedFile(file: File): Promise<void> {
     return;
   }
   const image = { name, dataUrl };
+  const risuCard =
+    !data && appCapabilities().mcpAvailable && isRisuCardPng(bytes)
+      ? (() => {
+          try {
+            return parseRisuCardBytes(name, bytes);
+          } catch {
+            return undefined;
+          }
+        })()
+      : undefined;
   if (data)
     void openDialog((close) => <ImageImportDialog data={data} image={image} close={close} />);
-  else void openDialog((close) => <PlainImageDialog image={image} close={close} />);
+  else
+    void openDialog((close) => (
+      <PlainImageDialog image={image} risuCard={risuCard} close={close} />
+    ));
 }
 
 /** 카드 정렬용 드래그는 무시한다. 입력 칸 밖의 Ctrl+V 이미지도 받는다. */
@@ -110,8 +132,9 @@ export function DropZone() {
       <div>
         <b>여기에 놓기</b>
         <p>
-          NovelAI 이미지 → 설정 불러오기 · 일반 이미지 → 인페인트·캐릭터 레퍼런스·바이브 · 바이브
-          파일(.naiv4vibe) → 바이브 · JSON → 백업/SDStudio 가져오기
+          NovelAI 이미지 → 설정 불러오기 · 일반 이미지 → 인페인트·캐릭터 레퍼런스·바이브 · Risu
+          카드(.charx/.png) → AI 에이전트 첨부 · 바이브 파일(.naiv4vibe) → 바이브 · JSON →
+          백업/SDStudio 가져오기
         </p>
       </div>
     </div>

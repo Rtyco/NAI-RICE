@@ -1,6 +1,9 @@
+import type { RisuCardAttachment } from '../../../core/ai/types';
 import { createReference } from '../../../core/model/defaults';
 import { patchItem } from '../../../core/model/mutations';
+import { useAgentStore } from '../../agentStore';
 import { addAidFromImage, type AidSection } from '../../aidImport';
+import { setAgentDrawerOpen } from '../../layout';
 import {
   currentProject,
   openLibrary,
@@ -13,7 +16,15 @@ import {
 import { Modal } from '../Dialogs';
 import type { DroppedImage } from './ImageImportDialog';
 
-export function PlainImageDialog({ image, close }: { image: DroppedImage; close: () => void }) {
+export function PlainImageDialog({
+  image,
+  risuCard,
+  close,
+}: {
+  image: DroppedImage;
+  risuCard?: RisuCardAttachment;
+  close: () => void;
+}) {
   const library = useLibrary();
   const project = currentProject();
   const reference = project
@@ -53,9 +64,26 @@ export function PlainImageDialog({ image, close }: { image: DroppedImage; close:
       <div className="image-import">
         <img src={image.dataUrl} alt="" className="import-preview" />
         <div className="import-options">
-          <p>이 이미지에는 NovelAI 생성 정보가 없습니다.</p>
+          <p>
+            {risuCard
+              ? `Risu 캐릭터 카드 「${risuCard.name}」 메타데이터가 감지되었습니다.`
+              : '이 이미지에는 NovelAI 생성 정보가 없습니다.'}
+          </p>
+          {risuCard && (
+            <button
+              className="accent"
+              onClick={() => {
+                useAgentStore.setState({ attachedCard: risuCard });
+                setAgentDrawerOpen(true);
+                toast(`Risu 카드 「${risuCard.name}」을(를) AI 에이전트에 첨부했습니다.`);
+                close();
+              }}
+            >
+              AI 에이전트에 Risu 카드로 첨부
+            </button>
+          )}
           {reference && (
-            <button className="accent" onClick={() => assign('current')}>
+            <button className={risuCard ? '' : 'accent'} onClick={() => assign('current')}>
               현재 인페인트 "{reference.name}"의 참고 이미지 교체
             </button>
           )}

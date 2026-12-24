@@ -36,6 +36,7 @@ describe('창에 맞춘 패널 폭', () => {
     'side-panel': 640,
     'history-panel': 420,
     'mcp-activity': 520,
+    'ai-agent': 600,
   };
   const detail = {
     panels: ['sidebar', 'prompt-panel', 'history-panel', 'side-panel'] as const,

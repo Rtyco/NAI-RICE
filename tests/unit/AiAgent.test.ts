@@ -1,0 +1,321 @@
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AiAgentService } from '../../electron/services/AiAgent';
+import { AiKeyVault } from '../../electron/services/AiKeyVault';
+import { AiTools } from '../../electron/services/AiTools';
+import { requiresApiKey, validateAgentEndpointUrl } from '../../src/core/ai/agentSecurity';
+import {
+  DEFAULT_AGENT_SETTINGS,
+  DEFAULT_MCP_SETTINGS,
+  type AgentSettings,
+} from '../../src/core/ai/types';
+import { createDefaultLibrary, createProject } from '../../src/core/model/defaults';
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  while (tempDirs.length) {
+    await fs.rm(tempDirs.pop()!, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+function createFakeTools() {
+  let library = createDefaultLibrary();
+  const project = createProject('리나 작업', {
+    presetId: library.presets[0].id,
+    emotionSetId: library.emotionSets[0].id,
+    referenceId: library.references[0]?.id ?? '',
+  });
+  library.projects.push(project);
+
+  const tools = new AiTools({
+    library: {
+      root: os.tmpdir(),
+      readCurrent: async () => structuredClone(library),
+      save: async (next) => {
+        library = structuredClone(next);
+      },
+      listGenerations: async () => [],
+      resolveProjectReal: async () => {
+        throw new Error('not needed');
+      },
+      prepareInputs: async () => {
+        throw new Error('not needed');
+      },
+      prepareAidInput: async () => {
+        throw new Error('not needed');
+      },
+    },
+    queue: {
+      getSnapshot: () => ({ paused: false, jobs: [], updatedAt: new Date().toISOString() }),
+      pause: async () => ({ paused: true, jobs: [], updatedAt: new Date().toISOString() }),
+    },
+    requests: {
+      estimate: async () => 0,
+      enqueue: async () => ({
+        snapshot: { paused: true, jobs: [], updatedAt: new Date().toISOString() },
+        added: 0,
+      }),
+    },
+    account: { latest: undefined },
+  });
+
+  return { tools, getLibrary: () => library };
+}
+
+describe('agentSecurity', () => {
+  it('allows loopback http and blocks remote plaintext http or credentials in URL', () => {
+    const ollama = validateAgentEndpointUrl('openai-compat', 'http://127.0.0.1:11434/v1');
+    expect(ollama.ok).toBe(true);
+    if (ollama.ok) {
+      expect(ollama.isLocal).toBe(true);
+      expect(ollama.trust).toBe('local');
+    }
+    expect(requiresApiKey('openai-compat', 'http://127.0.0.1:11434/v1')).toBe(false);
+
+    const insecure = validateAgentEndpointUrl('openai-compat', 'http://api.example.com/v1');
+    expect(insecure.ok).toBe(false);
+
+    const withCreds = validateAgentEndpointUrl(
+      'openai-compat',
+      'https://user:pass@api.openai.com/v1',
+    );
+    expect(withCreds.ok).toBe(false);
+
+    const openai = validateAgentEndpointUrl('openai-compat', 'https://api.openai.com/v1');
+    expect(openai.ok && openai.trust).toBe('cloud-paid');
+
+    const gemini = validateAgentEndpointUrl('gemini', '');
+    expect(gemini.ok && gemini.trust).toBe('cloud-caution');
+    expect(requiresApiKey('gemini', '')).toBe(true);
+  });
+});
+
+describe('AiKeyVault provider keys', () => {
+  it('stores, masks, reads, and clears encrypted provider API keys', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nai-agent-vault-'));
+    tempDirs.push(dir);
+    const cipher = {
+      isEncryptionAvailable: () => true,
+      encryptString: (plain: string) => Buffer.from(`enc:${plain}`, 'utf8'),
+      decryptString: (buf: Buffer) => buf.toString('utf8').replace(/^enc:/, ''),
+    };
+    const vault = new AiKeyVault(dir, cipher);
+
+    const saved = await vault.setProviderKey('gemini', 'AIzaSyTestSecretKey1234');
+    expect(saved.stored.gemini).toBe(true);
+    expect(saved.stored.anthropic).toBe(false);
+    expect(saved.previews.gemini).toContain('AIza');
+    expect(await vault.readProviderKey('gemini')).toBe('AIzaSyTestSecretKey1234');
+
+    const rawFile = await fs.readFile(path.join(dir, 'ai-keys.vault'), 'utf8');
+    expect(rawFile).not.toContain('AIzaSyTestSecretKey1234');
+
+    const cleared = await vault.clearProviderKey('gemini');
+    expect(cleared.stored.gemini).toBe(false);
+    expect(await vault.readProviderKey('gemini')).toBeUndefined();
+  });
+});
+
+describe('AiAgentService Cline loop & permission isolation', () => {
+  it('auto-runs read tools, pauses for write approval, enforces redirect:error, and resumes after approval', async () => {
+    const { tools, getLibrary } = createFakeTools();
+    let callNum = 0;
+    const seenRedirects: Array<RequestRedirect | undefined> = [];
+
+    const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      seenRedirects.push(init?.redirect);
+      callNum += 1;
+      if (callNum === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '먼저 작업 목록을 확인하겠습니다.',
+                  tool_calls: [
+                    {
+                      id: 'call-read',
+                      type: 'function',
+                      function: { name: 'list_projects', arguments: '{"limit":10}' },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 100, completion_tokens: 20 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (callNum === 2) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '캐릭터를 추가하겠습니다.',
+                  tool_calls: [
+                    {
+                      id: 'call-write',
+                      type: 'function',
+                      function: {
+                        name: 'upsert_character',
+                        arguments: JSON.stringify({
+                          name: '리나',
+                          promptSets: [
+                            { name: '기본', positive: '1girl, silver hair', negative: '' },
+                          ],
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 150, completion_tokens: 30 },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '리나 캐릭터를 추가했습니다.' } }],
+          usage: { prompt_tokens: 180, completion_tokens: 15 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    let agentSettings: AgentSettings = {
+      ...DEFAULT_AGENT_SETTINGS,
+      provider: 'openai-compat',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'qwen2.5:14b',
+      autoApproveRead: true,
+      allowWrite: true,
+    };
+
+    const approvals: string[] = [];
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => undefined },
+      getSettings: () => ({ agent: agentSettings, mcp: DEFAULT_MCP_SETTINGS }),
+      fetchImpl: mockFetch,
+      onStateChanged: (state) => {
+        if (state.pendingApproval && !approvals.includes(state.pendingApproval.stepId)) {
+          approvals.push(state.pendingApproval.stepId);
+          queueMicrotask(() => agent.resolveApproval(state.pendingApproval!.stepId, true));
+        }
+      },
+    });
+
+    const finalState = await agent.sendMessage({ text: '리나 캐릭터 만들어 줘' });
+    expect(seenRedirects.every((r) => r === 'error')).toBe(true);
+    expect(approvals).toEqual(['call-write']);
+    expect(getLibrary().characters.some((c) => c.name === '리나')).toBe(true);
+    expect(finalState.totalUsage).toEqual({ inputTokens: 430, outputTokens: 65 });
+    expect(finalState.messages.at(-1)?.text).toBe('리나 캐릭터를 추가했습니다.');
+
+    // Verify permission isolation: disabling agent.allowWrite blocks write even when mcp.allowWrite is true.
+    agentSettings = { ...agentSettings, allowWrite: false };
+    callNum = 1; // next call emits write tool again
+    const blockedState = await agent.sendMessage({ text: '또 수정해 줘' });
+    const writeStep = blockedState.messages
+      .flatMap((m) => m.steps ?? [])
+      .find((s) => s.status === 'error' && s.tool === 'upsert_character');
+    expect(writeStep?.error).toContain('쓰기 권한이 꺼져 있습니다');
+  });
+
+  it('calls Gemini API with x-goog-api-key header and strips additionalProperties from schema', async () => {
+    const { tools } = createFakeTools();
+    let capturedHeaders: HeadersInit | undefined;
+    let capturedBody = '';
+
+    const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      capturedHeaders = init?.headers;
+      capturedBody = String(init?.body ?? '');
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '안녕하세요!' }] } }],
+          usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 10 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => 'gemini-secret' },
+      getSettings: () => ({
+        agent: { ...DEFAULT_AGENT_SETTINGS, provider: 'gemini', model: 'gemini-2.5-flash' },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: mockFetch,
+    });
+
+    const state = await agent.sendMessage({ text: '인사해 줘' });
+    expect((capturedHeaders as Record<string, string>)['x-goog-api-key']).toBe('gemini-secret');
+    expect(capturedBody).not.toContain('additionalProperties');
+    expect(state.messages.at(-1)?.text).toBe('안녕하세요!');
+  });
+
+  it('calls Anthropic API with x-api-key header and handles tool_use rejection cleanly', async () => {
+    const { tools } = createFakeTools();
+    let step = 0;
+    const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>;
+      expect(headers['x-api-key']).toBe('sk-ant-test');
+      expect(headers['anthropic-version']).toBe('2023-06-01');
+      step += 1;
+      if (step === 1) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              { type: 'text', text: '작업을 새로 만들겠습니다.' },
+              {
+                type: 'tool_use',
+                id: 'toolu_1',
+                name: 'create_project',
+                input: { name: '거절될 작업' },
+              },
+            ],
+            usage: { input_tokens: 80, output_tokens: 25 },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          content: [{ type: 'text', text: '알겠습니다. 생성하지 않겠습니다.' }],
+          usage: { input_tokens: 110, output_tokens: 15 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => 'sk-ant-test' },
+      getSettings: () => ({
+        agent: { ...DEFAULT_AGENT_SETTINGS, provider: 'anthropic', model: 'claude-sonnet-4-5' },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: mockFetch,
+      onStateChanged: (state) => {
+        if (state.pendingApproval) {
+          queueMicrotask(() => agent.resolveApproval(state.pendingApproval!.stepId, false));
+        }
+      },
+    });
+
+    const state = await agent.sendMessage({ text: '새 작업 만들어 줘' });
+    const rejected = state.messages
+      .flatMap((m) => m.steps ?? [])
+      .find((s) => s.tool === 'create_project');
+    expect(rejected?.status).toBe('rejected');
+    expect(state.messages.at(-1)?.text).toBe('알겠습니다. 생성하지 않겠습니다.');
+  });
+});

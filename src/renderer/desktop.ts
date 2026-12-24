@@ -1,6 +1,7 @@
 import {
   DESKTOP_CAPABILITIES,
   type AccountApi,
+  type AgentApi,
   type AppApi,
   type AppCapabilities,
   type DesktopApi,
@@ -21,5 +22,6 @@ export const queueApi = (): QueueApi => desktop();
 export const storageApi = (): StorageApi => desktop();
 export const appApi = (): AppApi => desktop();
 export const mcpApi = (): McpApi => desktop();
+export const agentApi = (): AgentApi => desktop();
 export const appCapabilities = (): AppCapabilities =>
   window.referenceDesk?.capabilities?.() ?? DESKTOP_CAPABILITIES;
