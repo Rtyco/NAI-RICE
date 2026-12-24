@@ -1,3 +1,4 @@
+import { DEFAULT_MCP_SETTINGS } from '../ai/types';
 import type {
   AppSettings,
   CanvasLayout,
@@ -319,6 +320,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     comboOptions: 'first',
   },
   lineFix: DEFAULT_LINE_FIX,
+  mcp: { ...DEFAULT_MCP_SETTINGS },
   update: { autoCheck: true, skippedVersion: '', seenVersion: '', showWhatsNew: true },
 };
 

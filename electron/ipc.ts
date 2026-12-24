@@ -1,4 +1,6 @@
 import { BrowserWindow, clipboard, ClipboardItem, ipcMain, shell } from 'electron';
+import path from 'node:path';
+import { z } from 'zod';
 import type { Library as LibraryData, Reference, Vibe } from '../src/core/domain/types';
 import {
   exportQualitySchema,
@@ -23,7 +25,9 @@ import type {
   SourceInputRequest,
 } from '../src/shared/ipc';
 import type { AccountService } from './services/AccountService';
+import type { AiTools } from './services/AiTools';
 import type { Exporter } from './services/Exporter';
+import type { McpServer } from './services/McpServer';
 import {
   importPackageResults,
   importSDStudioResults,
@@ -61,7 +65,12 @@ export type AppServices = {
   vibes: VibeFiles;
   tokenizers: TokenizerFiles;
   mover: WorkspaceMover;
+  aiTools: AiTools;
+  mcp: McpServer;
 };
+
+const mcpClientSchema = z.enum(['antigravity', 'claude-code', 'cursor', 'codex', 'claude-desktop']);
+const mcpPortSchema = z.number().int().min(1024).max(65535).optional();
 
 export function registerIpc(services: AppServices): void {
   const {
@@ -77,9 +86,21 @@ export function registerIpc(services: AppServices): void {
     vibes,
     tokenizers,
     mover,
+    aiTools,
+    mcp,
   } = services;
 
-  ipcMain.handle('library:load', () => library.load());
+  let mcpBooted = false;
+  ipcMain.handle('library:load', async () => {
+    const snapshot = await library.load();
+    if (!mcpBooted) {
+      mcpBooted = true;
+      if (snapshot.library.settings.mcp.enabled) {
+        void mcp.start(snapshot.library.settings.mcp.port).catch(() => undefined);
+      }
+    }
+    return snapshot;
+  });
   ipcMain.handle('library:save', (_event, data: LibraryData) => library.save(data));
   ipcMain.handle('reference:save-images', (_event, request: ReferenceImageSave) =>
     library.saveReferenceImages(request.referenceId, request),
@@ -308,5 +329,35 @@ export function registerIpc(services: AppServices): void {
     const window = BrowserWindow.fromWebContents(event.sender);
     window?.setTitleBarOverlay({ color, symbolColor });
     window?.setBackgroundColor(color);
+  });
+
+  ipcMain.handle('mcp:status', () => mcp.status());
+  ipcMain.handle('mcp:start', (_event, port?: unknown) => mcp.start(mcpPortSchema.parse(port)));
+  ipcMain.handle('mcp:stop', () => mcp.stop());
+  ipcMain.handle('mcp:regenerate-token', () => mcp.regenerateToken());
+  ipcMain.handle('mcp:config-preview', (_event, client: unknown) =>
+    mcp.configPreview(mcpClientSchema.parse(client)),
+  );
+  ipcMain.handle('mcp:copy-config', async (_event, client: unknown) => {
+    const snippet = await mcp.buildClientConfig(mcpClientSchema.parse(client));
+    await clipboard.writeText(snippet.content);
+    return { label: snippet.label };
+  });
+  ipcMain.handle('mcp:activities', () => aiTools.getActivities());
+  ipcMain.handle('mcp:undo-activity', (_event, activityId: unknown) =>
+    aiTools.undoActivity(z.string().min(1).parse(activityId)),
+  );
+  ipcMain.handle('mcp:clear-activities', () => {
+    aiTools.clearActivities();
+  });
+  ipcMain.handle('mcp:open-export-folder', async (_event, directory: unknown) => {
+    const requested = path.resolve(z.string().min(1).parse(directory));
+    const exportsRoot = path.resolve(library.root, 'exports');
+    if (requested !== exportsRoot && !requested.startsWith(`${exportsRoot}${path.sep}`)) {
+      throw new Error('작업 폴더의 exports 경로만 열 수 있습니다.');
+    }
+    const verified = await library.verifyReal(requested);
+    const error = await shell.openPath(verified);
+    if (error) throw new Error(error);
   });
 }

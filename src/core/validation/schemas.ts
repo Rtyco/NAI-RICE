@@ -3,6 +3,7 @@ import {
   DEFAULT_EXPORT_FILENAME_TEMPLATE,
   DEFAULT_OUTPUT_FILENAME_TEMPLATE,
 } from '../output/OutputFilename';
+import { DEFAULT_MCP_SETTINGS } from '../ai/types';
 import {
   DEFAULT_DIVIDER,
   DEFAULT_EXPORT_PROCESSING,
@@ -476,6 +477,37 @@ export const exportProcessingSchema = z.object({
   stripMetadata: z.boolean().default(DEFAULT_EXPORT_PROCESSING.stripMetadata),
 });
 
+export const mcpSettingsSchema = z.object({
+  enabled: z.boolean().catch(DEFAULT_MCP_SETTINGS.enabled).default(DEFAULT_MCP_SETTINGS.enabled),
+  port: z
+    .number()
+    .int()
+    .min(1024)
+    .max(65535)
+    .catch(DEFAULT_MCP_SETTINGS.port)
+    .default(DEFAULT_MCP_SETTINGS.port),
+  freeOnly: z.boolean().catch(DEFAULT_MCP_SETTINGS.freeOnly).default(DEFAULT_MCP_SETTINGS.freeOnly),
+  pauseOnEnqueue: z
+    .boolean()
+    .catch(DEFAULT_MCP_SETTINGS.pauseOnEnqueue)
+    .default(DEFAULT_MCP_SETTINGS.pauseOnEnqueue),
+  maxBatchCount: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .catch(DEFAULT_MCP_SETTINGS.maxBatchCount)
+    .default(DEFAULT_MCP_SETTINGS.maxBatchCount),
+  allowWrite: z
+    .boolean()
+    .catch(DEFAULT_MCP_SETTINGS.allowWrite)
+    .default(DEFAULT_MCP_SETTINGS.allowWrite),
+  allowGenerate: z
+    .boolean()
+    .catch(DEFAULT_MCP_SETTINGS.allowGenerate)
+    .default(DEFAULT_MCP_SETTINGS.allowGenerate),
+});
+
 const appSettingsObjectSchema = z.object({
   outputFilenameTemplate: z.string().min(1).default(DEFAULT_OUTPUT_FILENAME_TEMPLATE),
   keepDiagnosticCanvas: z.boolean().default(true),
@@ -557,6 +589,9 @@ const appSettingsObjectSchema = z.object({
       comboOptions: 'first',
     }),
   lineFix: lineFixSettingsSchema.catch(DEFAULT_LINE_FIX).default(DEFAULT_LINE_FIX),
+  mcp: mcpSettingsSchema
+    .catch(() => ({ ...DEFAULT_MCP_SETTINGS }))
+    .default(() => ({ ...DEFAULT_MCP_SETTINGS })),
   update: z
     .object({
       autoCheck: z.boolean().default(true),

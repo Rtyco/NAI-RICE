@@ -1,5 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { buildMcpConfigSnippet, mcpEndpointUrl } from '../core/ai/mcpConfig';
+import { DEFAULT_MCP_PORT, type McpServerStatus } from '../core/ai/types';
 import type { Library } from '../core/domain/types';
 import { createDefaultLibrary } from '../core/model/defaults';
 import type { DesktopApi } from '../shared/ipc';
@@ -25,6 +27,16 @@ function createPreviewApi(): DesktopApi {
     throw new Error('브라우저 미리 보기에서는 데스크톱 전용 기능을 사용할 수 없습니다.');
   };
   const none = () => () => undefined;
+  let previewMcpStatus: McpServerStatus = {
+    running: false,
+    host: '127.0.0.1',
+    port: DEFAULT_MCP_PORT,
+    url: mcpEndpointUrl(DEFAULT_MCP_PORT),
+    tokenStored: true,
+    tokenPreview: 'prev…1234',
+    secureStorageAvailable: true,
+    requestCount: 0,
+  };
   return {
     loadLibrary: async () => ({
       root: 'C:\\Users\\preview\\Documents\\NAI RICE',
@@ -129,6 +141,35 @@ function createPreviewApi(): DesktopApi {
     setZoomLevel: () => undefined,
     windowState: async () => ({ fullScreen: false, zoomLevel: 0, zoomPercent: 100 }),
     onWindowState: none,
+    mcpStatus: async () => previewMcpStatus,
+    mcpStart: async (port) => {
+      const nextPort = port ?? previewMcpStatus.port;
+      previewMcpStatus = {
+        ...previewMcpStatus,
+        running: true,
+        port: nextPort,
+        url: mcpEndpointUrl(nextPort),
+        startedAt: new Date().toISOString(),
+      };
+      return previewMcpStatus;
+    },
+    mcpStop: async () => {
+      previewMcpStatus = { ...previewMcpStatus, running: false, startedAt: undefined };
+      return previewMcpStatus;
+    },
+    mcpRegenerateToken: async () => previewMcpStatus,
+    mcpConfigPreview: async (client) =>
+      buildMcpConfigSnippet(client, previewMcpStatus.port, previewMcpStatus.tokenPreview),
+    mcpCopyConfig: async (client) => ({
+      label: buildMcpConfigSnippet(client, previewMcpStatus.port, 'preview-token').label,
+    }),
+    mcpActivities: async () => [],
+    mcpUndoActivity: async () => ({ message: '실행 취소했습니다.', activities: [] }),
+    mcpClearActivities: async () => undefined,
+    mcpOpenExportFolder: async () => undefined,
+    onMcpStatus: none,
+    onMcpActivity: none,
+    onMcpLibraryChanged: none,
   };
 }
 

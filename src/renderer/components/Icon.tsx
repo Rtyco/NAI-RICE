@@ -358,6 +358,17 @@ const ICONS = {
   compare: <path d="M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4" />,
   // 비교 기준 고정용 압정(위치 칩의 지도 핀 pin과 구분).
   tack: <path d="m13.5 4.5 6 6m-5-5-6 6m9-3-6 6m-4.5-4.5 7 7m-3.5-3.5L4 20" />,
+  // 중앙 허브와 3방향 노드(외부 MCP 에이전트 연결). settings·sparkle·storage와 구분.
+  mcp: (
+    <>
+      <circle cx="12" cy="12" r="2.6" />
+      <circle cx="12" cy="4.5" r="1.9" />
+      <circle cx="5.5" cy="18" r="1.9" />
+      <circle cx="18.5" cy="18" r="1.9" />
+      <path d="M12 6.4v3M10 13.8 7 16.6M14 13.8l3 2.8" />
+    </>
+  ),
+  shield: <path d="M12 3 5 6v5.5c0 4.6 3 7.9 7 9.5 4-1.6 7-4.9 7-9.5V6Z" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

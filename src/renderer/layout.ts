@@ -5,6 +5,7 @@ import { readUiState, removeUiState, saveUiState, useStore, type StoreState } fr
 import { uiOption } from './uiOptions';
 
 export type PanelStage = 'open' | 'icons' | 'hidden';
+export type WorkspaceMode = 'normal' | 'mcp';
 
 /** 왼쪽 패널은 프롬프트 패널과 라이브러리 목록이다. */
 export type FocusPart = 'sidebar' | 'leftPanel' | 'history' | 'topBar' | 'sidePanel' | 'queueBar';
@@ -43,6 +44,7 @@ const FOLDS: Record<FoldPanel, { key: string; part?: FocusPart }> = {
 };
 
 export type LayoutState = {
+  workspaceMode: WorkspaceMode;
   sidebarStage: PanelStage;
   libraryListStage: PanelStage;
   promptPanelStage: PanelStage;
@@ -118,6 +120,7 @@ function readStage(panel: StagePanel): PanelStage {
 const readFold = (panel: FoldPanel) => readUiState(FOLDS[panel].key, (raw) => raw === '1', false);
 
 export const useLayout = create<LayoutState>(() => ({
+  workspaceMode: 'normal',
   sidebarStage: readStage('sidebarStage'),
   libraryListStage: readStage('libraryListStage'),
   promptPanelStage: readStage('promptPanelStage'),
@@ -166,6 +169,16 @@ export const sidePanelShownOf = (state: LayoutState) => unfolded(state, 'sidePan
 export const topBarShownOf = (state: LayoutState) => unfolded(state, 'topBarCollapsed');
 export const queueBarShownOf = (state: LayoutState) => !forcedHidden(state, 'queueBar');
 export const focusingOf = (state: LayoutState) => state.focusHidden.length > 0;
+export const workspaceModeOf = (state: LayoutState) => state.workspaceMode;
+
+export function setWorkspaceMode(workspaceMode: WorkspaceMode): void {
+  if (get().workspaceMode === workspaceMode) return;
+  set({ workspaceMode, peek: undefined, peekPinned: false, peekPart: undefined });
+}
+
+export function toggleWorkspaceMode(): void {
+  setWorkspaceMode(get().workspaceMode === 'mcp' ? 'normal' : 'mcp');
+}
 
 /** 결과 화면(씬 상세·자유 생성)과 인페인트 편집에만 입력 패널이 있다. */
 export const hasSidePanel = ({ view, detailEmotionId }: StoreState) =>

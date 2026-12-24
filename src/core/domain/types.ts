@@ -1,3 +1,7 @@
+import type { McpSettings } from '../ai/types';
+
+export type { McpSettings };
+
 export type Rect = {
   x: number;
   y: number;
@@ -530,6 +534,7 @@ export type AppSettings = {
     comboOptions: ComboOptionsOpen;
   };
   lineFix: LineFixSettings;
+  mcp: McpSettings;
   update: {
     autoCheck: boolean;
     /** 더 새 버전이 나오면 다시 알린다. */

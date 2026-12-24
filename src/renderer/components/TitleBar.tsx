@@ -3,11 +3,14 @@ import { sectionInfo } from '../sections';
 import {
   cycleSidebar,
   focusingOf,
+  setWorkspaceMode,
   sidebarStageOf,
   stageTitle,
   toggleFocusMode,
   useLayout,
+  workspaceModeOf,
 } from '../layout';
+import { useMcpStore } from '../mcpStore';
 import { run, setSettingsOpen, useStore, type StoreState } from '../store';
 import { openCommandPalette } from './commandPaletteStore';
 import { Icon } from './Icon';
@@ -36,23 +39,31 @@ function locationOf({ library, view, detailEmotionId }: StoreState): string {
 
 /** 오른쪽 끝에는 Windows 창 버튼이 겹친다(`titleBarOverlay`). */
 export function TitleBar() {
+  const workspaceMode = useLayout(workspaceModeOf);
   const sidebar = useLayout(sidebarStageOf);
   const focusing = useLayout(focusingOf);
   const saveState = useStore((state) => state.saveState);
   const location = useStore(locationOf);
   const version = useStore((state) => state.version);
   const update = useStore((state) => state.update);
+  const mcpRunning = useMcpStore((state) => state.status.running);
+  const mcpPort = useMcpStore((state) => state.status.port);
+  const mcpError = useMcpStore((state) => state.status.error);
+  const unreadMcp = useMcpStore((state) => state.unreadCount);
+  const displayLocation = workspaceMode === 'mcp' ? 'MCP 모드' : location;
   return (
     <div className="titlebar">
-      <button
-        className="icon-button titlebar-toggle"
-        title={stageTitle('사이드바', 'sidebarStage', sidebar, 'Ctrl+B')}
-        aria-label={stageTitle('사이드바', 'sidebarStage', sidebar)}
-        data-panel-toggle
-        onClick={cycleSidebar}
-      >
-        <Icon name="sidebar" size={16} />
-      </button>
+      {workspaceMode === 'normal' && (
+        <button
+          className="icon-button titlebar-toggle"
+          title={stageTitle('사이드바', 'sidebarStage', sidebar, 'Ctrl+B')}
+          aria-label={stageTitle('사이드바', 'sidebarStage', sidebar)}
+          data-panel-toggle
+          onClick={cycleSidebar}
+        >
+          <Icon name="sidebar" size={16} />
+        </button>
+      )}
       <strong className="titlebar-brand">NAI RICE</strong>
       {update?.newer ? (
         <button
@@ -65,6 +76,30 @@ export function TitleBar() {
       ) : (
         version && <small className="titlebar-version">v{version}</small>
       )}
+      <div className="workspace-mode-switch" role="group" aria-label="작업 모드">
+        <button
+          type="button"
+          className={workspaceMode === 'normal' ? 'active' : ''}
+          aria-pressed={workspaceMode === 'normal'}
+          title="일반 모드 (Ctrl+Shift+M)"
+          onClick={() => setWorkspaceMode('normal')}
+        >
+          일반
+        </button>
+        <button
+          type="button"
+          className={workspaceMode === 'mcp' ? 'active' : ''}
+          aria-pressed={workspaceMode === 'mcp'}
+          title={`MCP 모드 · ${mcpRunning ? `실행 중 (:${mcpPort})` : '중지됨'} (Ctrl+Shift+M)`}
+          onClick={() => setWorkspaceMode('mcp')}
+        >
+          <span className={`mcp-dot ${mcpRunning ? 'running' : mcpError ? 'error' : ''}`} />
+          <span>MCP</span>
+          {unreadMcp > 0 && workspaceMode !== 'mcp' && (
+            <span className="mcp-unread-badge">{unreadMcp > 99 ? '99+' : unreadMcp}</span>
+          )}
+        </button>
+      </div>
       {saveState === 'error' && (
         <span className="save-indicator error" title="작업 폴더에 저장하지 못했습니다">
           저장 실패
@@ -72,15 +107,15 @@ export function TitleBar() {
       )}
       <button
         className="titlebar-command"
-        title={location ? `${location} · 빠른 실행 (Ctrl+K)` : '빠른 실행 (Ctrl+K)'}
+        title={displayLocation ? `${displayLocation} · 빠른 실행 (Ctrl+K)` : '빠른 실행 (Ctrl+K)'}
         aria-label="빠른 실행"
         onClick={openCommandPalette}
       >
         <Icon name="search" size={14} />
         <span className="titlebar-command-text">
-          {location ? (
+          {displayLocation ? (
             <>
-              <span className="titlebar-command-loc">{location}</span>
+              <span className="titlebar-command-loc">{displayLocation}</span>
               <span className="titlebar-command-hint"> · 검색</span>
             </>
           ) : (
@@ -90,15 +125,17 @@ export function TitleBar() {
         <kbd className="titlebar-kbd">Ctrl+K</kbd>
       </button>
       <div className="titlebar-actions">
-        <button
-          className={`titlebar-action ${focusing ? 'active' : ''}`}
-          title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}
-          aria-label="집중 모드"
-          aria-pressed={focusing}
-          onClick={toggleFocusMode}
-        >
-          <Icon name={focusing ? 'focus-exit' : 'focus'} size={16} />
-        </button>
+        {workspaceMode === 'normal' && (
+          <button
+            className={`titlebar-action ${focusing ? 'active' : ''}`}
+            title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}
+            aria-label="집중 모드"
+            aria-pressed={focusing}
+            onClick={toggleFocusMode}
+          >
+            <Icon name={focusing ? 'focus-exit' : 'focus'} size={16} />
+          </button>
+        )}
         <button
           className="titlebar-action"
           title="작업 폴더 열기"

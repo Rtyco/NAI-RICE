@@ -14,10 +14,13 @@ import {
   cycleLibraryList,
   cyclePromptPanel,
   cycleSidebar,
+  setWorkspaceMode,
   toggleFilmstrip,
   toggleFocusMode,
   toggleHistory,
   toggleTopBar,
+  toggleWorkspaceMode,
+  useLayout,
 } from './layout';
 import {
   flushSaves,
@@ -87,34 +90,44 @@ export function useGlobalShortcuts(): void {
       const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
       const key = event.key;
       const typing = isTypingTarget(event.target);
+      const inMcp = useLayout.getState().workspaceMode === 'mcp';
       let action: (() => void) | undefined;
 
       // 글을 쓰는 중이면 숫자는 그대로 입력된다.
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
       if (plain && digit && !typing) {
-        if (digit === '1') action = openLastProject;
+        if (digit === '1')
+          action = () => {
+            setWorkspaceMode('normal');
+            openLastProject();
+          };
         const section = SECTIONS.find((item) => item.shortcut === digit);
-        if (section) action = () => openLibrary(section.id);
+        if (section)
+          action = () => {
+            setWorkspaceMode('normal');
+            openLibrary(section.id);
+          };
       }
       if (plain && key === 'F1') action = () => setSettingsOpen(true, 'keys');
-      if (plain && key === 'F2') action = requestRename;
+      if (plain && key === 'F2' && !inMcp) action = requestRename;
       if (plain && key === 'F5') action = () => void refreshView();
       // Lightroom처럼 F6 이미지 목록, F7 왼쪽 패널, F8 오른쪽(히스토리)
-      if (plain && key === 'F6') action = toggleFilmstrip;
-      if (plain && key === 'F7') action = cycleLeftPanel;
-      if (plain && key === 'F8') action = toggleHistory;
+      if (plain && key === 'F6' && !inMcp) action = toggleFilmstrip;
+      if (plain && key === 'F7' && !inMcp) action = cycleLeftPanel;
+      if (plain && key === 'F8' && !inMcp) action = toggleHistory;
       // Lightroom의 위쪽 패널(F5)은 새로 고침이 쓰고 있어 비어 있는 F9에 둔다.
-      if (plain && key === 'F9') action = toggleTopBarHere;
-      if (ctrl && key === 'Tab') action = () => cycleProject(event.shiftKey ? -1 : 1);
+      if (plain && key === 'F9' && !inMcp) action = toggleTopBarHere;
+      if (ctrl && key === 'Tab' && !inMcp) action = () => cycleProject(event.shiftKey ? -1 : 1);
       // 포토샵·Lightroom처럼 입력 칸 밖의 Tab은 패널을 한 번에 숨긴다.
-      if (plain && key === 'Tab' && !typing) action = toggleFocusMode;
+      if (plain && key === 'Tab' && !typing && !inMcp) action = toggleFocusMode;
+      if (ctrl && event.shiftKey && key.toLowerCase() === 'm') action = toggleWorkspaceMode;
       if (ctrl && !event.shiftKey && key.toLowerCase() === 'n')
         action = () => void openDialog((close) => <NewProjectDialog close={close} />);
       if (ctrl && !event.shiftKey && key.toLowerCase() === 'o')
         action = () => void importFromPicker();
       if (ctrl && !event.shiftKey && key === ',') action = () => setSettingsOpen(true);
-      if (ctrl && !event.shiftKey && key.toLowerCase() === 'b') action = cycleSidebar;
-      if (ctrl && !event.shiftKey && key.toLowerCase() === 'g' && !typing)
+      if (ctrl && !event.shiftKey && key.toLowerCase() === 'b' && !inMcp) action = cycleSidebar;
+      if (ctrl && !event.shiftKey && key.toLowerCase() === 'g' && !typing && !inMcp)
         action = () => void groupFromShortcut();
       if (dialogOpen) action = undefined;
 

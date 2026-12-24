@@ -1,4 +1,10 @@
 import type {
+  McpActivityEntry,
+  McpClientKind,
+  McpConfigSnippet,
+  McpServerStatus,
+} from '../core/ai/types';
+import type {
   ExportFormat,
   ExportProcessing,
   GenerationKind,
@@ -460,4 +466,34 @@ export type WindowState = {
 
 export type TitleBarColors = { color: string; symbolColor: string };
 
-export type DesktopApi = LibraryApi & FileApi & AccountApi & QueueApi & StorageApi & AppApi;
+export type McpExternalLibraryChange = {
+  library: Library;
+  message: string;
+  activityId?: string;
+};
+
+export type McpApi = {
+  mcpStatus: () => Promise<McpServerStatus>;
+  mcpStart: (port?: number) => Promise<McpServerStatus>;
+  mcpStop: () => Promise<McpServerStatus>;
+  mcpRegenerateToken: () => Promise<McpServerStatus>;
+  mcpConfigPreview: (client: McpClientKind) => Promise<McpConfigSnippet>;
+  mcpCopyConfig: (client: McpClientKind) => Promise<{ label: string }>;
+  mcpActivities: () => Promise<McpActivityEntry[]>;
+  mcpUndoActivity: (
+    activityId: string,
+  ) => Promise<{ message: string; activities: McpActivityEntry[] }>;
+  mcpClearActivities: () => Promise<void>;
+  mcpOpenExportFolder: (directory: string) => Promise<void>;
+  onMcpStatus: (listener: (status: McpServerStatus) => void) => () => void;
+  onMcpActivity: (listener: (entry: McpActivityEntry) => void) => () => void;
+  onMcpLibraryChanged: (listener: (change: McpExternalLibraryChange) => void) => () => void;
+};
+
+export type DesktopApi = LibraryApi &
+  FileApi &
+  AccountApi &
+  QueueApi &
+  StorageApi &
+  AppApi &
+  McpApi;

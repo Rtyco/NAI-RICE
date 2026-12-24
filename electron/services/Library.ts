@@ -61,6 +61,12 @@ export class Library
     return this.latest?.settings;
   }
 
+  async readCurrent(): Promise<LibraryData> {
+    if (this.latest) return this.latest;
+    const { library } = await this.load();
+    return library;
+  }
+
   private get libraryFile(): string {
     return path.join(this.root, 'library.json');
   }

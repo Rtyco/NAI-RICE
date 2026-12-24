@@ -8,7 +8,10 @@ import { estimateJobAnlas } from '../src/core/providers/NaiCost';
 import { NovelAIProvider } from '../src/core/providers/NovelAIProvider';
 import { registerIpc, type AppServices } from './ipc';
 import { AccountService } from './services/AccountService';
+import { AiKeyVault } from './services/AiKeyVault';
+import { AiTools } from './services/AiTools';
 import { AppCache } from './services/AppCache';
+import { McpServer } from './services/McpServer';
 import { TokenizerFiles } from './services/TokenizerFiles';
 import { Exporter } from './services/Exporter';
 import { createFreshRoot, removeFreshRoot } from './services/freshData';
@@ -136,6 +139,23 @@ async function createServices(): Promise<AppServices> {
     },
   });
   await queue.initialize();
+  const requests = new GenerationRequests(queue, account, library);
+  const aiVault = new AiKeyVault(userData);
+  const aiTools = new AiTools({
+    library,
+    queue,
+    requests,
+    account,
+    onLibraryChanged: (change) => broadcast('mcp:library-changed', change),
+    onActivity: (entry) => broadcast('mcp:activity', entry),
+  });
+  const mcp = new McpServer({
+    tools: aiTools,
+    vault: aiVault,
+    getSettings: () => settings().mcp,
+    version: app.getVersion(),
+    onStatusChanged: (status) => broadcast('mcp:status', status),
+  });
   return {
     version: app.getVersion(),
     library,
@@ -144,7 +164,9 @@ async function createServices(): Promise<AppServices> {
     files: new FilePicker(dialog),
     account,
     queue,
-    requests: new GenerationRequests(queue, account, library),
+    requests,
+    aiTools,
+    mcp,
     appCache: new AppCache(userData, queueFile, () => session.defaultSession),
     vibes: new VibeFiles(library, dialog),
     mover: new WorkspaceMover({
@@ -217,6 +239,9 @@ app
     rememberZoom(app.getPath('userData'));
     createWindow(APP_NAME, moduleDirectory);
     services.account.startAutoRefresh(anyWindowVisible);
+    app.on('before-quit', () => {
+      void services.mcp.stop();
+    });
     void cleanUpLeftovers(services);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow(APP_NAME, moduleDirectory);

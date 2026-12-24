@@ -9,11 +9,16 @@ import {
   cycleLibraryList,
   cyclePromptPanel,
   cycleSidebar,
+  setWorkspaceMode,
   toggleFilmstrip,
   toggleFocusMode,
   toggleHistory,
   toggleTopBar,
+  toggleWorkspaceMode,
+  useLayout,
+  workspaceModeOf,
 } from '../layout';
+import { startMcpServer, stopMcpServer, useMcpStore } from '../mcpStore';
 import { queueCommands } from '../queueSummary';
 import { SECTIONS } from '../sections';
 import {
@@ -59,6 +64,8 @@ function CommandPalette() {
   const library = useStore((state) => state.library);
   const view = useStore((state) => state.view);
   const queue = useStore((state) => state.queue);
+  const workspaceMode = useLayout(workspaceModeOf);
+  const mcpRunning = useMcpStore((state) => state.status.running);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -86,12 +93,33 @@ function CommandPalette() {
         run: () => void openDialog((close) => <NewProjectDialog close={close} />),
       },
       {
+        id: 'toggle-workspace-mode',
+        group: '화면',
+        label: workspaceMode === 'mcp' ? '일반 모드로 전환' : 'MCP 모드로 전환',
+        detail: mcpRunning ? 'MCP 서버 실행 중' : 'MCP 서버 중지됨',
+        shortcut: 'Ctrl+Shift+M',
+        keywords: 'mcp normal workspace mode 전환',
+        icon: 'mcp',
+        run: toggleWorkspaceMode,
+      },
+      {
+        id: 'mcp-server-toggle',
+        group: 'MCP',
+        label: mcpRunning ? '로컬 MCP 서버 중지' : '로컬 MCP 서버 시작',
+        keywords: 'mcp server start stop agent',
+        icon: mcpRunning ? 'pause' : 'play',
+        run: () => void (mcpRunning ? stopMcpServer() : startMcpServer(library?.settings.mcp.port)),
+      },
+      {
         id: 'open-free',
         group: '화면',
         label: '자유 생성',
         keywords: 'free txt2img i2i 디렉터 툴',
         icon: 'sparkle',
-        run: openFree,
+        run: () => {
+          setWorkspaceMode('normal');
+          openFree();
+        },
       },
       {
         id: 'import-file',
@@ -242,6 +270,14 @@ function CommandPalette() {
         run: () => setSettingsOpen(true, 'account'),
       },
       {
+        id: 'settings-mcp',
+        group: '설정',
+        label: 'MCP 서버 설정',
+        keywords: 'mcp port token safety ai agent',
+        icon: 'mcp',
+        run: () => setSettingsOpen(true, 'mcp'),
+      },
+      {
         id: 'settings-appearance',
         group: '설정',
         label: '화면 · 테마 설정',
@@ -276,7 +312,10 @@ function CommandPalette() {
         detail: section.role,
         shortcut: section.shortcut,
         icon: section.icon,
-        run: () => openLibrary(section.id),
+        run: () => {
+          setWorkspaceMode('normal');
+          openLibrary(section.id);
+        },
       });
     }
 
@@ -288,7 +327,10 @@ function CommandPalette() {
           label: project.name,
           detail: project.mode === 'reference' ? '인페인트' : '일반 생성',
           icon: 'project',
-          run: () => openProject(project.id),
+          run: () => {
+            setWorkspaceMode('normal');
+            openProject(project.id);
+          },
         });
       }
       if (resolved?.emotionSet) {
@@ -299,14 +341,26 @@ function CommandPalette() {
             label: emotion.name,
             detail: emotion.prompt.slice(0, 40) || undefined,
             icon: 'emotion',
-            run: () => openEmotion(emotion.id),
+            run: () => {
+              setWorkspaceMode('normal');
+              openEmotion(emotion.id);
+            },
           });
         }
       }
     }
 
     return list;
-  }, [currentProject, library, queue.jobs, queue.paused, resolved, view.kind]);
+  }, [
+    currentProject,
+    library,
+    mcpRunning,
+    queue.jobs,
+    queue.paused,
+    resolved,
+    view.kind,
+    workspaceMode,
+  ]);
 
   const filtered = useMemo(() => items.filter((item) => matchesQuery(item, query)), [items, query]);
   const clampedActive = filtered.length ? Math.min(active, filtered.length - 1) : 0;

@@ -1,8 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { McpActivityEntry, McpServerStatus } from '../src/core/ai/types';
 import type { GenerationSummary, QueueView } from '../src/core/domain/types';
 import type {
   DesktopApi,
   GenerationPreview,
+  McpExternalLibraryChange,
   TokenStatus,
   WindowState,
   WorkspaceMoveProgress,
@@ -130,6 +132,21 @@ const api: DesktopApi = {
   zoomWindow: (direction) => ipcRenderer.send('app:zoom', direction),
   setZoomLevel: (level) => ipcRenderer.send('app:set-zoom', level),
   windowState: () => ipcRenderer.invoke('app:window-state'),
+
+  mcpStatus: () => ipcRenderer.invoke('mcp:status'),
+  mcpStart: (port) => ipcRenderer.invoke('mcp:start', port),
+  mcpStop: () => ipcRenderer.invoke('mcp:stop'),
+  mcpRegenerateToken: () => ipcRenderer.invoke('mcp:regenerate-token'),
+  mcpConfigPreview: (client) => ipcRenderer.invoke('mcp:config-preview', client),
+  mcpCopyConfig: (client) => ipcRenderer.invoke('mcp:copy-config', client),
+  mcpActivities: () => ipcRenderer.invoke('mcp:activities'),
+  mcpUndoActivity: (activityId) => ipcRenderer.invoke('mcp:undo-activity', activityId),
+  mcpClearActivities: () => ipcRenderer.invoke('mcp:clear-activities'),
+  mcpOpenExportFolder: (directory) => ipcRenderer.invoke('mcp:open-export-folder', directory),
+  onMcpStatus: (listener) => subscribe<McpServerStatus>('mcp:status', listener),
+  onMcpActivity: (listener) => subscribe<McpActivityEntry>('mcp:activity', listener),
+  onMcpLibraryChanged: (listener) =>
+    subscribe<McpExternalLibraryChange>('mcp:library-changed', listener),
 };
 
 contextBridge.exposeInMainWorld('referenceDesk', api);

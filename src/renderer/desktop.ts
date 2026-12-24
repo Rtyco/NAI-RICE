@@ -4,6 +4,7 @@ import type {
   DesktopApi,
   FileApi,
   LibraryApi,
+  McpApi,
   QueueApi,
   StorageApi,
 } from '../shared/ipc';
@@ -17,3 +18,4 @@ export const accountApi = (): AccountApi => desktop();
 export const queueApi = (): QueueApi => desktop();
 export const storageApi = (): StorageApi => desktop();
 export const appApi = (): AppApi => desktop();
+export const mcpApi = (): McpApi => desktop();

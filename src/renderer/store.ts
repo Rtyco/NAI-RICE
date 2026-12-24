@@ -375,6 +375,14 @@ export function updateLibrary(recipe: (library: Library) => Library): void {
   scheduleSave('library', () => libraryApi().saveLibrary(get().library!));
 }
 
+/** MCP 등 메인 프로세스가 저장한 라이브러리를 반영한다. 지연 저장이 덮어쓰지 않게 예약만 취소한다. */
+export function applyExternalLibrary(library: Library): void {
+  clearTimeout(timers.get('library'));
+  timers.delete('library');
+  tasks.delete('library');
+  set({ library, saveState: 'saved' });
+}
+
 /** 한 글자만 고쳐도 바뀐다. 자주 그려지는 곳에서는 selector로 필요한 부분만 고른다. */
 export function useLibrary(): Library {
   return useStore((state) => state.library)!;

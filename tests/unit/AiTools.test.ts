@@ -1,0 +1,275 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AiTools, type AiToolsLibraryPort } from '../../electron/services/AiTools';
+import type {
+  GenerationJobSnapshot,
+  GenerationRecord,
+  Library,
+  QueueSnapshot,
+} from '../../src/core/domain/types';
+import {
+  createDefaultLibrary,
+  createEmotionSet,
+  createProject,
+} from '../../src/core/model/defaults';
+import { estimateJobAnlas } from '../../src/core/providers/NaiCost';
+import { toQueueView } from '../../src/core/jobs/QueueView';
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  while (tempDirs.length) {
+    const dir = tempDirs.pop()!;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+async function makeFixture(initial?: (lib: Library) => void) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ai-tools-'));
+  tempDirs.push(root);
+  let current = createDefaultLibrary();
+  const project = createProject('리나', {
+    presetId: current.presets[0].id,
+    emotionSetId: current.emotionSets[0].id,
+    referenceId: '',
+    mode: 'txt2img',
+  });
+  current.projects.push(project);
+  initial?.(current);
+
+  const records = new Map<string, GenerationRecord[]>();
+  const events: string[] = [];
+  const queueState: QueueSnapshot = {
+    paused: false,
+    updatedAt: new Date().toISOString(),
+    jobs: [],
+  };
+  const enqueuedJobs: GenerationJobSnapshot[] = [];
+
+  const library: AiToolsLibraryPort = {
+    root,
+    readCurrent: async () => current,
+    save: async (next) => {
+      current = structuredClone(next);
+    },
+    listGenerations: async (projectId) => records.get(projectId) ?? [],
+    resolveProjectReal: async (projectId, relative) =>
+      path.join(root, 'projects', projectId, relative),
+    prepareInputs: async () => {
+      throw new Error('unused');
+    },
+    prepareAidInput: async () => {
+      throw new Error('unused');
+    },
+  };
+
+  const queue = {
+    getSnapshot: () => structuredClone(queueState),
+    pause: vi.fn(async () => {
+      events.push('pause');
+      queueState.paused = true;
+      return structuredClone(queueState);
+    }),
+  };
+
+  const account = {
+    latest: {
+      stored: true,
+      secureStorageAvailable: true,
+      tier: 3,
+      anlas: 1000,
+    },
+  };
+
+  const requests = {
+    estimate: vi.fn(async (request: unknown) => {
+      const { jobs } = request as { jobs: GenerationJobSnapshot[] };
+      return jobs.reduce((sum, job) => sum + estimateJobAnlas(job, account.latest), 0);
+    }),
+    enqueue: vi.fn(async (request: unknown) => {
+      events.push('enqueue');
+      const { jobs } = request as { jobs: GenerationJobSnapshot[] };
+      enqueuedJobs.push(...jobs);
+      return { snapshot: toQueueView(queueState) };
+    }),
+  };
+
+  const onLibraryChanged = vi.fn();
+  const tools = new AiTools({
+    library,
+    queue,
+    requests,
+    account,
+    onLibraryChanged,
+  });
+
+  return {
+    root,
+    project,
+    tools,
+    getLibrary: () => current,
+    records,
+    queue,
+    requests,
+    events,
+    enqueuedJobs,
+    onLibraryChanged,
+  };
+}
+
+describe('AiTools', () => {
+  it('작업·라이브러리 조회 및 캐릭터·씬 모음 쓰기와 실행 취소가 동작한다', async () => {
+    const fixture = await makeFixture();
+    const list = await fixture.tools.callTool('list_projects', {});
+    expect(list.isError).toBeUndefined();
+    expect((list.data as { total: number }).total).toBe(1);
+
+    const charResult = await fixture.tools.callTool('upsert_character', {
+      name: '리나',
+      promptSets: [{ name: '교복', positive: '1girl, silver hair, school uniform', negative: '' }],
+    });
+    expect(charResult.isError).toBeUndefined();
+    expect(fixture.getLibrary().characters).toHaveLength(1);
+    expect(charResult.activity.undoable).toBe(true);
+
+    const sceneResult = await fixture.tools.callTool('upsert_emotion_set', {
+      name: '리나 씬 모음',
+      mode: 'create',
+      attachToProjectId: fixture.project.id,
+      emotions: [
+        { name: '기쁨', prompt: 'smile, happy' },
+        { name: '슬픔', prompt: 'sad, teary eyes' },
+      ],
+    });
+    expect(sceneResult.isError).toBeUndefined();
+    expect(fixture.onLibraryChanged).toHaveBeenCalledTimes(2);
+    const attachedId = (sceneResult.data as { emotionSetId: string }).emotionSetId;
+    expect(fixture.getLibrary().projects[0].emotionSetId).toBe(attachedId);
+
+    await fixture.tools.undoActivity(sceneResult.activity.id);
+    expect(fixture.getLibrary().projects[0].emotionSetId).toBe(fixture.project.emotionSetId);
+  });
+
+  it('allowWrite가 꺼지면 쓰기 도구를 차단한다', async () => {
+    const fixture = await makeFixture((lib) => {
+      lib.settings.mcp.allowWrite = false;
+    });
+    const result = await fixture.tools.callTool('create_project', { name: '막힌 작업' });
+    expect(result.isError).toBe(true);
+    expect(fixture.getLibrary().projects).toHaveLength(1);
+  });
+
+  it('freeOnly는 유료 해상도·스텝을 차단하고, 무료 범위는 일시 중지 후 큐에 넣는다', async () => {
+    const paidFixture = await makeFixture((lib) => {
+      lib.presets[0].generation.steps = 35;
+      lib.settings.mcp.freeOnly = true;
+    });
+    const blocked = await paidFixture.tools.callTool('enqueue_scenes', {
+      projectId: paidFixture.project.id,
+      emotionNames: ['기쁨'],
+    });
+    expect(blocked.isError).toBe(true);
+    expect(String((blocked.data as { error: string }).error)).toContain('Opus 무료 범위만 허용');
+    expect(paidFixture.requests.enqueue).not.toHaveBeenCalled();
+
+    const freeFixture = await makeFixture((lib) => {
+      lib.settings.mcp.freeOnly = true;
+      lib.settings.mcp.pauseOnEnqueue = true;
+    });
+    const ok = await freeFixture.tools.callTool('enqueue_scenes', {
+      projectId: freeFixture.project.id,
+      emotionNames: ['기쁨', '슬픔'],
+    });
+    expect(ok.isError).toBeUndefined();
+    expect(freeFixture.events).toEqual(['pause', 'enqueue']);
+    expect(freeFixture.enqueuedJobs).toHaveLength(2);
+  });
+
+  it('maxBatchCount를 넘으면 큐 등록을 차단한다', async () => {
+    const fixture = await makeFixture((lib) => {
+      lib.settings.mcp.maxBatchCount = 3;
+      const set = createEmotionSet(
+        '많은 씬',
+        Array.from({ length: 5 }, (_, index) => ({
+          name: `씬${index + 1}`,
+          prompt: `expr ${index + 1}`,
+        })),
+      );
+      lib.emotionSets.push(set);
+      lib.projects[0].emotionSetId = set.id;
+    });
+    const result = await fixture.tools.callTool('enqueue_scenes', {
+      projectId: fixture.project.id,
+    });
+    expect(result.isError).toBe(true);
+    expect(String((result.data as { error: string }).error)).toContain('1회 최대 생성 수');
+  });
+
+  it('export_project는 exports 폴더에 이미지를 저장하고 Risu 에셋 이름을 돌려준다', async () => {
+    const fixture = await makeFixture();
+    const emotion = fixture.getLibrary().emotionSets[0].emotions[0];
+    const rel = path.join('outputs', 'txt2img', '중립', 'sample.png');
+    const abs = path.join(fixture.root, 'projects', fixture.project.id, rel);
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    await mkdir(path.dirname(abs), { recursive: true });
+    const png = await sharp({
+      create: {
+        width: 16,
+        height: 16,
+        channels: 4,
+        background: { r: 80, g: 140, b: 220, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
+    await writeFile(abs, png);
+
+    fixture.records.set(fixture.project.id, [
+      {
+        id: 'rec-1',
+        kind: 'txt2img',
+        projectId: fixture.project.id,
+        emotionId: emotion.id,
+        emotionName: emotion.name,
+        createdAt: new Date().toISOString(),
+        file: rel,
+        width: 16,
+        height: 16,
+        seed: 42,
+        variantIndex: 1,
+        presetName: '기본',
+        characterName: '리나',
+        promptSetName: '기본',
+        emotionSetName: '기본 씬 6종',
+        referenceName: '',
+        prompt: 'test',
+        negativePrompt: '',
+        characterPrompt: '',
+        characterNegativePrompt: '',
+        emotionPrompt: emotion.prompt,
+        settings: fixture.getLibrary().presets[0].generation,
+      },
+    ]);
+
+    const exported = await fixture.tools.callTool('export_project', {
+      projectId: fixture.project.id,
+      format: 'webp',
+      subfolder: 'rina-pack',
+    });
+    expect(exported.isError).toBeUndefined();
+    const data = exported.data as {
+      directory: string;
+      count: number;
+      files: string[];
+      risuAssetNames: string[];
+    };
+    expect(data.count).toBe(1);
+    expect(data.files[0]).toMatch(/\.webp$/);
+    expect(data.risuAssetNames).toHaveLength(1);
+    const written = await readdir(data.directory);
+    expect(written).toEqual(data.files);
+  });
+});
