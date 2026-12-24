@@ -499,6 +499,30 @@ export function FreeView() {
                 favoriteTitle="즐겨찾기"
                 strip={!showGrid}
                 onOpen={() => setStage('result')}
+                tools={
+                  records.length > 1 && (
+                    <>
+                      <div className="header-spacer" />
+                      <button
+                        className="link-button"
+                        onClick={() => {
+                          const hasFav = records.some((record) => freeFavoriteIds.has(record.id));
+                          browser.picking.selectAll(
+                            records
+                              .filter((record, index) =>
+                                hasFav ? !freeFavoriteIds.has(record.id) : index > 0,
+                              )
+                              .map((record) => record.id),
+                          );
+                        }}
+                      >
+                        {records.some((record) => freeFavoriteIds.has(record.id))
+                          ? '즐겨찾기 제외 모두 선택'
+                          : '최신 제외 모두 선택'}
+                      </button>
+                    </>
+                  )
+                }
               />
             </section>
           </SidePanelLayout>

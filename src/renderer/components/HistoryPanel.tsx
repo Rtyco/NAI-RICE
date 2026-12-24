@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { GenerationSummary } from '../../core/domain/types';
 import { isActive } from '../../core/jobs/JobLifecycle';
@@ -9,6 +9,7 @@ import { projectMedia, showResult, useStore } from '../store';
 import { Icon } from './Icon';
 import { showResultMenu } from './resultMenu';
 import { StreamPreview } from './StreamPreview';
+import { useBoxSelection } from './useBoxSelection';
 
 const NO_RECORDS: GenerationSummary[] = [];
 // 결과가 수천 장이어도 처음 그리기가 무겁지 않게 나눠 붙인다.
@@ -56,14 +57,41 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
     [allRecords],
   );
   const [limit, setLimit] = useState(PAGE);
-  const list = useRef<HTMLDivElement>(null);
+  const shownRecords = useMemo(() => records.slice(0, limit), [records, limit]);
+  const removeMany = (ids: string[]) =>
+    void deleteResults(
+      projectId,
+      records.filter((record) => ids.includes(record.id)),
+    );
+  const picking = useBoxSelection<HTMLDivElement>(
+    shownRecords.map((record) => record.id),
+    removeMany,
+    { allowOnItems: true },
+  );
+  const list = picking.containerProps.ref;
 
   useEffect(() => {
     list.current?.querySelector('.history-item.selected')?.scrollIntoView({ block: 'nearest' });
-  }, [shownId]);
+  }, [shownId, list]);
 
-  const menu = (event: MouseEvent, record: GenerationSummary) =>
-    showResultMenu(event, [
+  const menu = (event: MouseEvent, record: GenerationSummary) => {
+    const multi = picking.selected.size > 1 && picking.isSelected(record.id);
+    if (multi) {
+      return showResultMenu(event, [
+        {
+          label: `선택한 ${picking.selected.size}장 삭제`,
+          icon: 'trash',
+          group: 'delete',
+          accessKey: 'D',
+          onSelect: () => {
+            removeMany([...picking.selected]);
+            picking.clear();
+          },
+        },
+      ]);
+    }
+    if (picking.selected.size && !picking.isSelected(record.id)) picking.clear();
+    return showResultMenu(event, [
       {
         label: '보기',
         icon: 'images',
@@ -93,6 +121,7 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
         onSelect: () => void deleteResults(projectId, [record]),
       },
     ]);
+  };
 
   if (collapsed && !peeking) return null;
   return (
@@ -102,15 +131,48 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
         <small>{records.length}</small>
         <Icon name="chevron" size={16} />
       </button>
-      <div className="history-list" ref={list}>
+      {picking.selected.size > 0 && (
+        <div className="history-selection-bar">
+          <span>{picking.selected.size}장 선택</span>
+          <button
+            className="link-button danger"
+            onClick={() => {
+              removeMany([...picking.selected]);
+              picking.clear();
+            }}
+          >
+            삭제
+          </button>
+          <button
+            className="link-button"
+            onClick={() =>
+              picking.selectAll(
+                shownRecords
+                  .filter((record) => !picking.isSelected(record.id))
+                  .map((record) => record.id),
+              )
+            }
+          >
+            반전
+          </button>
+          <button className="link-button" onClick={picking.clear}>
+            해제
+          </button>
+        </div>
+      )}
+      <div className="history-list selectable" {...picking.containerProps}>
         {running.length > 0 && <StreamPreview jobIds={running} className="history-live" />}
         {waiting > 0 && <span className="history-waiting">생성 대기 {waiting}</span>}
-        {records.slice(0, limit).map((record) => (
+        {shownRecords.map((record) => (
           <button
             key={record.id}
-            className={`history-item ${record.id === shownId ? 'selected' : ''}`}
+            data-select-id={record.id}
+            className={`history-item ${record.id === shownId ? 'selected' : ''} ${picking.isSelected(record.id) ? 'picked' : ''}`}
             title={describe(record)}
-            onClick={() => showResult(record)}
+            onClick={(event) => {
+              if (picking.clickItem(event, record.id)) return;
+              showResult(record);
+            }}
             onContextMenu={(event) => menu(event, record)}
           >
             <img
@@ -129,6 +191,7 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
           </button>
         )}
         {!records.length && !waiting && <p className="hint">결과가 없습니다.</p>}
+        {picking.boxElement}
       </div>
     </aside>
   );

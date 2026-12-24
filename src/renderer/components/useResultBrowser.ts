@@ -66,7 +66,7 @@ export function useResultBrowser(
   const picking = useBoxSelection<HTMLDivElement>(
     records.map((record) => record.id),
     removeMany,
-    { selectAllKey: () => records.map((record) => record.id) },
+    { selectAllKey: () => records.map((record) => record.id), allowOnItems: true },
   );
   const pickedCount = picking.selected.size;
 

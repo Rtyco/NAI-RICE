@@ -291,6 +291,10 @@ kbd {
   color: var(--muted);
   font-weight: 600;
 }
+.storage-table .storage-check-col {
+  width: 28px;
+  text-align: center;
+}
 .storage-table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;

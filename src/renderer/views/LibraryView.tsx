@@ -132,7 +132,7 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
         : row.items.map((item) => item.id),
   );
   const selection = useBoxSelection<HTMLElement>(visibleIds, removeMany, {
-    selectAllKey: () => library[section].map((item) => item.id),
+    selectAllKey: () => visibleIds,
   });
   const [renamingFolder, setRenamingFolder] = useState<string>();
   const group = (ids: string[]) => {
@@ -394,6 +394,15 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
             >
               <Icon name="trash" size={14} />
               <span className="bar-label">삭제</span>
+            </button>
+            <button
+              className="link-button"
+              title="선택 반전"
+              onClick={() =>
+                selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
+              }
+            >
+              반전
             </button>
             <button
               className="link-button with-icon"

@@ -202,11 +202,25 @@ export function useBoxSelection<T extends HTMLElement>(
     onPointerDown: (event: PointerEvent<T>) => {
       if (event.button !== 0 || !ref.current) return;
       const target = event.target as HTMLElement;
-      const skipSelector = allowOnItems
-        ? 'button, input, select, textarea, a, label, [contenteditable="true"], [draggable="true"]'
-        : '[data-select-id], button, input, select, textarea, a, label, [contenteditable="true"]';
-      if (target.closest(skipSelector)) return;
-      const startedOnItem = Boolean(target.closest('[data-select-id]'));
+      const itemEl = target.closest('[data-select-id]');
+      if (allowOnItems) {
+        if (
+          target.closest(
+            'input, select, textarea, a, label, [contenteditable="true"], [draggable="true"]',
+          )
+        )
+          return;
+        const hitButton = target.closest('button');
+        // 항목 자체가 button(예: ResultOption)이면 위에서 끌기를 허용하고, 안쪽 동작 버튼만 제외한다.
+        if (hitButton && hitButton !== itemEl) return;
+      } else if (
+        target.closest(
+          '[data-select-id], button, input, select, textarea, a, label, [contenteditable="true"]',
+        )
+      ) {
+        return;
+      }
+      const startedOnItem = Boolean(itemEl);
       const start = point(event);
       let cleanupWindow: (() => void) | undefined;
       if (startedOnItem) {

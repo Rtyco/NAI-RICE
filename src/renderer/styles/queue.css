@@ -116,7 +116,9 @@
   text-overflow: ellipsis;
 }
 .queue-summary .generate-short,
-.queue-summary.fit-6 .bottom-slot > :is(.zone-field:first-child, .slot-icon-button),
+.queue-summary.fit-6
+  .bottom-slot
+  > :is(.zone-field:first-child, .slot-icon-button, .slot-invert-button),
 .queue-summary.fit-7 :is(.queue-status, .generate-long),
 .queue-summary.fit-8 .bottom-slot > .zone-field:has(.stepper) {
   display: none;

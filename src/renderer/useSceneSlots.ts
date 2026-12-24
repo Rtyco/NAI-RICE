@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Emotion, SceneOption } from '../core/domain/types';
 import { newId } from '../core/model/defaults';
 import { withPromptAt } from '../core/model/mutations';
@@ -14,6 +14,7 @@ import {
 } from '../core/model/sceneCombos';
 import { confirmDialog } from './components/dialogStack';
 import type { OptionProps } from './components/SceneOptionRows';
+import { rangeBetween } from './components/useBoxSelection';
 import { useFind } from './find';
 import { toast, useStore } from './store';
 
@@ -92,6 +93,17 @@ export function useSceneSlots(props: {
   const save = (next: SceneOption[][]) => props.onChange({ slots: next.length ? next : undefined });
   const saveSlot = (recipe: (slot: SceneOption[]) => SceneOption[]) =>
     save(slots.map((item, index) => (index === slotIndex ? recipe(item) : item)));
+  const checkAnchor = useRef<string>(undefined);
+  const toggleEnabled = (id: string, enabled: boolean, range: boolean) => {
+    const order = currentSlot.map((entry) => entry.id);
+    const ids = new Set((range && rangeBetween(order, checkAnchor.current, id)) || [id]);
+    checkAnchor.current = id;
+    saveSlot((item) => item.map((entry) => (ids.has(entry.id) ? { ...entry, enabled } : entry)));
+  };
+  const setAllEnabled = (enabled: boolean) =>
+    saveSlot((item) => item.map((entry) => ({ ...entry, enabled })));
+  const invertEnabled = () =>
+    saveSlot((item) => item.map((entry) => ({ ...entry, enabled: !entry.enabled })));
   const optionProps = (option: SceneOption): OptionProps => ({
     option,
     title: `${emotion.name} · 칸 ${slotIndex + 1} · ${optionLabel(option)}`,
@@ -103,6 +115,7 @@ export function useSceneSlots(props: {
       saveSlot((item) =>
         item.map((entry) => (entry.id === option.id ? { ...entry, ...patch } : entry)),
       ),
+    onCheck: (enabled, range) => toggleEnabled(option.id, enabled, range),
     setCharacterPrompt: (index, value) =>
       saveSlot((item) =>
         item.map((entry) =>
@@ -209,6 +222,8 @@ export function useSceneSlots(props: {
     toggleOption,
     allOpen,
     setAllOpen,
+    setAllEnabled,
+    invertEnabled,
     optionProps,
     addOption,
     addSlot,

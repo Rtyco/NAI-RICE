@@ -523,6 +523,10 @@ textarea.syntax-input::selection {
   padding-left: 10px;
   border-left: 2px solid var(--accent-strong);
 }
+.scene-slot-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 .scene-slot-head > b {
   font-size: 12px;
 }
@@ -542,6 +546,10 @@ textarea.syntax-input::selection {
 .scene-slot-head .link-button {
   margin-left: auto;
   font-size: 12px;
+  white-space: nowrap;
+}
+.scene-slot-head .link-button ~ .link-button {
+  margin-left: 0;
 }
 .scene-slot-head .link-button + .row-remove {
   margin-left: 0;
@@ -728,6 +736,9 @@ textarea.syntax-input::selection {
   font-weight: 400;
   text-align: left;
 }
+.scene-option-table th:first-child {
+  text-align: center;
+}
 .scene-option-table td {
   padding: 3px 2px;
   vertical-align: top;
@@ -763,6 +774,25 @@ textarea.syntax-input::selection {
 }
 
 /* ── 프롬프트 조각 ──────────────────────────── */
+.editor-selection-bar {
+  position: sticky;
+  top: 40px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius);
+  background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg-2);
+  font-size: 12px;
+}
+.row-select-check {
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+}
 .piece-table {
   display: flex;
   flex-direction: column;
@@ -778,6 +808,10 @@ textarea.syntax-input::selection {
   /* 입력 한 번에 모든 행을 다시 배치했다(씬 40개에서 약 2.7ms). */
   content-visibility: auto;
   contain-intrinsic-size: auto 130px;
+}
+.piece-row.picked {
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-bg) 45%, var(--bg-2));
 }
 .piece-row-head {
   display: flex;

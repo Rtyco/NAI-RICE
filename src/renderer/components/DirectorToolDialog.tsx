@@ -28,10 +28,12 @@ export function DirectorToolDialog(props: {
     ...(props.tool ? { tool: props.tool } : {}),
     shrink: true,
   });
+  const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
+  const activeRecords = props.records.filter((record) => !excluded.has(record.id));
   const patch = (value: Partial<DirectorToolOptions>) =>
     setOptions((current) => ({ ...current, ...value }));
-  const oversized = props.records.some((record) => record.width * record.height > FREE_PIXELS);
-  const costJobs = props.records.map((record) => {
+  const oversized = activeRecords.some((record) => record.width * record.height > FREE_PIXELS);
+  const costJobs = activeRecords.map((record) => {
     const size = directorToolSize(record, options.shrink);
     return {
       kind: 'augment' as const,
@@ -44,11 +46,12 @@ export function DirectorToolDialog(props: {
   const estimate =
     costJobs.reduce((sum, job) => sum + estimateJobAnlas(job, token), 0) * options.count;
   const reasons = generationCostWarnings(costJobs, token);
-  const count = props.records.length;
+  const count = activeRecords.length;
   const requests = count * options.count;
   const resultCount = options.tool === 'bg-removal' ? requests * 3 : requests;
 
   const submit = () => {
+    if (!activeRecords.length) return;
     const { tool, mood, toolPrompt, defry } = options;
     // 배경 제거는 Anlas가 들어 장수를 넘기지 않는다.
     lastOptions = {
@@ -61,27 +64,32 @@ export function DirectorToolDialog(props: {
     props.close();
     void runDirectorTool(
       props.projectId,
-      props.records.map((record) => ({ record })),
+      activeRecords.map((record) => ({ record })),
       options,
     );
   };
 
   return (
     <Modal
-      title={count > 1 ? `결과 ${count}장에 디렉터 툴 적용` : '디렉터 툴'}
+      title={props.records.length > 1 ? `결과 ${count}장에 디렉터 툴 적용` : '디렉터 툴'}
       onClose={props.close}
       wide
       footer={
         <>
           <CostEstimate estimate={estimate} reasons={reasons} warn />
           <button onClick={props.close}>취소</button>
-          <button className="accent" onClick={submit}>
+          <button className="accent" disabled={!activeRecords.length} onClick={submit}>
             {requests > 1 ? `${requests}번 적용` : '적용'}
           </button>
         </>
       }
     >
-      <ResultThumbs projectId={props.projectId} records={props.records} />
+      <ResultThumbs
+        projectId={props.projectId}
+        records={props.records}
+        excluded={excluded}
+        onExcludedChange={setExcluded}
+      />
       <DirectorToolFields
         value={options}
         onChange={patch}

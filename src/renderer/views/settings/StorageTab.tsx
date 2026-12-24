@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GenerationSummary, Project } from '../../../core/domain/types';
 import type {
   ProjectInspection,
@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/ipc';
 import { Modal } from '../../components/Dialogs';
 import { confirmDialog, openDialog } from '../../components/dialogStack';
+import { rangeBetween } from '../../components/useBoxSelection';
 import { FREE_PROJECT_ID } from '../../../core/model/defaults';
 import { cleanupTargets } from '../../../core/model/resultCleanup';
 import { Card, NumberField } from '../../components/ui';
@@ -184,10 +185,16 @@ function CleanupDialog({
 function ProjectRow({
   usage,
   project,
+  selectable,
+  checked,
+  onToggle,
   onChanged,
 }: {
   usage: ProjectUsage;
   project?: Project;
+  selectable: boolean;
+  checked: boolean;
+  onToggle: (checked: boolean, range: boolean) => void;
   onChanged: () => void;
 }) {
   const [inspection, setInspection] = useState<ProjectInspection>();
@@ -211,6 +218,20 @@ function ProjectRow({
   return (
     <>
       <tr>
+        <td className="storage-check-col">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={!selectable}
+            aria-label={`${project?.name ?? (usage.projectId === FREE_PROJECT_ID ? '자유 생성' : usage.projectId)} 선택`}
+            onChange={(event) =>
+              onToggle(
+                event.target.checked,
+                (event.nativeEvent as Partial<PointerEvent>).shiftKey === true,
+              )
+            }
+          />
+        </td>
         <td>
           {project ? (
             <b>{project.name}</b>
@@ -267,7 +288,7 @@ function ProjectRow({
       </tr>
       {inspection && (
         <tr className="inspection-row">
-          <td colSpan={7}>
+          <td colSpan={8}>
             {problems ? (
               <>
                 기록 없는 파일 {inspection.orphanFiles}개({formatBytes(inspection.orphanBytes)}) ·
@@ -285,7 +306,7 @@ function ProjectRow({
       )}
       {bytes.trash > 0 && (
         <tr className="inspection-row">
-          <td colSpan={7}>
+          <td colSpan={8}>
             휴지통으로 보내지 못한 결과 {formatBytes(bytes.trash)}가 남아 있습니다. 다음에
             프로그램을 열 때 다시 보냅니다.
           </td>
@@ -300,11 +321,14 @@ export function StorageTab() {
   const library = useLibrary();
   const [usage, setUsage] = useState<StorageUsage>();
   const [location, setLocation] = useState<WorkspaceLocationInfo>();
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const pickAnchor = useRef<string>(undefined);
   useEffect(() => {
     void storageApi().workspaceLocation().then(setLocation);
   }, []);
   const refresh = useCallback(() => {
     setUsage(undefined);
+    setPicked(new Set());
     storageApi()
       .storageUsage()
       .then(setUsage)
@@ -313,11 +337,31 @@ export function StorageTab() {
   useEffect(refresh, [refresh]);
 
   const projectTotal = usage?.projects.reduce((sum, item) => sum + item.total, 0) ?? 0;
-  const known = usage?.projects.filter(
-    (item) =>
-      item.projectId === FREE_PROJECT_ID ||
-      library.projects.some((project) => project.id === item.projectId),
+  const sortedProjects = useMemo(
+    () => (usage ? [...usage.projects].sort((a, b) => b.total - a.total) : []),
+    [usage],
   );
+  const isKnownProject = useCallback(
+    (id: string) => id === FREE_PROJECT_ID || library.projects.some((project) => project.id === id),
+    [library.projects],
+  );
+  const known = sortedProjects.filter((item) => isKnownProject(item.projectId));
+  const cleanableIds = known.filter((item) => item.records > 0).map((item) => item.projectId);
+  const pickedIds = cleanableIds.filter((id) => picked.has(id));
+  const allPicked = cleanableIds.length > 0 && pickedIds.length === cleanableIds.length;
+  const somePicked = pickedIds.length > 0 && pickedIds.length < cleanableIds.length;
+  const toggleProject = (id: string, checked: boolean, range: boolean) => {
+    const ids = (range && rangeBetween(cleanableIds, pickAnchor.current, id)) || [id];
+    pickAnchor.current = id;
+    setPicked((current) => {
+      const next = new Set(current);
+      for (const target of ids) {
+        if (checked) next.add(target);
+        else next.delete(target);
+      }
+      return next;
+    });
+  };
 
   return (
     <>
@@ -369,6 +413,19 @@ export function StorageTab() {
                 <table className="storage-table">
                   <thead>
                     <tr>
+                      <th className="storage-check-col">
+                        <input
+                          type="checkbox"
+                          checked={allPicked}
+                          disabled={!cleanableIds.length}
+                          ref={(node) => {
+                            if (node) node.indeterminate = somePicked;
+                          }}
+                          aria-label="결과 있는 작업 모두 선택"
+                          title={allPicked ? '모두 해제' : '모두 선택'}
+                          onChange={() => setPicked(allPicked ? new Set() : new Set(cleanableIds))}
+                        />
+                      </th>
                       <th>작업</th>
                       <th className="num">결과</th>
                       <th className="num">이미지</th>
@@ -379,18 +436,24 @@ export function StorageTab() {
                     </tr>
                   </thead>
                   <tbody>
-                    {[...usage.projects]
-                      .sort((a, b) => b.total - a.total)
-                      .map((item) => (
+                    {sortedProjects.map((item) => {
+                      const selectable = item.records > 0 && isKnownProject(item.projectId);
+                      return (
                         <ProjectRow
                           key={item.projectId}
                           usage={item}
                           project={library.projects.find(
                             (project) => project.id === item.projectId,
                           )}
+                          selectable={selectable}
+                          checked={selectable && picked.has(item.projectId)}
+                          onToggle={(checked, range) =>
+                            toggleProject(item.projectId, checked, range)
+                          }
                           onChanged={refresh}
                         />
-                      ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -398,17 +461,28 @@ export function StorageTab() {
               <p className="hint">아직 생성 결과가 없습니다.</p>
             )}
             <div className="button-row">
+              {pickedIds.length > 0 && (
+                <>
+                  <button
+                    className="accent"
+                    onClick={() =>
+                      void openDialog((close) => (
+                        <CleanupDialog projectIds={pickedIds} close={close} onDone={refresh} />
+                      ))
+                    }
+                  >
+                    선택한 {pickedIds.length}개 작업 결과 정리…
+                  </button>
+                  <button className="link-button" onClick={() => setPicked(new Set())}>
+                    선택 해제
+                  </button>
+                </>
+              )}
               <button
-                disabled={!known?.some((item) => item.records)}
+                disabled={!cleanableIds.length}
                 onClick={() =>
                   void openDialog((close) => (
-                    <CleanupDialog
-                      projectIds={known!
-                        .filter((item) => item.records)
-                        .map((item) => item.projectId)}
-                      close={close}
-                      onDone={refresh}
-                    />
+                    <CleanupDialog projectIds={cleanableIds} close={close} onDone={refresh} />
                   ))
                 }
               >

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { isTypingTarget } from '../../useShortcut';
 import { type ImageImportData } from '../../../core/metadata/NaiMetadata';
 import { resolveProject } from '../../../core/model/defaults';
 import {
@@ -173,6 +174,9 @@ export function ImageImportDialog({
     : (data.vibes?.filter((vibe) => vibe.image || vibeModel).length ?? 0);
   const [useVibes, setUseVibes] = useState(false);
 
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const setAllRef = useRef<(value: boolean) => void>(undefined);
+
   // 이미지에 없는 항목은 선택해도 꺼진 채로 보인다.
   const setAll = (value: boolean) => {
     setUsePositive(value && hasPositive);
@@ -191,6 +195,26 @@ export function ImageImportDialog({
       setUseVibes(false);
     }
   };
+  setAllRef.current = setAll;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || isTypingTarget(event.target)) return;
+      const top = [...document.querySelectorAll('.modal-backdrop')].at(-1);
+      if (!top || !bodyRef.current || !top.contains(bodyRef.current)) return;
+      const ctrl = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+      const key = event.key.toLowerCase();
+      if (ctrl && key === 'a') {
+        event.preventDefault();
+        setAllRef.current?.(true);
+      } else if (ctrl && key === 'd') {
+        event.preventDefault();
+        setAllRef.current?.(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const anyPreset =
     (usePositive && hasPositive) ||
@@ -285,7 +309,7 @@ export function ImageImportDialog({
         </>
       }
     >
-      <div className="image-import">
+      <div className="image-import" ref={bodyRef}>
         <div>
           <img src={image.dataUrl} alt="" className="import-preview" />
           <p className="hint">
@@ -305,10 +329,14 @@ export function ImageImportDialog({
             />
           </label>
           <div className="select-all-row">
-            <button className="link-button" onClick={() => setAll(true)}>
+            <button className="link-button" title="전체 선택 (Ctrl+A)" onClick={() => setAll(true)}>
               전체 선택
             </button>
-            <button className="link-button" onClick={() => setAll(false)}>
+            <button
+              className="link-button"
+              title="전체 해제 (Ctrl+D)"
+              onClick={() => setAll(false)}
+            >
               전체 해제
             </button>
           </div>

@@ -12,6 +12,7 @@ export type OptionProps = {
   /** 씬 자리(없음) 또는 캐릭터 몫에서 경고할 겹친 태그 */
   repeated: (character?: number) => ReadonlySet<string>;
   patch: (patch: Partial<SceneOption>) => void;
+  onCheck: (enabled: boolean, range: boolean) => void;
   setCharacterPrompt: (index: number, value: string) => void;
   remove: () => void;
 };
@@ -46,13 +47,18 @@ function PromptCell(props: {
   );
 }
 
-function OptionCheck({ option, patch }: Pick<OptionProps, 'option' | 'patch'>) {
+function OptionCheck({ option, onCheck }: Pick<OptionProps, 'option' | 'onCheck'>) {
   return (
     <input
       type="checkbox"
       checked={option.enabled}
       title="조합에 넣기"
-      onChange={(event) => patch({ enabled: event.target.checked })}
+      onChange={(event) =>
+        onCheck(
+          event.target.checked,
+          (event.nativeEvent as Partial<PointerEvent>).shiftKey === true,
+        )
+      }
     />
   );
 }
@@ -84,7 +90,7 @@ export function SceneOptionItem(props: OptionProps & { open: boolean; toggle: ()
   return (
     <div className={`scene-option ${option.enabled ? '' : 'off'} ${open ? 'open' : ''}`}>
       <div className="scene-option-head">
-        <OptionCheck option={option} patch={props.patch} />
+        <OptionCheck option={option} onCheck={props.onCheck} />
         <button
           className="scene-option-toggle"
           aria-expanded={open}
@@ -141,8 +147,12 @@ export function SceneOptionTable(props: {
   names: string[];
   characterCount: number;
   option: (option: SceneOption) => OptionProps;
+  onToggleAll: (enabled: boolean) => void;
 }) {
   const characters = Array.from({ length: props.characterCount }, (_, index) => index);
+  const enabledCount = props.slot.filter((item) => item.enabled).length;
+  const allEnabled = props.slot.length > 0 && enabledCount === props.slot.length;
+  const someEnabled = enabledCount > 0 && enabledCount < props.slot.length;
   return (
     <div className="scene-option-table-wrap">
       <table className="scene-option-table">
@@ -154,7 +164,18 @@ export function SceneOptionTable(props: {
         </colgroup>
         <thead>
           <tr>
-            <th />
+            <th>
+              <input
+                type="checkbox"
+                checked={allEnabled}
+                ref={(node) => {
+                  if (node) node.indeterminate = someEnabled;
+                }}
+                aria-label="모든 후보 켜기·끄기"
+                title={allEnabled ? '모두 끄기' : '모두 켜기'}
+                onChange={() => props.onToggleAll(!allEnabled)}
+              />
+            </th>
             <th>이름</th>
             <th>{characters.length ? '프롬프트' : '씬 자리'}</th>
             <th />
@@ -175,7 +196,7 @@ export function SceneOptionTable(props: {
             return (
               <tr key={option.id} className={option.enabled ? '' : 'off'}>
                 <td>
-                  <OptionCheck option={option} patch={row.patch} />
+                  <OptionCheck option={option} onCheck={row.onCheck} />
                 </td>
                 <td>
                   <OptionName option={option} patch={row.patch} />

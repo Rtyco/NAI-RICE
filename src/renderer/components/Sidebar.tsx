@@ -291,16 +291,14 @@ export function Sidebar() {
     void deleteProjects(projects.filter((project) => ids.includes(project.id)));
   const rows = listRows(projects);
   const isFolded = useFoldedFolders('projects');
-  const selection = useBoxSelection<HTMLElement>(
-    rows.flatMap((row) =>
-      row.kind === 'item'
-        ? [row.item.id]
-        : isFolded(row.name)
-          ? []
-          : row.items.map((item) => item.id),
-    ),
-    removeMany,
+  const visibleProjectIds = rows.flatMap((row) =>
+    row.kind === 'item'
+      ? [row.item.id]
+      : isFolded(row.name)
+        ? []
+        : row.items.map((item) => item.id),
   );
+  const selection = useBoxSelection<HTMLElement>(visibleProjectIds, removeMany);
   const [renamingFolder, setRenamingFolder] = useState<string>();
   const group = (ids: string[]) => {
     const name = newFolderName(useStore.getState().library!.projects);
@@ -546,6 +544,15 @@ export function Sidebar() {
               >
                 <Icon name="trash" size={14} />
                 <span className="bar-label">삭제</span>
+              </button>
+              <button
+                className="link-button"
+                title="선택 반전"
+                onClick={() =>
+                  selection.selectAll(visibleProjectIds.filter((id) => !selection.selected.has(id)))
+                }
+              >
+                반전
               </button>
               <button
                 className="link-button with-icon"

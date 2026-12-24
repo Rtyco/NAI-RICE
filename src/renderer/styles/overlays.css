@@ -102,14 +102,48 @@
 .dialog-message p {
   line-height: 1.55;
 }
+.i2i-sources-wrap {
+  margin-bottom: 12px;
+}
+.result-thumbs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.result-thumbs-bar b {
+  color: var(--text);
+}
+.result-thumbs-bar .link-button {
+  font-size: 12px;
+}
 .i2i-sources {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: 8px;
-  margin-bottom: 12px;
 }
 .i2i-sources figure {
   margin: 0;
+}
+.i2i-sources figure.selectable-thumb {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+}
+.i2i-sources figure.selectable-thumb:hover img {
+  border-color: var(--accent-line);
+}
+.i2i-sources figure.selectable-thumb input {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  cursor: pointer;
+}
+.i2i-sources figure.off {
+  opacity: 0.4;
 }
 .i2i-sources img {
   width: 100%;
@@ -208,6 +242,9 @@
 }
 .scene-set-body > .hint:first-child {
   margin-top: 0;
+}
+.scene-set-bar {
+  margin-bottom: 8px;
 }
 .scene-set-options {
   display: grid;

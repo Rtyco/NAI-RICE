@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { GenerationSummary } from '../../core/domain/types';
+import { openDirectorToolDialog, openImg2ImgDialog, openLineFixDialog } from '../generationOps';
 import { useLayout } from '../layout';
 import { projectMedia } from '../store';
 import { Icon } from './Icon';
@@ -52,6 +53,7 @@ export function Filmstrip(props: {
                 src={projectMedia(props.projectId, record.thumbFile ?? record.file)}
                 alt=""
                 loading="lazy"
+                draggable={false}
               />
             </ResultOption>
           ))}
@@ -63,10 +65,58 @@ export function Filmstrip(props: {
           <>
             <span>{picking.selected.size}장 선택</span>
             <button
+              className="with-icon"
+              title="선택한 결과 다듬기 (i2i)"
+              onClick={() =>
+                openImg2ImgDialog(
+                  props.projectId,
+                  records.filter((record) => picking.selected.has(record.id)),
+                )
+              }
+            >
+              <Icon name="upscale" size={14} /> 다듬기
+            </button>
+            <button
+              className="with-icon"
+              title="선택한 결과 구분선 지우기"
+              onClick={() =>
+                openLineFixDialog(
+                  props.projectId,
+                  records.filter((record) => picking.selected.has(record.id)),
+                )
+              }
+            >
+              <Icon name="border-line" size={14} /> 구분선 지우기
+            </button>
+            <button
+              className="with-icon"
+              title="선택한 결과에 디렉터 툴 적용"
+              onClick={() =>
+                openDirectorToolDialog(
+                  props.projectId,
+                  records.filter((record) => picking.selected.has(record.id)),
+                )
+              }
+            >
+              <Icon name="wand" size={14} /> 디렉터 툴
+            </button>
+            <button
               className="with-icon danger-quiet"
               onClick={() => browser.removeMany([...picking.selected])}
             >
               <Icon name="trash" size={14} /> 삭제
+            </button>
+            <button
+              className="link-button"
+              onClick={() =>
+                picking.selectAll(
+                  records
+                    .filter((record) => !picking.selected.has(record.id))
+                    .map((record) => record.id),
+                )
+              }
+            >
+              선택 반전
             </button>
             <button className="link-button" onClick={picking.clear}>
               선택 해제

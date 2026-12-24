@@ -103,15 +103,17 @@ export function LineFixDialog(props: {
   const token = useStore((state) => state.token);
   const generation = resultGeneration(library, props.projectId);
   const [options, setOptions] = useState<LineFixSettings>(library.settings.lineFix);
+  const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
+  const activeRecords = props.records.filter((record) => !excluded.has(record.id));
   // 작업을 만들 때처럼 모르는 모델 ID는 기본 모델로 읽는다.
   const modelOf = (record: GenerationSummary) =>
     normalizeGenerationSettings({ ...generation, model: options.model || record.model }).model;
-  const unsupported = [...new Set(props.records.map(modelOf))].filter(
+  const unsupported = [...new Set(activeRecords.map(modelOf))].filter(
     (model) => !supportsInpaint(model),
   );
-  const total = props.records.length * options.count;
+  const total = activeRecords.length * options.count;
   // 기록 목록에는 Steps가 없어 생성 설정 값으로 어림한다. 입력은 64 배수 여백을 더한 크기다.
-  const costJobs = props.records.map((record) =>
+  const costJobs = activeRecords.map((record) =>
     lineFixCostJob({ ...options, model: modelOf(record) }, generation, record),
   );
   const estimate =
@@ -119,15 +121,16 @@ export function LineFixDialog(props: {
   const reasons = generationCostWarnings(costJobs, token);
 
   const submit = () => {
+    if (!activeRecords.length) return;
     props.close();
     saveLineFix(options);
-    void fixBorderLines(props.projectId, props.records, options);
+    void fixBorderLines(props.projectId, activeRecords, options);
   };
 
   return (
     <Modal
       title={
-        props.records.length > 1 ? `결과 ${props.records.length}장 구분선 지우기` : '구분선 지우기'
+        props.records.length > 1 ? `결과 ${activeRecords.length}장 구분선 지우기` : '구분선 지우기'
       }
       onClose={props.close}
       wide
@@ -135,13 +138,22 @@ export function LineFixDialog(props: {
         <>
           <CostEstimate estimate={estimate} reasons={reasons} />
           <button onClick={props.close}>취소</button>
-          <button className="accent" disabled={unsupported.length > 0} onClick={submit}>
+          <button
+            className="accent"
+            disabled={!activeRecords.length || unsupported.length > 0}
+            onClick={submit}
+          >
             {total}장 생성
           </button>
         </>
       }
     >
-      <ResultThumbs projectId={props.projectId} records={props.records} />
+      <ResultThumbs
+        projectId={props.projectId}
+        records={props.records}
+        excluded={excluded}
+        onExcludedChange={setExcluded}
+      />
       <LineFixFields value={options} onChange={setOptions} />
       {unsupported.length > 0 && (
         <p className="field-error">

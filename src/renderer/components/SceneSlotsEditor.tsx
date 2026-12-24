@@ -142,6 +142,29 @@ export function SceneSlotsEditor(props: {
           ) : (
             <em className="scene-slot-empty">켜진 후보가 없어 생성되지 않음</em>
           )}
+          {slot.length > 1 && (
+            <>
+              <button
+                type="button"
+                className="link-button"
+                disabled={enabledCount(slot) === slot.length}
+                onClick={() => state.setAllEnabled(true)}
+              >
+                모두 켜기
+              </button>
+              <button
+                type="button"
+                className="link-button"
+                disabled={enabledCount(slot) === 0}
+                onClick={() => state.setAllEnabled(false)}
+              >
+                모두 끄기
+              </button>
+              <button type="button" className="link-button" onClick={state.invertEnabled}>
+                반전
+              </button>
+            </>
+          )}
           {!props.foldable && slot.length > 1 && (
             <button className="link-button" onClick={() => state.setAllOpen(!state.allOpen)}>
               {state.allOpen ? '모두 접기' : '모두 펼치기'}
@@ -170,6 +193,7 @@ export function SceneSlotsEditor(props: {
             names={names}
             characterCount={characterCount}
             option={state.optionProps}
+            onToggleAll={state.setAllEnabled}
           />
         ) : (
           <div className="scene-option-list" onKeyDown={moveBetweenOptions}>

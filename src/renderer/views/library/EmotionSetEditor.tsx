@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SlotsOpenSignal } from '../../useSceneSlots';
 import type { Emotion, EmotionSet } from '../../../core/domain/types';
 import {
@@ -25,6 +25,7 @@ import { ExpandTextButton } from '../../components/TextEditorDialog';
 import { SceneSlotsEditor } from '../../components/SceneSlotsEditor';
 import { revealRow } from '../../components/revealRow';
 import { SceneSearch } from '../../components/SceneSearch';
+import { rangeBetween } from '../../components/useBoxSelection';
 import { matchesScene } from '../../sceneSearch';
 import { useFind } from '../../find';
 
@@ -44,6 +45,8 @@ function EmotionRow({
   emotion,
   index,
   last,
+  picked,
+  onPick,
   collapsed,
   opened,
   combos,
@@ -54,6 +57,8 @@ function EmotionRow({
   emotion: Emotion;
   index: number;
   last: boolean;
+  picked: boolean;
+  onPick: (checked: boolean, range: boolean) => void;
   collapsed: boolean;
   opened: number;
   combos?: SlotsOpenSignal;
@@ -84,10 +89,22 @@ function EmotionRow({
   };
   return (
     <div
-      className={`piece-row emotion-row ${collapsed ? 'collapsed' : ''}`}
+      className={`piece-row emotion-row ${collapsed ? 'collapsed' : ''} ${picked ? 'picked' : ''}`}
       data-row-id={emotion.id}
     >
       <div className="piece-row-head">
+        <input
+          type="checkbox"
+          className="row-select-check"
+          checked={picked}
+          aria-label={`${emotion.name || '씬'} 선택`}
+          onChange={(event) =>
+            onPick(
+              event.target.checked,
+              (event.nativeEvent as Partial<PointerEvent>).shiftKey === true,
+            )
+          }
+        />
         <button
           className="icon-button emotion-fold"
           aria-expanded={!collapsed}
@@ -210,6 +227,8 @@ export function EmotionSetEditor({ set }: { set: EmotionSet }) {
   const [opened, setOpened] = useState<Record<string, number>>({});
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const pickAnchor = useRef<string>(undefined);
   const toggle = (id: string, open = collapsed.has(id)) =>
     setCollapsed((current) => {
       const next = new Set(current);
@@ -218,6 +237,34 @@ export function EmotionSetEditor({ set }: { set: EmotionSet }) {
       return next;
     });
   const visible = set.emotions.filter((emotion) => matchesScene(emotion, query));
+  const visibleIds = visible.map((emotion) => emotion.id);
+  const validPicked = [...picked].filter((id) => set.emotions.some((emotion) => emotion.id === id));
+  const togglePick = (id: string, checked: boolean, range: boolean) => {
+    const ids = (range && rangeBetween(visibleIds, pickAnchor.current, id)) || [id];
+    pickAnchor.current = id;
+    setPicked((current) => {
+      const next = new Set(current);
+      for (const target of ids) {
+        if (checked) next.add(target);
+        else next.delete(target);
+      }
+      return next;
+    });
+  };
+  const removePicked = () => {
+    if (!validPicked.length) return;
+    const previous = set.emotions;
+    const removing = new Set(validPicked);
+    save((item) => ({
+      ...item,
+      emotions: item.emotions.filter((emotion) => !removing.has(emotion.id)),
+    }));
+    setPicked(new Set());
+    toast(`씬 ${validPicked.length}개를 삭제했습니다.`, 'info', {
+      label: '실행 취소',
+      onClick: () => save((item) => ({ ...item, emotions: previous })),
+    });
+  };
   // 찾기 결과가 접히거나 씬 검색에 가린 씬을 가리키면 연다.
   const reveal = useFind((state) => state.reveal);
   const revealId =
@@ -303,6 +350,40 @@ export function EmotionSetEditor({ set }: { set: EmotionSet }) {
       }
     >
       <div className="emotion-table">
+        {validPicked.length > 0 && (
+          <div className="editor-selection-bar">
+            <b>선택 {validPicked.length}개</b>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => setPicked(new Set([...picked, ...visibleIds]))}
+            >
+              모두 선택
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() =>
+                setPicked((current) => {
+                  const next = new Set(current);
+                  for (const id of visibleIds) {
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                  }
+                  return next;
+                })
+              }
+            >
+              선택 반전
+            </button>
+            <button type="button" className="link-button danger" onClick={removePicked}>
+              선택 삭제 ({validPicked.length})
+            </button>
+            <button type="button" className="link-button" onClick={() => setPicked(new Set())}>
+              선택 해제
+            </button>
+          </div>
+        )}
         {set.emotions.map(
           (emotion, index) =>
             matchesScene(emotion, query) && (
@@ -311,6 +392,8 @@ export function EmotionSetEditor({ set }: { set: EmotionSet }) {
                 emotion={emotion}
                 index={index}
                 last={index === set.emotions.length - 1}
+                picked={picked.has(emotion.id)}
+                onPick={(checked, range) => togglePick(emotion.id, checked, range)}
                 collapsed={collapsed.has(emotion.id)}
                 opened={opened[emotion.id] ?? 0}
                 combos={combos}
