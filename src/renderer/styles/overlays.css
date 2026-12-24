@@ -279,11 +279,69 @@
   font-size: 12px;
   white-space: nowrap;
 }
+.export-pick-section {
+  margin-top: 10px;
+}
+.export-pick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.export-pick-bar button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.export-pick-count {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.export-pick-count b {
+  color: var(--text);
+}
+.export-pick-search {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg-0);
+  color: var(--muted);
+}
+.export-pick-search:focus-within {
+  border-color: var(--accent-line);
+}
+.export-pick-search input {
+  width: 130px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+.export-pick-search input:focus {
+  outline: none;
+}
+.export-pick-empty {
+  margin-top: 10px;
+  text-align: center;
+}
 .export-grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 8px;
+  user-select: none;
 }
 .export-item {
   position: relative;
@@ -293,7 +351,15 @@
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  background: var(--bg-1);
   font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    opacity 120ms ease;
+}
+.export-item:hover {
+  border-color: var(--accent-line);
 }
 .export-item span,
 .export-item small {
@@ -312,6 +378,7 @@
   position: absolute;
   top: 8px;
   left: 8px;
+  cursor: pointer;
 }
 .export-item img {
   width: 100%;

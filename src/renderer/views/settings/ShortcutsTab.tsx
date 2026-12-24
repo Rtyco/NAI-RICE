@@ -66,11 +66,13 @@ const SHORTCUTS: Array<{ title: string; keys: Array<[string, string]> }> = [
     ],
   },
   {
-    title: '다중 선택 (갤러리·결과·라이브러리·생성 큐)',
+    title: '다중 선택 (갤러리·결과·라이브러리·생성 큐·내보내기)',
     keys: [
       ['Ctrl+A', '모두 선택'],
-      ['Ctrl+D / Esc', '선택 해제'],
+      ['Ctrl+D / Esc', '선택 해제 (내보내기는 Ctrl+D로 모두 해제)'],
+      ['Ctrl+Shift+I', '선택 반전 (내보내기)'],
       ['Ctrl+클릭 / Shift+클릭', '개별·범위 선택'],
+      ['끌기 / Ctrl·Alt+끌기', '범위 선택 · 추가 · 해제 (내보내기)'],
       ['Delete', '선택한 항목 삭제 (생성 큐에서는 선택 취소)'],
     ],
   },
