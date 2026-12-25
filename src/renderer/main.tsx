@@ -222,6 +222,9 @@ function createPreviewApi(): DesktopApi {
     onAgentState: none,
 
     risuGetSummary: async () => null,
+    risuListCards: async () => [],
+    risuSelectCard: unsupported,
+    risuDeleteCard: unsupported,
     risuOpenDialog: unsupported,
     risuOpenPath: unsupported,
     risuOpenBytes: unsupported,
@@ -240,6 +243,7 @@ function createPreviewApi(): DesktopApi {
     risuPackScenes: unsupported,
     risuExport: unsupported,
     onRisuChanged: none,
+    onRisuListChanged: none,
   };
 }
 

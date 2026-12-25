@@ -15,7 +15,11 @@ import {
   buildRisuDraftFromCharacter,
   buildRisuDraftFromFolder,
 } from '../../src/core/risu/RisuSheetBridge';
-import type { RisuCardSummary, RisuEditableFields } from '../../src/core/risu/types';
+import type {
+  RisuCardSourceLink,
+  RisuCardSummary,
+  RisuEditableFields,
+} from '../../src/core/risu/types';
 import type {
   CharacterProfile,
   CharacterPromptSet,
@@ -133,6 +137,7 @@ export type AiToolsRisuPort = {
       enabled?: boolean;
       constant?: boolean;
     }>;
+    source?: RisuCardSourceLink;
   }): RisuCardSummary;
   packProjectScenes?(request: RisuPackScenesRequest): Promise<RisuPackScenesResult>;
   patchFromAgent(patch: {
@@ -2807,48 +2812,53 @@ export class AiTools {
       draft = buildRisuDraftFromFolder(folder, brief, memberChars);
     }
 
-    let summary = this.deps.risu.createFromDraft(draft);
+    const targetProject = args.projectId
+      ? library.projects.find((item) => item.id === args.projectId)
+      : character
+        ? library.projects.find((item) =>
+            item.characters.some((slot) => slot.characterId === character.id),
+          )
+        : library.projects.find((item) => item.folder === args.folder);
+    const sourceLink: RisuCardSourceLink = {
+      ...(character ? { characterId: character.id } : {}),
+      ...(character?.folder || args.folder ? { folder: character?.folder ?? args.folder } : {}),
+      ...(targetProject ? { projectId: targetProject.id } : {}),
+    };
+
+    let summary = this.deps.risu.createFromDraft({
+      ...draft,
+      ...(Object.keys(sourceLink).length ? { source: sourceLink } : {}),
+    });
     let packedScenes = 0;
     let cbsTags: string[] = [];
 
-    if (args.packScenes && this.deps.risu.packProjectScenes) {
-      const targetProject = args.projectId
-        ? library.projects.find((item) => item.id === args.projectId)
-        : character
-          ? library.projects.find((item) =>
-              item.characters.some((slot) => slot.characterId === character.id),
-            )
-          : library.projects.find((item) => item.folder === args.folder);
-      if (targetProject) {
-        const emotionSet = library.emotionSets.find(
-          (item) => item.id === targetProject.emotionSetId,
-        );
-        const records = await this.deps.library.listGenerations(targetProject.id);
-        if (emotionSet && records.length) {
-          const picks = pickExportRecords(
-            emotionSet.emotions,
-            records,
-            targetProject.favorites,
-            targetProject.comboFavorites,
-            'favorite',
-            'scene',
-          ).slice(0, args.maxScenes);
-          if (picks.length) {
-            const packed = await this.deps.risu.packProjectScenes({
-              projectId: targetProject.id,
-              items: picks.map((pick) => ({
-                generationId: pick.record.id,
-                assetName: sanitizeFilenameStem(pick.emotion.name),
-              })),
-              format: args.format,
-              quality: args.quality,
-              conflictMode: 'replace',
-              setFirstAsPortrait: true,
-            });
-            summary = packed.summary;
-            packedScenes = packed.addedCount + packed.replacedCount;
-            cbsTags = packed.assetNames.map((name) => `{{img::${name}}}`);
-          }
+    if (args.packScenes && this.deps.risu.packProjectScenes && targetProject) {
+      const emotionSet = library.emotionSets.find((item) => item.id === targetProject.emotionSetId);
+      const records = await this.deps.library.listGenerations(targetProject.id);
+      if (emotionSet && records.length) {
+        const picks = pickExportRecords(
+          emotionSet.emotions,
+          records,
+          targetProject.favorites,
+          targetProject.comboFavorites,
+          'favorite',
+          'scene',
+        ).slice(0, args.maxScenes);
+        if (picks.length) {
+          const packed = await this.deps.risu.packProjectScenes({
+            projectId: targetProject.id,
+            items: picks.map((pick) => ({
+              generationId: pick.record.id,
+              assetName: sanitizeFilenameStem(pick.emotion.name),
+            })),
+            format: args.format,
+            quality: args.quality,
+            conflictMode: 'replace',
+            setFirstAsPortrait: true,
+          });
+          summary = packed.summary;
+          packedScenes = packed.addedCount + packed.replacedCount;
+          cbsTags = packed.assetNames.map((name) => `{{img::${name}}}`);
         }
       }
     }

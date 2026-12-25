@@ -240,4 +240,65 @@ describe('RisuWorkspace lossless editor & scene asset packager', () => {
     expect(patched.summary.fields.personality).toBe('cheerful');
     expect(patched.summary.loreEntries.some((e) => e.name === '감정 안내')).toBe(true);
   });
+
+  it('persists multiple cards with source links across restarts, supports switching and deletion', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'risu-cards-persist-'));
+    tempDirs.push(dir);
+    const cardsDir = path.join(dir, 'risu-cards');
+
+    const makeWs = () =>
+      new RisuWorkspace(
+        {
+          root: dir,
+          listGenerations: async () => [],
+          findGeneration: async () => {
+            throw new Error('unused');
+          },
+          resolveProjectReal: async () => {
+            throw new Error('unused');
+          },
+          readReferenceImages: async () => null,
+          readImageDataUrl: async () => '',
+        },
+        {
+          showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+          showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+        },
+        undefined,
+        { cardsDir },
+      );
+
+    const ws1 = makeWs();
+    await ws1.initialize();
+    const cardA = ws1.createFromDraft({
+      name: '루나',
+      fields: { description: '은발 아이돌', firstMessage: '안녕!' },
+      loreEntries: [{ name: '무대', keys: ['무대'], content: '빛나는 공연장' }],
+      source: { characterId: 'char-luna', folder: '라피스', projectId: 'proj-luna' },
+    });
+    const cardB = ws1.createNew('세라');
+    expect(ws1.listCards().map((c) => c.id)).toEqual(
+      expect.arrayContaining([cardA.sessionId, cardB.sessionId]),
+    );
+
+    // 카드 전환 후 디스크 플러시까지 완료
+    const switched = await ws1.selectCard(cardA.sessionId);
+    expect(switched.fields.name).toBe('루나');
+    expect(switched.source?.characterId).toBe('char-luna');
+
+    // 새 인스턴스로 재시작 복원 검증
+    const ws2 = makeWs();
+    await ws2.initialize();
+    expect(ws2.listCards().length).toBe(2);
+    expect(ws2.getSummary()?.sessionId).toBe(cardA.sessionId);
+    expect(ws2.getSummary()?.fields.firstMessage).toBe('안녕!');
+    expect(ws2.getSummary()?.loreEntries[0]?.name).toBe('무대');
+    expect(ws2.getSummary()?.source?.folder).toBe('라피스');
+
+    // 활성 카드 삭제 시 남은 카드로 자동 전환 + 디스크 파일 제거
+    const afterDelete = await ws2.deleteCard(cardA.sessionId);
+    expect(afterDelete.cards.length).toBe(1);
+    expect(afterDelete.summary?.sessionId).toBe(cardB.sessionId);
+    expect(afterDelete.summary?.fields.name).toBe('세라');
+  });
 });

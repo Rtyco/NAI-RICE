@@ -598,6 +598,9 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     onAgentState: noopUnsub,
 
     risuGetSummary: async () => null,
+    risuListCards: async () => [],
+    risuSelectCard: () => unsupported('Risu 카드 편집기'),
+    risuDeleteCard: () => unsupported('Risu 카드 편집기'),
     risuOpenDialog: () => unsupported('Risu 카드 편집기'),
     risuOpenPath: () => unsupported('Risu 카드 편집기'),
     risuOpenBytes: () => unsupported('Risu 카드 편집기'),
@@ -616,5 +619,6 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     risuPackScenes: () => unsupported('Risu 카드 편집기'),
     risuExport: () => unsupported('Risu 카드 편집기'),
     onRisuChanged: noopUnsub,
+    onRisuListChanged: noopUnsub,
   };
 }

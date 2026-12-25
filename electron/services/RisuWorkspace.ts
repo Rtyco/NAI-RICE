@@ -27,6 +27,8 @@ import {
 import type {
   RisuAssetInfo,
   RisuCardFormat,
+  RisuCardListItem,
+  RisuCardSourceLink,
   RisuCardSummary,
   RisuEditableFields,
   RisuEditableLoreEntry,
@@ -37,6 +39,26 @@ import type { ExportSource, FileDialogs } from './ports';
 
 const MAX_CHARX_ENTRIES = 4000;
 const MAX_CHARX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
+const MAX_STORED_CARDS = 60;
+const CARD_ID_RE = /^[a-z0-9-]+$/i;
+
+type StoredRisuCardEntry = {
+  id: string;
+  name: string;
+  sourceName: string;
+  format: RisuCardFormat;
+  updatedAt: string;
+  loreCount: number;
+  imageAssetCount: number;
+  dirty: boolean;
+  source?: RisuCardSourceLink;
+};
+
+type StoredRisuIndex = {
+  schemaVersion: 1;
+  activeId?: string;
+  cards: StoredRisuCardEntry[];
+};
 
 export type RisuPackScenesRequest = {
   projectId: string;
@@ -61,6 +83,8 @@ type ActiveRisuSession = {
   sourcePath?: string;
   format: RisuCardFormat;
   dirty: boolean;
+  updatedAt: string;
+  source?: RisuCardSourceLink;
   rawCardJson: Record<string, unknown>;
   extracted: ExtractedRisuDocument;
   fields: RisuEditableFields;
@@ -95,12 +119,55 @@ function uniqueZipPath(takenLower: Set<string>, folder: string, stem: string, ex
 
 export class RisuWorkspace {
   private session?: ActiveRisuSession;
+  private readonly sessions = new Map<string, ActiveRisuSession>();
+  private index: StoredRisuIndex = { schemaVersion: 1, cards: [] };
+  private persistChain: Promise<void> = Promise.resolve();
+  private initialized = false;
 
   constructor(
     private readonly library: ExportSource,
     private readonly dialog: FileDialogs,
     private readonly onChanged?: (summary: RisuCardSummary | null) => void,
+    private readonly options?: {
+      cardsDir?: string;
+      onListChanged?: (cards: RisuCardListItem[]) => void;
+    },
   ) {}
+
+  private cardFilePath(id: string): string {
+    if (!CARD_ID_RE.test(id)) throw new Error('올바르지 않은 Risu 카드 ID입니다.');
+    return path.join(this.options!.cardsDir!, `${id}.charx`);
+  }
+
+  private indexFilePath(): string {
+    return path.join(this.options!.cardsDir!, 'index.json');
+  }
+
+  async initialize(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+    const dir = this.options?.cardsDir;
+    if (!dir) return;
+    try {
+      const raw = await fs.readFile(this.indexFilePath(), 'utf8');
+      const parsed = JSON.parse(raw) as Partial<StoredRisuIndex>;
+      if (Array.isArray(parsed.cards)) {
+        this.index = {
+          schemaVersion: 1,
+          activeId: typeof parsed.activeId === 'string' ? parsed.activeId : undefined,
+          cards: parsed.cards.filter(
+            (entry): entry is StoredRisuCardEntry =>
+              Boolean(entry) && typeof entry.id === 'string' && CARD_ID_RE.test(entry.id),
+          ),
+        };
+      }
+    } catch {
+      this.index = { schemaVersion: 1, cards: [] };
+    }
+    if (this.index.activeId && this.index.cards.some((c) => c.id === this.index.activeId)) {
+      await this.selectCard(this.index.activeId).catch(() => undefined);
+    }
+  }
 
   private toSummary(session: ActiveRisuSession): RisuCardSummary {
     return {
@@ -115,11 +182,79 @@ export class RisuWorkspace {
       assets: structuredClone(session.assets),
       ...(session.portraitAssetId ? { portraitAssetId: session.portraitAssetId } : {}),
       preservedExtras: { ...session.extracted.preservedExtras },
+      ...(session.source ? { source: { ...session.source } } : {}),
     };
   }
 
-  private emit(): void {
+  private toIndexEntry(session: ActiveRisuSession): StoredRisuCardEntry {
+    return {
+      id: session.sessionId,
+      name: session.fields.name.trim() || session.sourceName,
+      sourceName: session.sourceName,
+      format: session.format,
+      updatedAt: session.updatedAt,
+      loreCount: session.loreEntries.length,
+      imageAssetCount: session.assets.filter((item) => item.isImage).length,
+      dirty: session.dirty,
+      ...(session.source ? { source: { ...session.source } } : {}),
+    };
+  }
+
+  listCards(): RisuCardListItem[] {
+    const activeId = this.session?.sessionId;
+    return [...this.index.cards]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((entry) => ({
+        ...entry,
+        active: entry.id === activeId,
+      }));
+  }
+
+  private syncIndexAndPersist(session?: ActiveRisuSession): void {
+    if (session) {
+      session.updatedAt = new Date().toISOString();
+      this.sessions.set(session.sessionId, session);
+      const entry = this.toIndexEntry(session);
+      const next = [entry, ...this.index.cards.filter((item) => item.id !== entry.id)].sort(
+        (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+      );
+      const evicted = next.slice(MAX_STORED_CARDS);
+      this.index.cards = next.slice(0, MAX_STORED_CARDS);
+      this.index.activeId = session.sessionId;
+      for (const stale of evicted) this.sessions.delete(stale.id);
+
+      if (this.options?.cardsDir) {
+        const snapshotBytes = this.buildCharxBytes(session);
+        const indexSnapshot = JSON.stringify(this.index, null, 2);
+        const cardPath = this.cardFilePath(session.sessionId);
+        const evictedPaths = evicted.map((stale) => this.cardFilePath(stale.id));
+        const idxPath = this.indexFilePath();
+        this.persistChain = this.persistChain
+          .then(async () => {
+            await atomicWrite(cardPath, snapshotBytes);
+            await atomicWrite(idxPath, indexSnapshot);
+            for (const stalePath of evictedPaths) {
+              await fs.rm(stalePath, { force: true }).catch(() => undefined);
+            }
+          })
+          .catch(() => undefined);
+      }
+    } else {
+      this.index.activeId = undefined;
+      if (this.options?.cardsDir) {
+        const indexSnapshot = JSON.stringify(this.index, null, 2);
+        const idxPath = this.indexFilePath();
+        this.persistChain = this.persistChain
+          .then(() => atomicWrite(idxPath, indexSnapshot))
+          .catch(() => undefined);
+      }
+    }
+  }
+
+  private emit(persist = true): void {
+    if (persist) this.syncIndexAndPersist(this.session);
     this.onChanged?.(this.getSummary());
+    this.options?.onListChanged?.(this.listCards());
   }
 
   private requireSession(): ActiveRisuSession {
@@ -133,7 +268,79 @@ export class RisuWorkspace {
 
   close(): void {
     this.session = undefined;
-    this.emit();
+    this.emit(true);
+  }
+
+  async selectCard(id: string): Promise<RisuCardSummary> {
+    await this.persistChain;
+    const cached = this.sessions.get(id);
+    if (cached) {
+      this.session = cached;
+      this.index.activeId = cached.sessionId;
+      this.emit(false);
+      if (this.options?.cardsDir) {
+        const indexSnapshot = JSON.stringify(this.index, null, 2);
+        const idxPath = this.indexFilePath();
+        this.persistChain = this.persistChain
+          .then(() => atomicWrite(idxPath, indexSnapshot))
+          .catch(() => undefined);
+        await this.persistChain;
+      }
+      return this.toSummary(cached);
+    }
+
+    const meta = this.index.cards.find((item) => item.id === id);
+    if (!meta || !this.options?.cardsDir) {
+      throw new Error('선택한 Risu 카드를 찾을 수 없습니다.');
+    }
+    const bytes = new Uint8Array(await fs.readFile(this.cardFilePath(id)));
+    const loaded = this.parseBytesToSession(meta.sourceName, bytes, undefined, {
+      sessionId: meta.id,
+      format: meta.format,
+      dirty: meta.dirty,
+      updatedAt: meta.updatedAt,
+      source: meta.source,
+    });
+    this.session = loaded;
+    this.sessions.set(loaded.sessionId, loaded);
+    this.index.activeId = loaded.sessionId;
+    this.emit(false);
+    const indexSnapshot = JSON.stringify(this.index, null, 2);
+    const idxPath = this.indexFilePath();
+    this.persistChain = this.persistChain
+      .then(() => atomicWrite(idxPath, indexSnapshot))
+      .catch(() => undefined);
+    await this.persistChain;
+    return this.toSummary(loaded);
+  }
+
+  async deleteCard(
+    id: string,
+  ): Promise<{ summary: RisuCardSummary | null; cards: RisuCardListItem[] }> {
+    await this.persistChain;
+    this.sessions.delete(id);
+    this.index.cards = this.index.cards.filter((item) => item.id !== id);
+    if (this.options?.cardsDir && CARD_ID_RE.test(id)) {
+      await fs.rm(this.cardFilePath(id), { force: true }).catch(() => undefined);
+    }
+    if (this.session?.sessionId === id) {
+      this.session = undefined;
+      const next = [...this.index.cards].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      if (next) {
+        await this.selectCard(next.id).catch(() => undefined);
+      } else {
+        this.index.activeId = undefined;
+        this.emit(true);
+      }
+    } else {
+      if (this.options?.cardsDir) {
+        await atomicWrite(this.indexFilePath(), JSON.stringify(this.index, null, 2)).catch(
+          () => undefined,
+        );
+      }
+      this.emit(false);
+    }
+    return { summary: this.getSummary(), cards: this.listCards() };
   }
 
   createNew(name = '새 Risu 캐릭터'): RisuCardSummary {
@@ -144,6 +351,7 @@ export class RisuWorkspace {
       sourceName: `${sanitizeFilenameStem(extracted.fields.name)}.charx`,
       format: 'new',
       dirty: false,
+      updatedAt: new Date().toISOString(),
       rawCardJson,
       extracted,
       fields: structuredClone(extracted.fields),
@@ -170,32 +378,48 @@ export class RisuWorkspace {
       enabled?: boolean;
       constant?: boolean;
     }>;
+    source?: RisuCardSourceLink;
   }): RisuCardSummary {
     const cleanName = draft.name.trim() || draft.fields?.name?.trim() || '새 Risu 캐릭터';
-    this.createNew(cleanName);
-    const session = this.requireSession();
-    if (draft.fields) {
-      session.fields = {
-        ...session.fields,
-        ...structuredClone(draft.fields),
-        name: draft.fields.name?.trim() || cleanName,
-      };
-    }
-    if (draft.lorebookName?.trim()) {
-      session.lorebookName = draft.lorebookName.trim();
-    }
-    if (draft.loreEntries?.length) {
-      session.loreEntries = draft.loreEntries.map((entry, idx) => ({
-        uid: `draft:${idx}:${randomUUID()}`,
-        name: entry.name.trim() || `항목 ${idx + 1}`,
-        keys: entry.keys?.length ? [...entry.keys] : entry.name.trim() ? [entry.name.trim()] : [],
-        content: entry.content,
-        enabled: entry.enabled !== false,
-        constant: entry.constant === true,
-        insertionOrder: (idx + 1) * 10,
-      }));
-    }
-    session.dirty = true;
+    const rawCardJson = createBlankCardJson(cleanName);
+    const extracted = extractRisuDocument(rawCardJson);
+    const session: ActiveRisuSession = {
+      sessionId: randomUUID(),
+      sourceName: `${sanitizeFilenameStem(cleanName)}.charx`,
+      format: 'new',
+      dirty: true,
+      updatedAt: new Date().toISOString(),
+      ...(draft.source ? { source: { ...draft.source } } : {}),
+      rawCardJson,
+      extracted,
+      fields: {
+        ...structuredClone(extracted.fields),
+        ...(draft.fields ? structuredClone(draft.fields) : {}),
+        name: draft.fields?.name?.trim() || cleanName,
+      },
+      lorebookName: draft.lorebookName?.trim() || extracted.lorebookName,
+      loreEntries: draft.loreEntries?.length
+        ? draft.loreEntries.map((entry, idx) => ({
+            uid: `draft:${idx}:${randomUUID()}`,
+            name: entry.name.trim() || `항목 ${idx + 1}`,
+            keys: entry.keys?.length
+              ? [...entry.keys]
+              : entry.name.trim()
+                ? [entry.name.trim()]
+                : [],
+            content: entry.content,
+            enabled: entry.enabled !== false,
+            constant: entry.constant === true,
+            insertionOrder: (idx + 1) * 10,
+          }))
+        : [],
+      assets: [],
+      originalZipEntries: new Map(),
+      assetBytes: new Map(),
+      removedZipPaths: new Set(),
+      thumbCache: new Map(),
+    };
+    this.session = session;
     this.emit();
     return this.toSummary(session);
   }
@@ -218,6 +442,24 @@ export class RisuWorkspace {
   }
 
   openFromBytes(filename: string, bytes: Uint8Array, sourcePath?: string): RisuCardSummary {
+    const session = this.parseBytesToSession(filename, bytes, sourcePath);
+    this.session = session;
+    this.emit();
+    return this.toSummary(session);
+  }
+
+  private parseBytesToSession(
+    filename: string,
+    bytes: Uint8Array,
+    sourcePath?: string,
+    restore?: {
+      sessionId: string;
+      format: RisuCardFormat;
+      dirty: boolean;
+      updatedAt: string;
+      source?: RisuCardSourceLink;
+    },
+  ): ActiveRisuSession {
     const lower = filename.toLowerCase();
     const originalZipEntries = new Map<string, Uint8Array>();
     const assetBytes = new Map<string, Uint8Array>();
@@ -309,12 +551,14 @@ export class RisuWorkspace {
       }
     }
 
-    this.session = {
-      sessionId: randomUUID(),
+    return {
+      sessionId: restore?.sessionId ?? randomUUID(),
       sourceName: filename,
       ...(sourcePath ? { sourcePath } : {}),
-      format,
-      dirty: false,
+      format: restore?.format ?? format,
+      dirty: restore?.dirty ?? false,
+      updatedAt: restore?.updatedAt ?? new Date().toISOString(),
+      ...(restore?.source ? { source: { ...restore.source } } : {}),
       rawCardJson,
       extracted,
       fields: structuredClone(extracted.fields),
@@ -327,8 +571,6 @@ export class RisuWorkspace {
       removedZipPaths: new Set(),
       thumbCache: new Map(),
     };
-    this.emit();
-    return this.toSummary(this.session);
   }
 
   updateFields(fields: RisuEditableFields): RisuCardSummary {
@@ -801,6 +1043,27 @@ export class RisuWorkspace {
     });
   }
 
+  private buildCharxBytes(session: ActiveRisuSession): Uint8Array {
+    const patchedJson = this.buildPatchedCardJson(session);
+    // CHARX 무손실 패키징: 삭제되지 않은 원본 파일 전부 + 현재 에셋 + 새 card.json
+    const zipEntries: Record<string, [Uint8Array, { level: 0 | 6 }]> = {};
+    for (const [entryPath, data] of session.originalZipEntries) {
+      const lower = entryPath.toLowerCase();
+      if (lower === 'card.json' || session.removedZipPaths.has(lower)) continue;
+      zipEntries[entryPath] = [data, { level: 0 }];
+    }
+    for (const asset of session.assets) {
+      if (!asset.zipPath) continue;
+      const bytes = session.assetBytes.get(asset.id);
+      if (bytes) zipEntries[asset.zipPath] = [bytes, { level: 0 }];
+    }
+    zipEntries['card.json'] = [
+      Buffer.from(`${JSON.stringify(patchedJson, null, 2)}\n`, 'utf8'),
+      { level: 6 },
+    ];
+    return zipSync(zipEntries);
+  }
+
   async exportCard(targetFormat: 'charx' | 'png' | 'json'): Promise<string | null> {
     const session = this.requireSession();
     const exportsDir = path.join(this.library.root, 'exports');
@@ -857,24 +1120,7 @@ export class RisuWorkspace {
       return picked.filePath;
     }
 
-    // CHARX 무손실 패키징: 삭제되지 않은 원본 파일 전부 + 현재 에셋 + 새 card.json
-    const zipEntries: Record<string, [Uint8Array, { level: 0 | 6 }]> = {};
-    for (const [entryPath, data] of session.originalZipEntries) {
-      const lower = entryPath.toLowerCase();
-      if (lower === 'card.json' || session.removedZipPaths.has(lower)) continue;
-      zipEntries[entryPath] = [data, { level: 0 }];
-    }
-    for (const asset of session.assets) {
-      if (!asset.zipPath) continue;
-      const bytes = session.assetBytes.get(asset.id);
-      if (bytes) zipEntries[asset.zipPath] = [bytes, { level: 0 }];
-    }
-    zipEntries['card.json'] = [
-      Buffer.from(`${JSON.stringify(patchedJson, null, 2)}\n`, 'utf8'),
-      { level: 6 },
-    ];
-
-    await atomicWrite(picked.filePath, zipSync(zipEntries));
+    await atomicWrite(picked.filePath, this.buildCharxBytes(session));
     session.dirty = false;
     this.emit();
     return picked.filePath;

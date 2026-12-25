@@ -46,6 +46,25 @@ export type RisuPreservedExtras = {
   otherZipFileCount: number;
 };
 
+export type RisuCardSourceLink = {
+  characterId?: string;
+  folder?: string;
+  projectId?: string;
+};
+
+export type RisuCardListItem = {
+  id: string;
+  name: string;
+  sourceName: string;
+  format: RisuCardFormat;
+  updatedAt: string;
+  loreCount: number;
+  imageAssetCount: number;
+  dirty: boolean;
+  active: boolean;
+  source?: RisuCardSourceLink;
+};
+
 export type RisuCardSummary = {
   sessionId: string;
   sourceName: string;
@@ -58,4 +77,5 @@ export type RisuCardSummary = {
   assets: RisuAssetInfo[];
   portraitAssetId?: string;
   preservedExtras: RisuPreservedExtras;
+  source?: RisuCardSourceLink;
 };

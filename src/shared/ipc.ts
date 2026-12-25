@@ -32,6 +32,8 @@ import type {
   Vibe,
 } from '../core/domain/types';
 import type {
+  RisuCardListItem,
+  RisuCardSourceLink,
   RisuCardSummary,
   RisuEditableFields,
   RisuEditableLoreEntry,
@@ -650,10 +652,16 @@ export type RisuCardDraftInput = {
     enabled?: boolean;
     constant?: boolean;
   }>;
+  source?: RisuCardSourceLink;
 };
 
 export type RisuApi = {
   risuGetSummary: () => Promise<RisuCardSummary | null>;
+  risuListCards: () => Promise<RisuCardListItem[]>;
+  risuSelectCard: (id: string) => Promise<RisuCardSummary>;
+  risuDeleteCard: (
+    id: string,
+  ) => Promise<{ summary: RisuCardSummary | null; cards: RisuCardListItem[] }>;
   risuOpenDialog: () => Promise<RisuCardSummary | null>;
   risuOpenPath: (filePath: string) => Promise<RisuCardSummary>;
   risuOpenBytes: (filename: string, bytes: Uint8Array) => Promise<RisuCardSummary>;
@@ -675,6 +683,7 @@ export type RisuApi = {
   risuPackScenes: (request: RisuPackScenesRequest) => Promise<RisuPackScenesResult>;
   risuExport: (format: 'charx' | 'png' | 'json') => Promise<string | null>;
   onRisuChanged: (listener: (summary: RisuCardSummary | null) => void) => () => void;
+  onRisuListChanged: (listener: (cards: RisuCardListItem[]) => void) => () => void;
 };
 
 export type DesktopApi = LibraryApi &

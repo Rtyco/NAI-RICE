@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AgentSessionState, McpActivityEntry, McpServerStatus } from '../src/core/ai/types';
-import type { RisuCardSummary } from '../src/core/risu/types';
+import type { RisuCardListItem, RisuCardSummary } from '../src/core/risu/types';
 import type { GenerationSummary, QueueView } from '../src/core/domain/types';
 import type {
   AppCapabilities,
@@ -194,6 +194,9 @@ const api: DesktopApi = {
   onAgentState: (listener) => subscribe<AgentSessionState>('agent:state', listener),
 
   risuGetSummary: () => ipcRenderer.invoke('risu:summary'),
+  risuListCards: () => ipcRenderer.invoke('risu:list-cards'),
+  risuSelectCard: (id) => ipcRenderer.invoke('risu:select-card', id),
+  risuDeleteCard: (id) => ipcRenderer.invoke('risu:delete-card', id),
   risuOpenDialog: () => ipcRenderer.invoke('risu:open-dialog'),
   risuOpenPath: (filePath) => ipcRenderer.invoke('risu:open-path', filePath),
   risuOpenBytes: (filename, bytes) => ipcRenderer.invoke('risu:open-bytes', filename, bytes),
@@ -213,6 +216,7 @@ const api: DesktopApi = {
   risuPackScenes: (request) => ipcRenderer.invoke('risu:pack-scenes', request),
   risuExport: (format) => ipcRenderer.invoke('risu:export', format),
   onRisuChanged: (listener) => subscribe<RisuCardSummary | null>('risu:changed', listener),
+  onRisuListChanged: (listener) => subscribe<RisuCardListItem[]>('risu:list-changed', listener),
 };
 
 contextBridge.exposeInMainWorld('referenceDesk', api);

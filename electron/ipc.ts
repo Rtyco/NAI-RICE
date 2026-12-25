@@ -192,6 +192,13 @@ const risuCardDraftSchema = z.object({
       }),
     )
     .optional(),
+  source: z
+    .object({
+      characterId: z.string().min(1).optional(),
+      folder: z.string().min(1).optional(),
+      projectId: z.string().min(1).optional(),
+    })
+    .optional(),
 });
 
 const agentEditUserSchema = z.object({
@@ -631,6 +638,13 @@ export function registerIpc(services: AppServices): void {
   ipcMain.handle('agent:reset', () => aiAgent.reset());
 
   ipcMain.handle('risu:summary', () => risu.getSummary());
+  ipcMain.handle('risu:list-cards', () => risu.listCards());
+  ipcMain.handle('risu:select-card', (_event, id: unknown) =>
+    risu.selectCard(z.string().min(1).parse(id)),
+  );
+  ipcMain.handle('risu:delete-card', (_event, id: unknown) =>
+    risu.deleteCard(z.string().min(1).parse(id)),
+  );
   ipcMain.handle('risu:open-dialog', () => risu.openFromDialog());
   ipcMain.handle('risu:open-path', (_event, filePath: unknown) =>
     risu.openFromPath(z.string().min(1).parse(filePath)),

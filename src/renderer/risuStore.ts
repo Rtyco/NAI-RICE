@@ -8,6 +8,7 @@ import {
   buildRisuDraftFromFolder,
 } from '../core/risu/RisuSheetBridge';
 import type {
+  RisuCardListItem,
   RisuCardSummary,
   RisuEditableFields,
   RisuEditableLoreEntry,
@@ -27,16 +28,19 @@ import {
   setPendingReference,
   toast,
   updateLibrary,
+  useStore,
 } from './store';
 
 export type RisuStoreState = {
   summary: RisuCardSummary | null;
+  cards: RisuCardListItem[];
   thumbs: Record<string, string>;
   busy: boolean;
 };
 
 export const useRisuStore = create<RisuStoreState>(() => ({
   summary: null,
+  cards: [],
   thumbs: {},
   busy: false,
 }));
@@ -50,20 +54,60 @@ export async function initializeRisu(): Promise<void> {
   if (risuInitialized) return;
   risuInitialized = true;
   try {
-    const summary = await risuApi().risuGetSummary();
-    set({ summary });
+    const [summary, cards] = await Promise.all([
+      risuApi().risuGetSummary(),
+      risuApi().risuListCards(),
+    ]);
+    set({ summary, cards });
   } catch {
     // 무시
   }
 }
 
 export function subscribeRisu(): () => void {
-  return risuApi().onRisuChanged((summary) => {
+  const unsubSummary = risuApi().onRisuChanged((summary) => {
     set((state) => ({
       summary,
       thumbs: summary && state.summary?.sessionId === summary.sessionId ? state.thumbs : {},
     }));
   });
+  const unsubList = risuApi().onRisuListChanged((cards) => {
+    set({ cards });
+  });
+  return () => {
+    unsubSummary();
+    unsubList();
+  };
+}
+
+export async function selectRisuCard(id: string, openTab = false): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const summary = await risuApi().risuSelectCard(id);
+    set({ summary, thumbs: {} });
+    if (openTab) openRisuCardTab();
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function deleteRisuCard(id: string): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const res = await risuApi().risuDeleteCard(id);
+    set({ summary: res.summary, cards: res.cards, thumbs: {} });
+    toast('Risu 카드를 목록에서 제거했습니다.');
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
 }
 
 export function openRisuCardTab(): void {
@@ -125,8 +169,19 @@ export async function createRisuCardFromCharacter(
 ): Promise<boolean> {
   set({ busy: true });
   try {
+    const library = useStore.getState().library;
+    const matchedProject = library?.projects.find((proj) =>
+      proj.characters.some((slot) => slot.characterId === character.id),
+    );
     const draft = buildRisuDraftFromCharacter(character, folderBrief);
-    const summary = await risuApi().risuCreateFromDraft(draft);
+    const summary = await risuApi().risuCreateFromDraft({
+      ...draft,
+      source: {
+        characterId: character.id,
+        ...(character.folder ? { folder: character.folder } : {}),
+        ...(matchedProject ? { projectId: matchedProject.id } : {}),
+      },
+    });
     set({ summary, thumbs: {} });
     openRisuCardTab();
     toast(
@@ -148,8 +203,16 @@ export async function createRisuCardFromFolder(
 ): Promise<boolean> {
   set({ busy: true });
   try {
+    const library = useStore.getState().library;
+    const matchedProject = library?.projects.find((proj) => proj.folder === folderName);
     const draft = buildRisuDraftFromFolder(folderName, brief, characters);
-    const summary = await risuApi().risuCreateFromDraft(draft);
+    const summary = await risuApi().risuCreateFromDraft({
+      ...draft,
+      source: {
+        folder: folderName,
+        ...(matchedProject ? { projectId: matchedProject.id } : {}),
+      },
+    });
     set({ summary, thumbs: {} });
     openRisuCardTab();
     toast(

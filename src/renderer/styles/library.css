@@ -78,13 +78,126 @@
 }
 .used-by {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-width: 0;
 }
-.used-by span {
+.used-by-slot {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.used-by-muted {
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+.used-by-trigger {
+  height: 28px;
+  max-width: 380px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+.used-by-trigger:hover,
+.used-by-trigger.open {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+}
+.used-by-label {
+  flex: none;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.used-by-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.used-by-caret {
+  flex: none;
+  color: var(--muted);
+  transform: rotate(90deg);
+  transition: transform 140ms ease;
+}
+.used-by-trigger.open .used-by-caret {
+  transform: rotate(-90deg);
+}
+.used-by-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  width: min(320px, calc(100vw - 48px));
+  max-height: 320px;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-2);
+  box-shadow: 0 10px 28px #0007;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.used-by-search input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.used-by-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.used-by-item {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  text-align: left;
+}
+.used-by-item:hover,
+.used-by-item.active {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+}
+.used-by-item-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.used-by-item small {
+  flex: none;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.used-by-empty {
+  margin: 8px;
+  text-align: center;
 }
 .library-editor-body {
   flex: 1;

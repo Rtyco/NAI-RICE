@@ -85,7 +85,7 @@ export function LibraryEditorDialog(props: {
           }
         />
       </header>
-      <UsedBy section={section} id={item.id} />
+      <UsedBy section={section} id={item.id} onNavigate={close} />
       <div className={`library-editor-body ${section === 'references' ? 'fill' : ''}`}>
         <LibraryItemEditor section={section} item={item} />
       </div>

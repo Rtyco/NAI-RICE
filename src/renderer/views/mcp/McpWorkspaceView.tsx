@@ -288,6 +288,7 @@ export function McpWorkspaceView() {
   const tools = useMcpStore((state) => state.tools);
   const status = useMcpStore((state) => state.status);
   const risuSummary = useRisuStore((state) => state.summary);
+  const risuCardCount = useRisuStore((state) => state.cards.length);
   const freeOnly = useStore((state) => state.library!.settings.mcp.freeOnly);
   const section = sectionOfTab(activeTab);
 
@@ -328,10 +329,16 @@ export function McpWorkspaceView() {
           >
             <Icon name="card" size={14} />
             <span>Risu 카드</span>
-            {risuSummary && (
-              <span className={risuSummary.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
-                {risuSummary.fields.name || risuSummary.sourceName}
+            {risuCardCount > 0 ? (
+              <span className={risuSummary?.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
+                {risuCardCount}
               </span>
+            ) : (
+              risuSummary && (
+                <span className={risuSummary.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
+                  {risuSummary.fields.name || risuSummary.sourceName}
+                </span>
+              )
             )}
           </button>
         </div>
@@ -382,7 +389,7 @@ export function McpWorkspaceView() {
           >
             <Icon name="mcp" size={13} />
             <span>도구 테스트</span>
-            <span className="mcp-tab-count">{tools.length || 18}</span>
+            <span className="mcp-tab-count">{tools.length || 19}</span>
           </button>
         </div>
       )}
