@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { normalizeProxyUserHeader } from '../../../src/server/AuthManager';
 import type {
   DockerAuthMode,
+  DockerNetworkMode,
   DockerTailscaleState,
   DockerWorkspaceMode,
 } from '../../../src/shared/docker';
 
 const RUNTIME_DEP_NAMES = ['fflate', 'sharp', 'zod'] as const;
+export const DEFAULT_DOCKER_PROXY_PORT = 38471;
 
 export type BundleMeta = {
   syncedVersion?: string;
@@ -15,6 +18,7 @@ export type BundleMeta = {
   builtVersion?: string;
   builtFingerprint?: string;
   builtAt?: string;
+  networkMode?: DockerNetworkMode;
   workspaceMode?: DockerWorkspaceMode;
   customWorkspaceDir?: string;
 };
@@ -26,6 +30,9 @@ export type EnvRecord = {
   TS_AUTHKEY: string;
   NAI_RICE_AUTH_MODE: DockerAuthMode;
   NAI_RICE_TAILSCALE_USER: string;
+  NAI_RICE_ALLOWED_USER: string;
+  NAI_RICE_PROXY_PORT: number;
+  NAI_RICE_PROXY_USER_HEADER: string;
   TS_EXTRA_ARGS: string;
 };
 
@@ -59,6 +66,22 @@ export function validateHostname(value: string): string {
     throw new Error('Tailscale 기기 이름은 영문, 숫자, 하이픈(-)만 사용할 수 있습니다.');
   }
   return trimmed;
+}
+
+export function validateProxyPort(port: number | undefined): number {
+  const value = port ?? DEFAULT_DOCKER_PROXY_PORT;
+  if (!Number.isInteger(value) || value < 1024 || value > 65535) {
+    throw new Error('로컬 프록시 포트는 1024~65535 사이의 정수여야 합니다.');
+  }
+  return value;
+}
+
+export function validateProxyUserHeader(header: string | undefined): string {
+  const cleaned = validateSingleLine('프록시 인증 헤더', header ?? '');
+  if (!cleaned) return '';
+  // AuthManager의 금지 헤더 검사를 재사용하되 사용자 입력 대소문자는 그대로 유지한다.
+  normalizeProxyUserHeader(cleaned);
+  return cleaned;
 }
 
 export function maskAuthKey(key: string): string {
@@ -101,8 +124,14 @@ function encodeEnvValue(value: string): string {
 
 export function formatEnvFile(record: EnvRecord): string {
   const authMode: DockerAuthMode =
-    record.NAI_RICE_AUTH_MODE === 'password' ? 'password' : 'tailscale';
-  const entries: Array<[keyof EnvRecord, string]> = [
+    record.NAI_RICE_AUTH_MODE === 'password'
+      ? 'password'
+      : record.NAI_RICE_AUTH_MODE === 'proxy'
+        ? 'proxy'
+        : 'tailscale';
+  const proxyPort = validateProxyPort(record.NAI_RICE_PROXY_PORT);
+  const proxyHeader = validateProxyUserHeader(record.NAI_RICE_PROXY_USER_HEADER);
+  const entries: Array<[string, string]> = [
     ['WORKSPACE_DIR', validateSingleLine('작업 폴더 경로', record.WORKSPACE_DIR)],
     ['STATE_DIR', validateSingleLine('상태 폴더 경로', record.STATE_DIR)],
     ['TS_HOSTNAME', validateHostname(record.TS_HOSTNAME)],
@@ -112,6 +141,9 @@ export function formatEnvFile(record: EnvRecord): string {
       'NAI_RICE_TAILSCALE_USER',
       validateSingleLine('허용 Tailscale 계정', record.NAI_RICE_TAILSCALE_USER),
     ],
+    ['NAI_RICE_ALLOWED_USER', validateSingleLine('허용 사용자', record.NAI_RICE_ALLOWED_USER)],
+    ['NAI_RICE_PROXY_PORT', String(proxyPort)],
+    ['NAI_RICE_PROXY_USER_HEADER', proxyHeader],
     ['TS_EXTRA_ARGS', validateSingleLine('추가 옵션', record.TS_EXTRA_ARGS)],
   ];
   const lines = [
@@ -139,7 +171,44 @@ export function renderTailscaleServeJson(): string {
   )}\n`;
 }
 
-export function renderBundleComposeYml(): string {
+export function renderBundleComposeYml(networkMode: DockerNetworkMode = 'tailscale'): string {
+  if (networkMode === 'proxy') {
+    return [
+      '# NAI RICE 내장 Docker + 자체 HTTPS 리버스 프록시 구성 (호스트 127.0.0.1 전용)',
+      'name: nai-rice',
+      '',
+      'services:',
+      '  nai-rice:',
+      '    build: ./bundle',
+      '    restart: unless-stopped',
+      '    ports:',
+      "      - '127.0.0.1:${NAI_RICE_PROXY_PORT:-38471}:38471'",
+      "    user: '1000:1000'",
+      '    read_only: true',
+      '    cap_drop:',
+      '      - ALL',
+      '    security_opt:',
+      '      - no-new-privileges:true',
+      '    pids_limit: 256',
+      '    mem_limit: 2g',
+      '    tmpfs:',
+      '      - /tmp:size=512m,noexec,nosuid,nodev',
+      '    environment:',
+      '      - NAI_RICE_HOST=0.0.0.0',
+      '      - NAI_RICE_PORT=38471',
+      '      - NAI_RICE_TRUST_PROXY=1',
+      '      - NAI_RICE_WORKSPACE_DIR=/data/workspace',
+      '      - NAI_RICE_STATE_DIR=/data/state',
+      '      - NAI_RICE_RENDERER_DIR=/app/dist-renderer',
+      '      - NAI_RICE_AUTH_MODE=${NAI_RICE_AUTH_MODE:-password}',
+      '      - NAI_RICE_PROXY_USER_HEADER=${NAI_RICE_PROXY_USER_HEADER:-}',
+      '      - NAI_RICE_ALLOWED_USER=${NAI_RICE_ALLOWED_USER:-}',
+      '    volumes:',
+      '      - ${WORKSPACE_DIR:-./workspace}:/data/workspace',
+      '      - ${STATE_DIR:-./state}:/data/state',
+      '',
+    ].join('\n');
+  }
   return [
     '# NAI RICE 내장 Docker + Tailscale 구성 (열린 포트 0개)',
     'name: nai-rice',
@@ -304,13 +373,13 @@ export function renderManagedToggleBat(dockerDir: string): string {
     'if defined IMAGE_ID goto :do_start',
     '',
     'echo [NAI RICE] 첫 실행입니다. 이미지를 빌드하고 서버를 시작합니다...',
-    'docker compose up -d --build',
+    'docker compose up -d --build --remove-orphans',
     'if errorlevel 1 goto :failed',
     'goto :started',
     '',
     ':do_start',
     'echo [NAI RICE] Docker 서버를 시작합니다...',
-    'docker compose up -d',
+    'docker compose up -d --remove-orphans',
     'if errorlevel 1 goto :failed',
     'goto :started',
     '',
@@ -390,7 +459,7 @@ export function renderManagedRebuildBat(dockerDir: string): string {
     'echo [NAI RICE] 최신 동기화 번들로 Docker 이미지를 다시 빌드합니다...',
     'echo (새 포터블/설치판으로 업데이트했다면 NAI RICE 앱을 한 번 연 뒤 실행하십시오.)',
     'echo.',
-    'docker compose up -d --build',
+    'docker compose up -d --build --remove-orphans',
     'if errorlevel 1 goto :failed',
     '',
     'echo.',

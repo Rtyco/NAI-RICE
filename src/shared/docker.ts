@@ -1,7 +1,9 @@
 export type DockerWorkspaceMode = 'shared' | 'isolated' | 'custom';
-export type DockerAuthMode = 'tailscale' | 'password';
+export type DockerNetworkMode = 'tailscale' | 'proxy';
+export type DockerAuthMode = 'tailscale' | 'password' | 'proxy';
 
 export type DockerConfig = {
+  networkMode: DockerNetworkMode;
   workspaceMode: DockerWorkspaceMode;
   /** `custom` 모드에서 선택한 절대 경로. */
   customWorkspaceDir: string;
@@ -10,18 +12,26 @@ export type DockerConfig = {
   hasAuthKey: boolean;
   authKeyPreview: string;
   authMode: DockerAuthMode;
-  allowedTailscaleUser: string;
+  /** `tailscale`·`proxy` 인증 모드에서 허용할 특정 사용자(선택). */
+  allowedUser: string;
+  /** 자체 리버스 프록시 모드에서 호스트 `127.0.0.1`에 바인딩할 포트. */
+  proxyPort: number;
+  /** `proxy` 인증 모드에서 프록시가 주입하는 사용자 헤더 이름(예: `Remote-User`). */
+  proxyUserHeader: string;
   extraArgs: string;
 };
 
 export type DockerConfigSaveInput = {
+  networkMode: DockerNetworkMode;
   workspaceMode: DockerWorkspaceMode;
   customWorkspaceDir?: string;
-  hostname: string;
+  hostname?: string;
   /** undefined: 기존 키 유지, '': 저장된 키 제거, 비어 있지 않은 문자열: 새 키 저장 */
   authKey?: string;
   authMode: DockerAuthMode;
-  allowedTailscaleUser?: string;
+  allowedUser?: string;
+  proxyPort?: number;
+  proxyUserHeader?: string;
   extraArgs?: string;
 };
 
@@ -55,6 +65,8 @@ export type DockerStatus = {
   tailscaleRunning: boolean;
   tailscaleState: DockerTailscaleState;
   tailscaleUrl?: string;
+  /** 자체 리버스 프록시 모드일 때 프록시가 연결할 로컬 주소(`http://127.0.0.1:<port>`). */
+  proxyUrl?: string;
   busyOperation?: DockerOperationKind;
   config: DockerConfig;
   logs: string[];

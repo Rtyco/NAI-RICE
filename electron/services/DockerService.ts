@@ -8,6 +8,7 @@ import type {
   DockerConfig,
   DockerConfigSaveInput,
   DockerExportShortcutsResult,
+  DockerNetworkMode,
   DockerOperationKind,
   DockerStatus,
   DockerTailscaleState,
@@ -17,6 +18,7 @@ import {
   checkBundleSources,
   computeSourceFingerprint,
   copyDirNoMaps,
+  DEFAULT_DOCKER_PROXY_PORT,
   DOCKER_REBUILD_BAT_NAME,
   DOCKER_TOGGLE_BAT_NAME,
   formatEnvFile,
@@ -35,6 +37,8 @@ import {
   renderTailscaleServeJson,
   sameDirectory,
   validateHostname,
+  validateProxyPort,
+  validateProxyUserHeader,
   validateSingleLine,
   type BundleMeta,
 } from './docker/DockerBundle';
@@ -139,7 +143,7 @@ export class DockerService {
     const sharesWorkspace = sameDirectory(resolvedWorkspaceDir, this.options.libraryRoot);
     const configured = existsSync(this.envPath);
 
-    const probe = await this.probeDocker(configured);
+    const probe = await this.probeDocker(configured, config.networkMode);
     const needsRebuild = Boolean(
       sources.available &&
       currentFingerprint &&
@@ -168,6 +172,7 @@ export class DockerService {
       tailscaleRunning: probe.tailscaleRunning,
       tailscaleState: probe.tailscaleState,
       tailscaleUrl: probe.tailscaleUrl,
+      proxyUrl: config.networkMode === 'proxy' ? `http://127.0.0.1:${config.proxyPort}` : undefined,
       busyOperation: this.busyOperation,
       config,
       logs: [...this.logs],
@@ -181,12 +186,24 @@ export class DockerService {
     const existingEnv = await this.readEnv();
     const meta = await this.readMeta();
 
-    const hostname = validateHostname(input.hostname);
-    const authMode: DockerAuthMode = input.authMode === 'password' ? 'password' : 'tailscale';
-    const allowedTailscaleUser = validateSingleLine(
-      '허용 Tailscale 계정',
-      input.allowedTailscaleUser ?? '',
-    );
+    const networkMode: DockerNetworkMode = input.networkMode === 'proxy' ? 'proxy' : 'tailscale';
+    const hostname = validateHostname(input.hostname ?? existingEnv.TS_HOSTNAME ?? 'nai-rice');
+    const authMode: DockerAuthMode =
+      networkMode === 'proxy'
+        ? input.authMode === 'proxy'
+          ? 'proxy'
+          : 'password'
+        : input.authMode === 'password'
+          ? 'password'
+          : 'tailscale';
+    const allowedUser = validateSingleLine('허용 사용자', input.allowedUser ?? '');
+    const proxyPort = validateProxyPort(input.proxyPort);
+    const proxyUserHeader = validateProxyUserHeader(input.proxyUserHeader);
+    if (networkMode === 'proxy' && authMode === 'proxy' && !proxyUserHeader) {
+      throw new Error(
+        '프록시 인증 헤더 모드를 쓰려면 사용자 헤더 이름(예: Remote-User)을 입력하십시오.',
+      );
+    }
     const extraArgs = validateSingleLine('추가 옵션', input.extraArgs ?? '');
     const nextAuthKey =
       input.authKey === undefined
@@ -203,7 +220,7 @@ export class DockerService {
 
     const resolvedWorkspace = this.workspaceDirForMode(input.workspaceMode, customWorkspaceDir);
 
-    await this.ensureScaffold(resolvedWorkspace);
+    await this.ensureScaffold(networkMode, resolvedWorkspace);
     await fs.writeFile(
       this.envPath,
       formatEnvFile({
@@ -212,7 +229,10 @@ export class DockerService {
         TS_HOSTNAME: hostname,
         TS_AUTHKEY: nextAuthKey,
         NAI_RICE_AUTH_MODE: authMode,
-        NAI_RICE_TAILSCALE_USER: allowedTailscaleUser,
+        NAI_RICE_TAILSCALE_USER: networkMode === 'tailscale' ? allowedUser : '',
+        NAI_RICE_ALLOWED_USER: allowedUser,
+        NAI_RICE_PROXY_PORT: proxyPort,
+        NAI_RICE_PROXY_USER_HEADER: proxyUserHeader,
         TS_EXTRA_ARGS: extraArgs,
       }),
       { encoding: 'utf8', mode: 0o600 },
@@ -220,6 +240,7 @@ export class DockerService {
 
     const nextMeta: BundleMeta = {
       ...meta,
+      networkMode,
       workspaceMode: input.workspaceMode,
       customWorkspaceDir: customWorkspaceDir || undefined,
     };
@@ -260,7 +281,7 @@ export class DockerService {
     await this.emitCurrent();
     try {
       const meta = await this.readMeta();
-      await this.ensureScaffold();
+      await this.ensureScaffold(meta.networkMode ?? 'tailscale');
       const fingerprint = await computeSourceFingerprint(
         this.options.appDir,
         this.options.appVersion,
@@ -298,7 +319,7 @@ export class DockerService {
     if (releaseFirst) await this.options.releaseWorkspaceLock?.();
 
     try {
-      await this.runDockerCommand(['compose', 'up', '-d']);
+      await this.runDockerCommand(['compose', 'up', '-d', '--remove-orphans']);
       this.busyOperation = undefined;
       const status = await this.getStatus();
       this.emit(status);
@@ -334,7 +355,8 @@ export class DockerService {
 
   async stop(): Promise<DockerActionResult> {
     this.ensureNotBusy();
-    const probe = await this.probeDocker(existsSync(this.envPath));
+    const meta = await this.readMeta();
+    const probe = await this.probeDocker(existsSync(this.envPath), meta.networkMode ?? 'tailscale');
     if (!probe.installed) {
       throw new Error('Docker 명령을 찾을 수 없습니다. Docker Desktop을 설치하십시오.');
     }
@@ -410,14 +432,14 @@ export class DockerService {
 
     try {
       const meta = await this.readMeta();
-      await this.ensureScaffold();
+      await this.ensureScaffold(meta.networkMode ?? 'tailscale');
       const fingerprint = await computeSourceFingerprint(
         this.options.appDir,
         this.options.appVersion,
       );
       await this.writeBundleFiles(fingerprint, meta);
       await this.writeManagedBatScripts(this.dockerDir);
-      await this.runDockerCommand(['compose', 'up', '-d', '--build']);
+      await this.runDockerCommand(['compose', 'up', '-d', '--build', '--remove-orphans']);
 
       const updatedMeta: BundleMeta = {
         ...(await this.readMeta()),
@@ -454,17 +476,27 @@ export class DockerService {
     if (!existsSync(this.envPath)) {
       throw new Error('먼저 연결 설정을 저장하십시오.');
     }
-    const probe = await this.probeDocker(true);
+    const env = await this.readEnv();
+    const meta = await this.readMeta();
+    const networkMode: DockerNetworkMode = meta.networkMode === 'proxy' ? 'proxy' : 'tailscale';
+    const probe = await this.probeDocker(true, networkMode);
     if (!probe.installed) {
       throw new Error('Docker 명령을 찾을 수 없습니다. Docker Desktop을 먼저 설치하십시오.');
     }
     if (!probe.daemonRunning) {
       throw new Error('Docker Desktop이 실행 중이지 않습니다. Docker Desktop을 실행하십시오.');
     }
-    const env = await this.readEnv();
-    const meta = await this.readMeta();
-    if (!env.TS_AUTHKEY && !meta.builtVersion) {
+    if (networkMode === 'tailscale' && !env.TS_AUTHKEY && !meta.builtVersion) {
       throw new Error('첫 연결에는 Tailscale Auth Key가 필요합니다.');
+    }
+    if (
+      networkMode === 'proxy' &&
+      env.NAI_RICE_AUTH_MODE === 'proxy' &&
+      !env.NAI_RICE_PROXY_USER_HEADER?.trim()
+    ) {
+      throw new Error(
+        '프록시 인증 헤더 모드를 쓰려면 사용자 헤더 이름(예: Remote-User)을 설정하십시오.',
+      );
     }
   }
 
@@ -474,7 +506,10 @@ export class DockerService {
     }
   }
 
-  private async ensureScaffold(workspaceDir?: string): Promise<void> {
+  private async ensureScaffold(
+    networkMode: DockerNetworkMode,
+    workspaceDir?: string,
+  ): Promise<void> {
     await fs.mkdir(this.dockerDir, { recursive: true });
     await fs.mkdir(this.stateDir, { recursive: true });
     await fs.mkdir(this.isolatedWorkspaceDir, { recursive: true });
@@ -483,14 +518,16 @@ export class DockerService {
     }
     await fs.writeFile(
       path.join(this.dockerDir, 'docker-compose.yml'),
-      renderBundleComposeYml(),
+      renderBundleComposeYml(networkMode),
       'utf8',
     );
-    await fs.writeFile(
-      path.join(this.dockerDir, 'tailscale-serve.json'),
-      renderTailscaleServeJson(),
-      'utf8',
-    );
+    if (networkMode === 'tailscale') {
+      await fs.writeFile(
+        path.join(this.dockerDir, 'tailscale-serve.json'),
+        renderTailscaleServeJson(),
+        'utf8',
+      );
+    }
   }
 
   private async writeBundleFiles(fingerprint: string, meta: BundleMeta): Promise<void> {
@@ -550,7 +587,10 @@ export class DockerService {
     }
   }
 
-  private async probeDocker(configured: boolean): Promise<{
+  private async probeDocker(
+    configured: boolean,
+    networkMode: DockerNetworkMode,
+  ): Promise<{
     installed: boolean;
     daemonRunning: boolean;
     error?: string;
@@ -627,7 +667,7 @@ export class DockerService {
 
     let tailscaleState: DockerTailscaleState = 'unknown';
     let tailscaleUrl: string | undefined;
-    if (tailscaleRunning) {
+    if (networkMode === 'tailscale' && tailscaleRunning) {
       try {
         const { stdout } = await execFileAsync(
           'docker',
@@ -724,20 +764,36 @@ export class DockerService {
       }
     }
 
+    const networkMode: DockerNetworkMode = meta.networkMode === 'proxy' ? 'proxy' : 'tailscale';
     const resolvedWorkspaceDir = this.workspaceDirForMode(workspaceMode, customWorkspaceDir);
     const authKey = env.TS_AUTHKEY?.trim() ?? '';
+    const parsedPort = Number(env.NAI_RICE_PROXY_PORT);
+    const proxyPort =
+      Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535
+        ? parsedPort
+        : DEFAULT_DOCKER_PROXY_PORT;
+    const rawAuthMode = env.NAI_RICE_AUTH_MODE?.trim().toLowerCase();
     const authMode: DockerAuthMode =
-      env.NAI_RICE_AUTH_MODE === 'password' ? 'password' : 'tailscale';
+      networkMode === 'proxy'
+        ? rawAuthMode === 'proxy'
+          ? 'proxy'
+          : 'password'
+        : rawAuthMode === 'password'
+          ? 'password'
+          : 'tailscale';
     return {
       resolvedWorkspaceDir,
       config: {
+        networkMode,
         workspaceMode,
         customWorkspaceDir: customWorkspaceDir || this.options.libraryRoot,
         hostname: env.TS_HOSTNAME?.trim() || 'nai-rice',
         hasAuthKey: authKey.length > 0,
         authKeyPreview: maskAuthKey(authKey),
         authMode,
-        allowedTailscaleUser: env.NAI_RICE_TAILSCALE_USER?.trim() ?? '',
+        allowedUser: (env.NAI_RICE_ALLOWED_USER || env.NAI_RICE_TAILSCALE_USER || '').trim(),
+        proxyPort,
+        proxyUserHeader: env.NAI_RICE_PROXY_USER_HEADER?.trim() ?? '',
         extraArgs: env.TS_EXTRA_ARGS?.trim() ?? '',
       },
     };

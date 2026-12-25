@@ -48,6 +48,9 @@ describe('DockerBundle helpers', () => {
       TS_AUTHKEY: 'tskey-auth-k123456-abcdef$1',
       NAI_RICE_AUTH_MODE: 'tailscale',
       NAI_RICE_TAILSCALE_USER: 'me@example.com',
+      NAI_RICE_ALLOWED_USER: 'me@example.com',
+      NAI_RICE_PROXY_PORT: 38471,
+      NAI_RICE_PROXY_USER_HEADER: 'Remote-User',
       TS_EXTRA_ARGS: '--advertise-tags=tag:nai-rice',
     });
     const parsed = parseEnvFile(formatted);
@@ -57,6 +60,9 @@ describe('DockerBundle helpers', () => {
     expect(parsed.TS_AUTHKEY).toBe('tskey-auth-k123456-abcdef$1');
     expect(parsed.NAI_RICE_AUTH_MODE).toBe('tailscale');
     expect(parsed.NAI_RICE_TAILSCALE_USER).toBe('me@example.com');
+    expect(parsed.NAI_RICE_ALLOWED_USER).toBe('me@example.com');
+    expect(parsed.NAI_RICE_PROXY_PORT).toBe('38471');
+    expect(parsed.NAI_RICE_PROXY_USER_HEADER).toBe('Remote-User');
     expect(parsed.TS_EXTRA_ARGS).toBe('--advertise-tags=tag:nai-rice');
   });
 
@@ -69,6 +75,9 @@ describe('DockerBundle helpers', () => {
         TS_AUTHKEY: '',
         NAI_RICE_AUTH_MODE: 'tailscale',
         NAI_RICE_TAILSCALE_USER: '',
+        NAI_RICE_ALLOWED_USER: '',
+        NAI_RICE_PROXY_PORT: 38471,
+        NAI_RICE_PROXY_USER_HEADER: '',
         TS_EXTRA_ARGS: '',
       }),
     ).toThrow();
@@ -119,8 +128,12 @@ describe('DockerBundle helpers', () => {
     expect(toggle).toContain('\r\n');
     expect(toggle).toContain('chcp 65001 >nul');
     expect(toggle).toContain('cd /d "C:\\Users\\100%%user\\AppData\\Roaming\\NAI RICE\\docker"');
-    expect(rebuild).toContain('docker compose up -d --build');
-    expect(renderBundleComposeYml()).toContain('name: nai-rice');
+    expect(rebuild).toContain('docker compose up -d --build --remove-orphans');
+    expect(renderBundleComposeYml('tailscale')).toContain('tailscale/tailscale:stable');
+    const proxyCompose = renderBundleComposeYml('proxy');
+    expect(proxyCompose).not.toContain('tailscale/tailscale');
+    expect(proxyCompose).toContain('127.0.0.1:${NAI_RICE_PROXY_PORT:-38471}:38471');
+    expect(proxyCompose).toContain('NAI_RICE_PROXY_USER_HEADER');
   });
 
   it('parses Tailscale status JSON and validates ts.net URLs', () => {
@@ -213,23 +226,49 @@ describe('DockerService staging & shortcuts', () => {
     });
 
     const saved = await service.saveConfig({
+      networkMode: 'tailscale',
       workspaceMode: 'shared',
       hostname: 'my-rice',
       authKey: 'tskey-auth-k123456-secret',
       authMode: 'tailscale',
-      allowedTailscaleUser: 'me@example.com',
+      allowedUser: 'me@example.com',
       extraArgs: '',
     });
     expect(saved.configured).toBe(true);
     expect(saved.sharesWorkspace).toBe(true);
+    expect(saved.config.networkMode).toBe('tailscale');
     expect(saved.config.hasAuthKey).toBe(true);
     expect(saved.config.authKeyPreview).toBe('tskey-auth-k123••••');
     expect(saved.config.authMode).toBe('tailscale');
-    expect(saved.config.allowedTailscaleUser).toBe('me@example.com');
+    expect(saved.config.allowedUser).toBe('me@example.com');
     expect(saved.syncedVersion).toBe('1.2.1');
+
+    // Switching to reverse proxy mode writes standalone 127.0.0.1 compose without tailscale sidecar.
+    const savedProxy = await service.saveConfig({
+      networkMode: 'proxy',
+      workspaceMode: 'isolated',
+      authMode: 'proxy',
+      proxyPort: 39100,
+      proxyUserHeader: 'Remote-User',
+      allowedUser: 'admin@example.com',
+      extraArgs: '',
+    });
+    expect(savedProxy.sharesWorkspace).toBe(false);
+    expect(savedProxy.config.networkMode).toBe('proxy');
+    expect(savedProxy.config.authMode).toBe('proxy');
+    expect(savedProxy.config.proxyPort).toBe(39100);
+    expect(savedProxy.config.proxyUserHeader).toBe('Remote-User');
+    expect(savedProxy.proxyUrl).toBe('http://127.0.0.1:39100');
+    const composeRaw = await fs.readFile(
+      path.join(service.dockerDir, 'docker-compose.yml'),
+      'utf8',
+    );
+    expect(composeRaw).not.toContain('tailscale/tailscale');
+    expect(composeRaw).toContain('127.0.0.1:${NAI_RICE_PROXY_PORT:-38471}:38471');
 
     // Saving again with authKey undefined preserves the stored key.
     const savedAgain = await service.saveConfig({
+      networkMode: 'tailscale',
       workspaceMode: 'isolated',
       hostname: 'my-rice-2',
       authMode: 'password',
@@ -239,6 +278,17 @@ describe('DockerService staging & shortcuts', () => {
     expect(savedAgain.config.hasAuthKey).toBe(true);
     expect(savedAgain.config.hostname).toBe('my-rice-2');
     expect(savedAgain.config.authMode).toBe('password');
+
+    // Rejects proxy header auth mode without a header name.
+    await expect(
+      service.saveConfig({
+        networkMode: 'proxy',
+        workspaceMode: 'isolated',
+        authMode: 'proxy',
+        proxyPort: 38471,
+        proxyUserHeader: '',
+      }),
+    ).rejects.toThrow();
 
     // Resetting web password removes auth.json and sessions.json cleanly.
     const stateDir = path.join(service.dockerDir, 'state');

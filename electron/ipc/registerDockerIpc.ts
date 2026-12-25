@@ -3,12 +3,15 @@ import { z } from 'zod';
 import type { DockerService } from '../services/DockerService';
 
 const saveConfigSchema = z.object({
+  networkMode: z.enum(['tailscale', 'proxy']),
   workspaceMode: z.enum(['shared', 'isolated', 'custom']),
   customWorkspaceDir: z.string().optional(),
-  hostname: z.string(),
+  hostname: z.string().optional(),
   authKey: z.string().optional(),
-  authMode: z.enum(['tailscale', 'password']),
-  allowedTailscaleUser: z.string().optional(),
+  authMode: z.enum(['tailscale', 'password', 'proxy']),
+  allowedUser: z.string().optional(),
+  proxyPort: z.number().int().min(1024).max(65535).optional(),
+  proxyUserHeader: z.string().optional(),
   extraArgs: z.string().optional(),
 });
 

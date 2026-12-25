@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DockerAuthMode, DockerStatus, DockerWorkspaceMode } from '../../../shared/docker';
+import type {
+  DockerAuthMode,
+  DockerNetworkMode,
+  DockerStatus,
+  DockerWorkspaceMode,
+} from '../../../shared/docker';
 import { Modal } from '../../components/Dialogs';
 import { confirmDialog, openDialog } from '../../components/dialogStack';
 import { Icon } from '../../components/Icon';
-import { Card } from '../../components/ui';
+import { Card, NumberField } from '../../components/ui';
 import { dockerApi } from '../../desktop';
 import { run, toast } from '../../store';
 
@@ -87,13 +92,16 @@ function statusSubtitle(status: DockerStatus | null): string {
 export function DockerTab() {
   const [status, setStatus] = useState<DockerStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  const [networkMode, setNetworkMode] = useState<DockerNetworkMode>('tailscale');
   const [workspaceMode, setWorkspaceMode] = useState<DockerWorkspaceMode>('shared');
   const [customWorkspaceDir, setCustomWorkspaceDir] = useState('');
   const [hostname, setHostname] = useState('nai-rice');
   const [authKey, setAuthKey] = useState('');
   const [clearAuthKey, setClearAuthKey] = useState(false);
   const [authMode, setAuthMode] = useState<DockerAuthMode>('tailscale');
-  const [allowedTailscaleUser, setAllowedTailscaleUser] = useState('');
+  const [allowedUser, setAllowedUser] = useState('');
+  const [proxyPort, setProxyPort] = useState(38471);
+  const [proxyUserHeader, setProxyUserHeader] = useState('');
   const [extraArgs, setExtraArgs] = useState('');
   const [dirty, setDirty] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -102,11 +110,14 @@ export function DockerTab() {
   dirtyRef.current = dirty;
 
   const hydrateForm = useCallback((next: DockerStatus) => {
+    setNetworkMode(next.config.networkMode);
     setWorkspaceMode(next.config.workspaceMode);
     setCustomWorkspaceDir(next.config.customWorkspaceDir);
     setHostname(next.config.hostname);
     setAuthMode(next.config.authMode);
-    setAllowedTailscaleUser(next.config.allowedTailscaleUser);
+    setAllowedUser(next.config.allowedUser);
+    setProxyPort(next.config.proxyPort);
+    setProxyUserHeader(next.config.proxyUserHeader);
     setExtraArgs(next.config.extraArgs);
     setAuthKey('');
     setClearAuthKey(false);
@@ -143,14 +154,27 @@ export function DockerTab() {
 
   const busy = Boolean(status?.busyOperation);
 
+  const selectNetworkMode = (nextMode: DockerNetworkMode) => {
+    setNetworkMode(nextMode);
+    if (nextMode === 'proxy' && authMode === 'tailscale') {
+      setAuthMode('password');
+    } else if (nextMode === 'tailscale' && authMode === 'proxy') {
+      setAuthMode('tailscale');
+    }
+    setDirty(true);
+  };
+
   const persistConfig = async (): Promise<DockerStatus> => {
     const next = await dockerApi().dockerSaveConfig({
+      networkMode,
       workspaceMode,
       customWorkspaceDir: workspaceMode === 'custom' ? customWorkspaceDir : undefined,
       hostname,
       authKey: clearAuthKey ? '' : authKey.trim() ? authKey.trim() : undefined,
       authMode,
-      allowedTailscaleUser,
+      allowedUser,
+      proxyPort,
+      proxyUserHeader,
       extraArgs,
     });
     setStatus(next);
@@ -259,16 +283,16 @@ export function DockerTab() {
       });
   };
 
-  const copyUrl = (url: string) => {
-    void navigator.clipboard.writeText(url).then(
-      () => toast('Tailscale 주소를 복사했습니다.'),
+  const copyText = (value: string, successMessage: string) => {
+    void navigator.clipboard.writeText(value).then(
+      () => toast(successMessage),
       () => toast('클립보드에 복사하지 못했습니다.', 'error'),
     );
   };
 
   const canRunDocker = Boolean(status && status.dockerInstalled && status.daemonRunning && !busy);
   const canBuild = Boolean(canRunDocker && status?.bundleAvailable);
-  const ts = status ? tailscaleBadge(status) : null;
+  const ts = status && status.config.networkMode === 'tailscale' ? tailscaleBadge(status) : null;
   const highlightRebuild = Boolean(
     status && (status.needsRebuild || (status.configured && !status.builtVersion)),
   );
@@ -276,7 +300,7 @@ export function DockerTab() {
   return (
     <>
       <Card
-        title="Docker · Tailscale 서버"
+        title="Docker 웹 서버"
         subtitle={statusSubtitle(status)}
         actions={
           <div className="agent-card-actions">
@@ -318,7 +342,13 @@ export function DockerTab() {
             <span className={`docker-pill ${status.running ? 'ok' : 'muted'}`}>
               웹 서버 · {status.running ? '실행 중' : '중지됨'}
             </span>
-            {ts && <span className={`docker-pill ${ts.tone}`}>Tailscale · {ts.label}</span>}
+            {ts ? (
+              <span className={`docker-pill ${ts.tone}`}>Tailscale · {ts.label}</span>
+            ) : (
+              <span className={`docker-pill ${status.running ? 'ok' : 'muted'}`}>
+                리버스 프록시 · 127.0.0.1:{status.config.proxyPort}
+              </span>
+            )}
             <span className={`docker-pill ${status.needsRebuild ? 'warn' : 'muted'}`}>
               {status.builtVersion
                 ? status.needsRebuild
@@ -329,13 +359,13 @@ export function DockerTab() {
           </div>
         )}
 
-        {status?.tailscaleUrl && (
+        {status?.config.networkMode === 'tailscale' && status.tailscaleUrl && (
           <div className="path-row">
             <code>{status.tailscaleUrl}</code>
             <button
               type="button"
               className="with-icon"
-              onClick={() => copyUrl(status.tailscaleUrl!)}
+              onClick={() => copyText(status.tailscaleUrl!, 'Tailscale 주소를 복사했습니다.')}
             >
               <Icon name="copy" size={14} />
               <span>주소 복사</span>
@@ -355,12 +385,29 @@ export function DockerTab() {
           </div>
         )}
 
+        {status?.config.networkMode === 'proxy' && status.proxyUrl && (
+          <div className="path-row">
+            <code>{status.proxyUrl}</code>
+            <button
+              type="button"
+              className="with-icon"
+              onClick={() => copyText(status.proxyUrl!, '프록시 전달 주소를 복사했습니다.')}
+            >
+              <Icon name="copy" size={14} />
+              <span>전달 주소 복사</span>
+            </button>
+          </div>
+        )}
+
         {status?.dockerError && <p className="field-error">{status.dockerError}</p>}
         {status?.bundleMissingReason && <p className="field-error">{status.bundleMissingReason}</p>}
-        {status?.tailscaleState === 'needs-approval' && (
-          <p className="docker-notice">Tailscale 관리자 콘솔(Machines)에서 기기를 승인하십시오.</p>
-        )}
-        {status?.tailscaleState === 'needs-login' && (
+        {status?.config.networkMode === 'tailscale' &&
+          status.tailscaleState === 'needs-approval' && (
+            <p className="docker-notice">
+              Tailscale 관리자 콘솔(Machines)에서 기기를 승인하십시오.
+            </p>
+          )}
+        {status?.config.networkMode === 'tailscale' && status.tailscaleState === 'needs-login' && (
           <p className="docker-notice">
             Tailscale 로그인 키가 만료되었거나 유효하지 않습니다. 새 Auth Key를 저장한 뒤 다시
             시작하십시오.
@@ -397,6 +444,35 @@ export function DockerTab() {
           </button>
         }
       >
+        <div className="docker-section-label">접속 방식</div>
+        <div className="docker-mode-group two" role="radiogroup" aria-label="접속 방식">
+          <label className={`docker-mode-option ${networkMode === 'tailscale' ? 'active' : ''}`}>
+            <input
+              type="radio"
+              name="docker-network-mode"
+              checked={networkMode === 'tailscale'}
+              onChange={() => selectNetworkMode('tailscale')}
+            />
+            <span>
+              <b>Tailscale 전용 HTTPS</b>
+              <small>열린 포트 0개 · 외부(5G/LTE) 자동 HTTPS</small>
+            </span>
+          </label>
+          <label className={`docker-mode-option ${networkMode === 'proxy' ? 'active' : ''}`}>
+            <input
+              type="radio"
+              name="docker-network-mode"
+              checked={networkMode === 'proxy'}
+              onChange={() => selectNetworkMode('proxy')}
+            />
+            <span>
+              <b>자체 HTTPS 리버스 프록시</b>
+              <small>Caddy · Nginx · Authelia · Cloudflare Access</small>
+            </span>
+          </label>
+        </div>
+
+        <div className="docker-section-label">작업 폴더</div>
         <div className="docker-mode-group" role="radiogroup" aria-label="작업 폴더 방식">
           <label className={`docker-mode-option ${workspaceMode === 'shared' ? 'active' : ''}`}>
             <input
@@ -460,103 +536,204 @@ export function DockerTab() {
           </p>
         )}
 
-        <div className="two-column-fields">
-          <label className="stack-field">
-            <span>Tailscale 기기 이름</span>
-            <input
-              value={hostname}
-              placeholder="nai-rice"
-              onChange={(event) => {
-                setHostname(event.target.value);
-                setDirty(true);
-              }}
-            />
-          </label>
-          <label className="stack-field">
-            <span>
-              Tailscale Auth Key
-              {status?.config.hasAuthKey && !clearAuthKey && (
-                <em className="docker-key-tag"> ({status.config.authKeyPreview})</em>
-              )}
-            </span>
-            <div className="docker-key-row">
+        {networkMode === 'tailscale' ? (
+          <>
+            <div className="two-column-fields">
+              <label className="stack-field">
+                <span>Tailscale 기기 이름</span>
+                <input
+                  value={hostname}
+                  placeholder="nai-rice"
+                  onChange={(event) => {
+                    setHostname(event.target.value);
+                    setDirty(true);
+                  }}
+                />
+              </label>
+              <label className="stack-field">
+                <span>
+                  Tailscale Auth Key
+                  {status?.config.hasAuthKey && !clearAuthKey && (
+                    <em className="docker-key-tag"> ({status.config.authKeyPreview})</em>
+                  )}
+                </span>
+                <div className="docker-key-row">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={authKey}
+                    placeholder={
+                      status?.config.hasAuthKey && !clearAuthKey
+                        ? '저장됨 (변경할 때만 입력)'
+                        : 'tskey-auth-...'
+                    }
+                    onChange={(event) => {
+                      setAuthKey(event.target.value);
+                      setClearAuthKey(false);
+                      setDirty(true);
+                    }}
+                  />
+                  {status?.config.hasAuthKey && !clearAuthKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthKey('');
+                        setClearAuthKey(true);
+                        setDirty(true);
+                      }}
+                    >
+                      지우기
+                    </button>
+                  )}
+                </div>
+              </label>
+            </div>
+
+            <div className="docker-section-label">웹 접속 인증</div>
+            <div className="docker-mode-group two" role="radiogroup" aria-label="웹 접속 인증 방식">
+              <label className={`docker-mode-option ${authMode === 'tailscale' ? 'active' : ''}`}>
+                <input
+                  type="radio"
+                  name="docker-auth-mode"
+                  checked={authMode === 'tailscale'}
+                  onChange={() => {
+                    setAuthMode('tailscale');
+                    setDirty(true);
+                  }}
+                />
+                <span>
+                  <b>Tailscale 인증만 사용</b>
+                  <small>승인된 기기에서 비밀번호 없이 바로 접속</small>
+                </span>
+              </label>
+              <label className={`docker-mode-option ${authMode === 'password' ? 'active' : ''}`}>
+                <input
+                  type="radio"
+                  name="docker-auth-mode"
+                  checked={authMode === 'password'}
+                  onChange={() => {
+                    setAuthMode('password');
+                    setDirty(true);
+                  }}
+                />
+                <span>
+                  <b>Tailscale + 앱 비밀번호</b>
+                  <small>4자 이상 비밀번호 추가 입력 (재시작 시 유지)</small>
+                </span>
+              </label>
+            </div>
+
+            {authMode === 'tailscale' && (
+              <label className="stack-field">
+                <span>허용 Tailscale 계정 이메일 (선택)</span>
+                <input
+                  value={allowedUser}
+                  placeholder="비워 두면 내 Tailnet의 승인된 기기 모두 허용"
+                  onChange={(event) => {
+                    setAllowedUser(event.target.value);
+                    setDirty(true);
+                  }}
+                />
+              </label>
+            )}
+
+            <label className="stack-field">
+              <span>추가 Tailscale 옵션 (선택)</span>
               <input
-                type="password"
-                autoComplete="off"
-                value={authKey}
-                placeholder={
-                  status?.config.hasAuthKey && !clearAuthKey
-                    ? '저장됨 (변경할 때만 입력)'
-                    : 'tskey-auth-...'
-                }
+                value={extraArgs}
+                placeholder="예: --advertise-tags=tag:nai-rice"
                 onChange={(event) => {
-                  setAuthKey(event.target.value);
-                  setClearAuthKey(false);
+                  setExtraArgs(event.target.value);
                   setDirty(true);
                 }}
               />
-              {status?.config.hasAuthKey && !clearAuthKey && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthKey('');
-                    setClearAuthKey(true);
+            </label>
+          </>
+        ) : (
+          <>
+            <p className="docker-notice">
+              반드시 인증을 거는 HTTPS 리버스 프록시 뒤에 두고, 로컬 포트(127.0.0.1:{proxyPort})를
+              인터넷에 직접 공개하지 마십시오.
+            </p>
+            <div className="two-column-fields">
+              <NumberField
+                label="로컬 전달 포트 (127.0.0.1)"
+                value={proxyPort}
+                min={1024}
+                max={65535}
+                integer
+                onChange={(port) => {
+                  setProxyPort(port);
+                  setDirty(true);
+                }}
+              />
+              <label className="stack-field">
+                <span>프록시 전달 주소</span>
+                <input readOnly value={`http://127.0.0.1:${proxyPort}`} />
+              </label>
+            </div>
+
+            <div className="docker-section-label">웹 접속 인증</div>
+            <div className="docker-mode-group two" role="radiogroup" aria-label="웹 접속 인증 방식">
+              <label className={`docker-mode-option ${authMode === 'password' ? 'active' : ''}`}>
+                <input
+                  type="radio"
+                  name="docker-auth-mode"
+                  checked={authMode === 'password'}
+                  onChange={() => {
+                    setAuthMode('password');
                     setDirty(true);
                   }}
-                >
-                  지우기
-                </button>
-              )}
+                />
+                <span>
+                  <b>앱 비밀번호 사용 (권장)</b>
+                  <small>프록시 뒤에서도 4자 이상 비밀번호로 한 번 더 보호</small>
+                </span>
+              </label>
+              <label className={`docker-mode-option ${authMode === 'proxy' ? 'active' : ''}`}>
+                <input
+                  type="radio"
+                  name="docker-auth-mode"
+                  checked={authMode === 'proxy'}
+                  onChange={() => {
+                    setAuthMode('proxy');
+                    setDirty(true);
+                  }}
+                />
+                <span>
+                  <b>프록시 인증 헤더 사용</b>
+                  <small>Authelia · Cloudflare Access 등이 주입한 헤더로 통과</small>
+                </span>
+              </label>
             </div>
-          </label>
-        </div>
 
-        <div className="docker-section-label">웹 접속 인증</div>
-        <div className="docker-mode-group two" role="radiogroup" aria-label="웹 접속 인증 방식">
-          <label className={`docker-mode-option ${authMode === 'tailscale' ? 'active' : ''}`}>
-            <input
-              type="radio"
-              name="docker-auth-mode"
-              checked={authMode === 'tailscale'}
-              onChange={() => {
-                setAuthMode('tailscale');
-                setDirty(true);
-              }}
-            />
-            <span>
-              <b>Tailscale 인증만 사용</b>
-              <small>승인된 기기에서 비밀번호 없이 바로 접속</small>
-            </span>
-          </label>
-          <label className={`docker-mode-option ${authMode === 'password' ? 'active' : ''}`}>
-            <input
-              type="radio"
-              name="docker-auth-mode"
-              checked={authMode === 'password'}
-              onChange={() => {
-                setAuthMode('password');
-                setDirty(true);
-              }}
-            />
-            <span>
-              <b>Tailscale + 앱 비밀번호</b>
-              <small>4자 이상 비밀번호 추가 입력 (재시작 시 유지)</small>
-            </span>
-          </label>
-        </div>
-
-        {authMode === 'tailscale' && (
-          <label className="stack-field">
-            <span>허용 Tailscale 계정 이메일 (선택)</span>
-            <input
-              value={allowedTailscaleUser}
-              placeholder="비워 두면 내 Tailnet의 승인된 기기 모두 허용"
-              onChange={(event) => {
-                setAllowedTailscaleUser(event.target.value);
-                setDirty(true);
-              }}
-            />
-          </label>
+            {authMode === 'proxy' && (
+              <div className="two-column-fields">
+                <label className="stack-field">
+                  <span>프록시 인증 사용자 헤더</span>
+                  <input
+                    value={proxyUserHeader}
+                    placeholder="Remote-User 또는 Cf-Access-Authenticated-User-Email"
+                    onChange={(event) => {
+                      setProxyUserHeader(event.target.value);
+                      setDirty(true);
+                    }}
+                  />
+                </label>
+                <label className="stack-field">
+                  <span>허용 사용자 (선택)</span>
+                  <input
+                    value={allowedUser}
+                    placeholder="비워 두면 프록시 인증 통과 사용자 모두 허용"
+                    onChange={(event) => {
+                      setAllowedUser(event.target.value);
+                      setDirty(true);
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+          </>
         )}
 
         {(authMode === 'password' || status?.hasWebPassword) && (
@@ -574,18 +751,6 @@ export function DockerTab() {
             </button>
           </div>
         )}
-
-        <label className="stack-field">
-          <span>추가 Tailscale 옵션 (선택)</span>
-          <input
-            value={extraArgs}
-            placeholder="예: --advertise-tags=tag:nai-rice"
-            onChange={(event) => {
-              setExtraArgs(event.target.value);
-              setDirty(true);
-            }}
-          />
-        </label>
       </Card>
 
       <Card title="바로가기 · 번들 파일">
