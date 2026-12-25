@@ -322,6 +322,8 @@ export type ToolExecutionPolicy = {
   allowExport: boolean;
   allowImageTransfer: boolean;
   allowRisuCardRead: boolean;
+  /** 개별 차단된 도구 이름 목록 (MCP 채널 전용) */
+  disabledTools?: string[];
   freeOnly: boolean;
   pauseOnEnqueue: boolean;
   maxBatchCount: number;
@@ -347,6 +349,8 @@ export type McpSettings = {
   allowGenerate: boolean;
   /** 켜야 외부 MCP 클라이언트가 Risu 카드 탭에 열려 있는 카드를 읽고 수정할 수 있다(기본 꺼짐). */
   allowRisuCardRead: boolean;
+  /** 개별 차단된 MCP 도구 이름 목록 */
+  disabledTools: string[];
   /** 켜면 MCP 모드 진입·서버 시작 시 학습·계정 제한 경고 창을 건너뛴다. */
   hideRiskWarning: boolean;
 };
@@ -362,6 +366,7 @@ export const DEFAULT_MCP_SETTINGS: McpSettings = {
   allowWrite: true,
   allowGenerate: true,
   allowRisuCardRead: false,
+  disabledTools: [],
   hideRiskWarning: false,
 };
 

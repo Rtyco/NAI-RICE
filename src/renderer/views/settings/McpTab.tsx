@@ -15,6 +15,8 @@ import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { setSettingsOpen, useLibrary } from '../../store';
 import { patchSettings } from './patchSettings';
 
+const RISU_TOOLS = new Set(['get_open_risu_card', 'update_open_risu_card', 'add_risu_asset']);
+
 export function McpTab() {
   const mcp = useLibrary().settings.mcp;
   const status = useMcpStore((state) => state.status);
@@ -175,7 +177,14 @@ export function McpTab() {
         <Toggle
           label="생성 큐 등록 허용"
           checked={mcp.allowGenerate}
-          onChange={(allowGenerate) => patch({ allowGenerate })}
+          onChange={(allowGenerate) =>
+            patch({
+              allowGenerate,
+              ...(allowGenerate
+                ? { disabledTools: mcp.disabledTools.filter((t) => t !== 'enqueue_scenes') }
+                : {}),
+            })
+          }
         />
         <Toggle
           label="열린 Risu 카드 읽기 허용"
@@ -186,7 +195,12 @@ export function McpTab() {
               return;
             }
             void confirmRisuCardAiWarning({ channel: 'mcp', force: true }).then((ok) => {
-              if (ok) patch({ allowRisuCardRead: true });
+              if (ok) {
+                patch({
+                  allowRisuCardRead: true,
+                  disabledTools: mcp.disabledTools.filter((t) => !RISU_TOOLS.has(t)),
+                });
+              }
             });
           }}
         />

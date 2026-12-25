@@ -1043,6 +1043,7 @@ export class AiTools {
       allowExport: true,
       allowImageTransfer: true,
       allowRisuCardRead: mcp.allowRisuCardRead,
+      disabledTools: mcp.disabledTools,
       freeOnly: mcp.freeOnly,
       pauseOnEnqueue: mcp.pauseOnEnqueue,
       maxBatchCount: mcp.maxBatchCount,
@@ -1147,6 +1148,11 @@ export class AiTools {
       const mcp = library.settings.mcp;
       const policy = policyOverride ?? this.policyFromMcp(mcp);
       const channelLabel = policy.source === 'agent' ? 'AI 에이전트' : 'MCP';
+      if (policy.disabledTools?.includes(name)) {
+        throw new Error(
+          `도구 「${name}」이(가) 차단되어 있습니다. MCP 도구 테스트 탭에서 허용하십시오.`,
+        );
+      }
       if (kind === 'write' && !policy.allowWrite) {
         throw new Error(
           `라이브러리 쓰기가 꺼져 있어 수정할 수 없습니다. ${channelLabel} 설정에서 허용하십시오.`,

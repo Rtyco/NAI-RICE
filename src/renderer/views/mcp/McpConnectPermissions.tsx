@@ -15,6 +15,7 @@ import {
   refreshMcpClients,
   regenerateMcpToken,
   selectMcpClient,
+  setMcpTab,
   startMcpServer,
   stopMcpServer,
   useMcpStore,
@@ -23,6 +24,8 @@ import { confirmMcpRiskWarning } from '../../mcpWarning';
 import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { useStore } from '../../store';
 import { patchSettings } from '../settings/patchSettings';
+
+const RISU_TOOLS = new Set(['get_open_risu_card', 'update_open_risu_card', 'add_risu_asset']);
 
 const STATE_LABEL: Record<McpClientLinkState, string> = {
   connected: '연결됨',
@@ -256,7 +259,14 @@ export function McpConnectPermissions() {
               <Toggle
                 label="생성 큐 등록 허용"
                 checked={mcp.allowGenerate}
-                onChange={(allowGenerate) => patchMcp({ allowGenerate })}
+                onChange={(allowGenerate) =>
+                  patchMcp({
+                    allowGenerate,
+                    ...(allowGenerate
+                      ? { disabledTools: mcp.disabledTools.filter((t) => t !== 'enqueue_scenes') }
+                      : {}),
+                  })
+                }
               />
               <span className="pill">{mcp.allowGenerate ? '허용' : '차단'}</span>
             </div>
@@ -271,7 +281,12 @@ export function McpConnectPermissions() {
                     return;
                   }
                   void confirmRisuCardAiWarning({ channel: 'mcp', force: true }).then((ok) => {
-                    if (ok) patchMcp({ allowRisuCardRead: true });
+                    if (ok) {
+                      patchMcp({
+                        allowRisuCardRead: true,
+                        disabledTools: mcp.disabledTools.filter((t) => !RISU_TOOLS.has(t)),
+                      });
+                    }
                   });
                 }}
               />
@@ -279,6 +294,17 @@ export function McpConnectPermissions() {
                 {mcp.allowRisuCardRead ? '허용 (주의)' : '차단'}
               </span>
             </div>
+
+            {mcp.disabledTools.length > 0 && (
+              <div className="mcp-guardrail-row">
+                <span className="mcp-disabled-summary">
+                  개별 차단된 도구 <b>{mcp.disabledTools.length}개</b>
+                </span>
+                <button type="button" className="link-button" onClick={() => setMcpTab('tools')}>
+                  도구 테스트에서 관리
+                </button>
+              </div>
+            )}
 
             <div className="mcp-batch-limit">
               <NumberField

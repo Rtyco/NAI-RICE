@@ -569,4 +569,39 @@ describe('AiTools', () => {
       '아이돌 유닛 루나 라피스 세계관',
     );
   });
+
+  it('mcp.disabledTools에 지정한 개별 도구만 MCP 채널에서 차단하고 다른 도구·내장 에이전트는 유지한다', async () => {
+    const fixture = await makeFixture((lib) => {
+      lib.settings.mcp.disabledTools = ['create_project', 'get_queue_status'];
+    });
+
+    const blockedRead = await fixture.tools.callTool('get_queue_status', {});
+    expect(blockedRead.isError).toBe(true);
+    expect(String((blockedRead.data as { error: string }).error)).toContain('차단되어 있습니다');
+
+    const blockedWrite = await fixture.tools.callTool('create_project', { name: '차단 작업' });
+    expect(blockedWrite.isError).toBe(true);
+
+    // 차단 목록에 없는 도구는 정상 동작
+    const allowedRead = await fixture.tools.callTool('list_projects', {});
+    expect(allowedRead.isError).toBeUndefined();
+
+    // 내장 AI 에이전트 채널은 MCP 개별 차단 목록의 영향을 받지 않는다.
+    const agentCall = await fixture.tools.callTool(
+      'get_queue_status',
+      {},
+      {
+        source: 'agent',
+        allowWrite: true,
+        allowGenerate: true,
+        allowExport: true,
+        allowImageTransfer: false,
+        allowRisuCardRead: true,
+        freeOnly: true,
+        pauseOnEnqueue: true,
+        maxBatchCount: 40,
+      },
+    );
+    expect(agentCall.isError).toBeUndefined();
+  });
 });
