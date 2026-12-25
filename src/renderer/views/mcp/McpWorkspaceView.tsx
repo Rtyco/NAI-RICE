@@ -405,7 +405,7 @@ export function McpWorkspaceView() {
             className={`mcp-subtab ${activeTab === 'console' ? 'active' : ''}`}
             onClick={() => setMcpTab('console')}
           >
-            <Icon name="queue" size={13} />
+            <Icon name="history" size={13} />
             <span>활동</span>
             <span className="mcp-tab-count">{activities.length}</span>
           </button>

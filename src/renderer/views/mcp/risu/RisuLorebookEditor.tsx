@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { RisuCardSummary, RisuEditableLoreEntry } from '../../../../core/risu/types';
+import { showContextMenu } from '../../../components/contextMenuStore';
 import { Icon } from '../../../components/Icon';
 import { saveRisuLorebook } from '../../../risuStore';
 
@@ -66,6 +67,44 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
     commit(bookName, nextList);
   };
 
+  const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!filtered.length) return;
+    const idx = active ? filtered.findIndex((item) => item.uid === active.uid) : -1;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setSelectedUid(filtered[Math.min(filtered.length - 1, idx + 1)].uid);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setSelectedUid(filtered[Math.max(0, idx === -1 ? 0 : idx - 1)].uid);
+    } else if (event.key === ' ' && active) {
+      event.preventDefault();
+      patchEntry(active.uid, { enabled: !active.enabled });
+    }
+  };
+
+  const onEntryContextMenu = (event: MouseEvent, entry: RisuEditableLoreEntry) => {
+    setSelectedUid(entry.uid);
+    showContextMenu(event, [
+      {
+        label: entry.enabled ? '비활성화' : '활성화',
+        accessKey: 'T',
+        onSelect: () => patchEntry(entry.uid, { enabled: !entry.enabled }),
+      },
+      {
+        label: entry.constant ? '항상 활성화 해제' : '항상 활성화',
+        accessKey: 'C',
+        onSelect: () => patchEntry(entry.uid, { constant: !entry.constant }),
+      },
+      'divider',
+      {
+        label: '삭제',
+        accessKey: 'D',
+        danger: true,
+        onSelect: () => removeEntry(entry.uid),
+      },
+    ]);
+  };
+
   return (
     <div className="risu-lore-split">
       <div className="risu-lore-list-pane">
@@ -74,22 +113,50 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
             type="search"
             value={query}
             placeholder="로어 검색…"
+            aria-label="로어북 검색"
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && query) {
+                event.preventDefault();
+                event.stopPropagation();
+                setQuery('');
+              }
+            }}
           />
           <button type="button" className="accent with-icon" onClick={addEntry}>
             <Icon name="plus" size={12} /> 추가
           </button>
         </div>
 
-        <div className="risu-lore-items">
+        <div
+          className="risu-lore-items"
+          role="listbox"
+          aria-label="로어북 항목"
+          tabIndex={0}
+          onKeyDown={onListKeyDown}
+        >
           {filtered.length === 0 ? (
-            <p className="hint pad">로어북 항목이 없습니다.</p>
+            <p className="hint pad">
+              {query.trim() ? (
+                <>
+                  「{query.trim()}」 검색 결과가 없습니다.{' '}
+                  <button type="button" className="link-button" onClick={() => setQuery('')}>
+                    검색 지우기
+                  </button>
+                </>
+              ) : (
+                '로어북 항목이 없습니다.'
+              )}
+            </p>
           ) : (
             filtered.map((entry) => (
               <div
                 key={entry.uid}
+                role="option"
+                aria-selected={active?.uid === entry.uid}
                 className={`risu-lore-item ${active?.uid === entry.uid ? 'active' : ''} ${entry.enabled ? '' : 'disabled'}`}
                 onClick={() => setSelectedUid(entry.uid)}
+                onContextMenu={(event) => onEntryContextMenu(event, entry)}
               >
                 <input
                   type="checkbox"

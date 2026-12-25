@@ -877,7 +877,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
             title="Risu 카드 첨부"
             onClick={() => fileInputRef.current?.click()}
           >
-            <Icon name="portrait" size={13} /> Risu 카드
+            <Icon name="card" size={13} /> Risu 카드
           </button>
           <button
             type="button"

@@ -183,7 +183,7 @@ export function AgentToolStepCard({
               className="link-button with-icon"
               onClick={() => void openExportFromAgent(step.exportPath!)}
             >
-              <Icon name="folder" size={12} /> 폴더 열기
+              <Icon name="folder" size={12} /> 폴더에서 보기
             </button>
           )}
         </div>

@@ -95,7 +95,7 @@ export function McpActivityInspector({ entry }: { entry: McpActivityEntry }) {
         )}
         {project && (
           <button type="button" className="with-icon" onClick={() => openInNormalMode(project.id)}>
-            <Icon name="expand" size={13} /> 작업 열기
+            <Icon name="project" size={13} /> 작업 열기
           </button>
         )}
         {entry.exportPath && appCapabilities().canOpenFolders && (
@@ -104,7 +104,7 @@ export function McpActivityInspector({ entry }: { entry: McpActivityEntry }) {
             className="with-icon"
             onClick={() => void openMcpExportFolder(entry.exportPath!)}
           >
-            <Icon name="folder" size={13} /> 폴더 열기
+            <Icon name="folder" size={13} /> 폴더에서 보기
           </button>
         )}
       </div>

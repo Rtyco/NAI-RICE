@@ -1,11 +1,15 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { MCP_ACTIVITY_KIND_LABEL, mcpToolTitle } from '../../../core/ai/toolCatalog';
+import type { McpActivityEntry } from '../../../core/ai/types';
+import { showContextMenu } from '../../components/contextMenuStore';
 import { Icon } from '../../components/Icon';
 import { PanelResizer } from '../../components/PanelResizer';
-import { historyShownOf, useLayout } from '../../layout';
+import { appCapabilities } from '../../desktop';
+import { historyShownOf, toggleHistory, useLayout } from '../../layout';
 import {
   clearMcpActivities,
   openInNormalMode,
+  openMcpExportFolder,
   openMcpToolPlayground,
   selectMcpActivity,
   selectMcpProject,
@@ -118,6 +122,54 @@ export function McpActivityConsole() {
     selectMcpActivity(filtered[next].id);
   };
 
+  const onRowContextMenu = (event: MouseEvent, entry: McpActivityEntry) => {
+    selectMcpActivity(entry.id);
+    showContextMenu(event, [
+      {
+        label: '상세 보기',
+        accessKey: 'I',
+        onSelect: () => {
+          selectMcpActivity(entry.id);
+          if (!inspectorOpen) toggleHistory();
+        },
+      },
+      ...(entry.projectId
+        ? [
+            {
+              label: '작업 열기',
+              accessKey: 'O',
+              onSelect: () => openInNormalMode(entry.projectId!),
+            },
+          ]
+        : []),
+      ...(entry.exportPath && appCapabilities().canOpenFolders
+        ? [
+            {
+              label: '폴더에서 보기',
+              accessKey: 'E',
+              onSelect: () => void openMcpExportFolder(entry.exportPath!),
+            },
+          ]
+        : []),
+      ...(entry.undoable && !entry.undone
+        ? [
+            {
+              label: '실행 취소',
+              accessKey: 'Z',
+              onSelect: () => void undoMcpActivity(entry.id),
+            },
+          ]
+        : []),
+      'divider',
+      {
+        label: '기록 비우기',
+        accessKey: 'C',
+        danger: true,
+        onSelect: () => void clearMcpActivities(),
+      },
+    ]);
+  };
+
   return (
     <div className="mcp-console-split-wrap">
       <div className="mcp-console-toolbar">
@@ -209,6 +261,7 @@ export function McpActivityConsole() {
                   aria-selected={selected}
                   className={`mcp-timeline-row kind-${entry.kind} ${selected ? 'selected' : ''}`}
                   onClick={() => selectMcpActivity(entry.id)}
+                  onContextMenu={(event) => onRowContextMenu(event, entry)}
                 >
                   <span className={`mcp-kind-badge kind-${entry.kind}`}>
                     {KIND_LABEL[entry.kind]}
@@ -244,7 +297,18 @@ export function McpActivityConsole() {
               );
             })
           ) : (
-            <p className="hint pad">조건에 맞는 기록이 없습니다.</p>
+            <p className="hint pad">
+              {query.trim() ? (
+                <>
+                  「{query.trim()}」 검색 결과가 없습니다.{' '}
+                  <button type="button" className="link-button" onClick={() => setQuery('')}>
+                    검색 지우기
+                  </button>
+                </>
+              ) : (
+                '조건에 맞는 기록이 없습니다.'
+              )}
+            </p>
           )}
         </div>
 

@@ -197,13 +197,30 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
           className="risu-asset-search"
           value={query}
           placeholder="에셋 검색…"
+          aria-label="에셋 검색"
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && query) {
+              event.preventDefault();
+              event.stopPropagation();
+              setQuery('');
+            }
+          }}
         />
       </div>
 
       {filtered.length === 0 ? (
         <p className="hint pad">
-          {imageAssets.length === 0 ? '이미지 에셋이 없습니다.' : '검색 결과가 없습니다.'}
+          {query.trim() ? (
+            <>
+              「{query.trim()}」 검색 결과가 없습니다.{' '}
+              <button type="button" className="link-button" onClick={() => setQuery('')}>
+                검색 지우기
+              </button>
+            </>
+          ) : (
+            '이미지 에셋이 없습니다.'
+          )}
         </p>
       ) : (
         <div className="risu-asset-grid">
