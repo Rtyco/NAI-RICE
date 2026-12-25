@@ -47,88 +47,48 @@
   outline-offset: -4px;
 }
 
-.risu-shell {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+/* ── 저장된 카드 드롭다운 스위처 ── */
+.risu-switcher {
+  position: relative;
+  width: 100%;
 }
-.risu-catalog-rail {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--line);
-  background: var(--bg-1);
+.risu-switcher.variant-empty {
+  width: min(280px, 100%);
 }
-.risu-catalog-head {
-  flex: none;
+.risu-switcher-trigger {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-2);
+  color: var(--text);
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px 6px;
   font-size: 12px;
+  text-align: left;
 }
-.risu-catalog-tools {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 10px 8px;
-  border-bottom: 1px solid var(--line);
-}
-.risu-catalog-tools input {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 26px;
-  padding: 0 8px;
-  font-size: 11.5px;
-}
-.risu-catalog-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  outline: none;
-}
-.risu-catalog-empty {
-  margin: 18px 8px;
-  text-align: center;
-  font-size: 11.5px;
-}
-.risu-catalog-item {
-  padding: 7px 8px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: var(--bg-2);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  cursor: pointer;
-}
-.risu-catalog-item:hover {
-  border-color: var(--line-strong);
+.risu-switcher-trigger:hover,
+.risu-switcher-trigger.open {
+  border-color: var(--accent-line);
   background: var(--bg-3);
 }
-.risu-catalog-item.active {
-  border-color: var(--accent-line);
-  background: var(--accent-bg);
-}
-.risu-catalog-item-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.risu-catalog-item-top b {
+.risu-switcher-name {
   flex: 1 1 0;
   min-width: 0;
-  font-size: 12px;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.risu-switcher-caret {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.risu-switcher-trigger.open .risu-switcher-caret {
+  transform: rotate(180deg);
 }
 .risu-dirty-dot {
   flex: none;
@@ -137,17 +97,116 @@
   border-radius: 999px;
   background: var(--orange, var(--accent));
 }
-.risu-catalog-del {
+.risu-switcher-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  width: min(296px, calc(100vw - 24px));
+  max-height: 380px;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-2);
+  box-shadow: 0 10px 28px #0007;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.risu-switcher.variant-empty .risu-switcher-popover {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.risu-switcher-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.risu-switcher-actions button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.risu-switcher-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 28px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-0);
+  color: var(--muted);
+}
+.risu-switcher-search input {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  padding: 0;
+  height: 100%;
+  outline: none;
+}
+.risu-switcher-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.risu-switcher-empty {
+  margin: 14px 8px;
+  text-align: center;
+  font-size: 11.5px;
+}
+.risu-switcher-item {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  text-align: left;
+}
+.risu-switcher-item.highlighted,
+.risu-switcher-item:hover {
+  background: var(--bg-3);
+  border-color: var(--line-strong);
+}
+.risu-switcher-item.selected {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+}
+.risu-switcher-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.risu-switcher-item-top b {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.risu-switcher-del {
   flex: none;
   width: 20px;
   height: 20px;
   opacity: 0;
 }
-.risu-catalog-item:hover .risu-catalog-del,
-.risu-catalog-item:focus-within .risu-catalog-del {
+.risu-switcher-item:hover .risu-switcher-del,
+.risu-switcher-item:focus-within .risu-switcher-del {
   opacity: 1;
 }
-.risu-catalog-item-meta {
+.risu-switcher-item-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -156,8 +215,8 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.risu-catalog-item-meta .pill {
-  max-width: 84px;
+.risu-switcher-item-meta .pill {
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -168,28 +227,34 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 228px minmax(0, 1fr);
 }
-@media (max-width: 1080px) {
-  .risu-shell {
-    grid-template-columns: 200px minmax(0, 1fr);
-  }
+@media (max-width: 1120px) {
   .risu-body {
-    grid-template-columns: 170px minmax(0, 1fr);
+    grid-template-columns: 208px minmax(0, 1fr);
   }
 }
 .risu-side-rail {
-  padding: 12px;
+  padding: 10px 12px 12px;
   border-right: 1px solid var(--line);
   background: var(--bg-1);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  min-height: 0;
+}
+.risu-side-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .risu-portrait-box {
   width: 100%;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 4 / 5;
+  max-height: 168px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--bg-0);
@@ -209,13 +274,24 @@
   gap: 6px;
   color: var(--faint);
 }
+.risu-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .risu-portrait-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
 }
 .risu-portrait-actions button {
   flex: 1;
+  height: 28px;
+  font-size: 11.5px;
 }
 
 .risu-subnav {
@@ -305,7 +381,7 @@
   height: 100%;
   min-height: 460px;
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 14px;
 }
 .risu-lore-list-pane {

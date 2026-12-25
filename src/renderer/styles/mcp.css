@@ -26,7 +26,6 @@
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
   min-width: 0;
-  overflow: hidden;
 }
 .ai-studio-sections {
   flex: none;

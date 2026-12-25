@@ -110,7 +110,13 @@ export function useCanvasToolbarFit(ref: RefObject<HTMLElement | null>): void {
 
 /** AI · MCP 통합 머리줄을 한 줄로 단계 압축한다(mcp.css의 .fit-1 … .fit-4). */
 export function useAiStudioHeaderFit(ref: RefObject<HTMLElement | null>, mode: string): void {
-  useFitLevels(ref, 4, clipped, 0, mode);
+  useFitLevels(
+    ref,
+    4,
+    (header) => clipped(header) || clipped(header.querySelector('.mcp-endpoint-pill')),
+    0,
+    mode,
+  );
 }
 
 /**

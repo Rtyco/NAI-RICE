@@ -253,9 +253,6 @@ function RisuHeaderActions() {
         <Icon name="agent" size={13} />
         <span className="ai-bar-label">에이전트 첨부</span>
       </button>
-      <button type="button" disabled={busy} onClick={() => void openRisuCardFromDialog()}>
-        다른 카드
-      </button>
       <button
         type="button"
         className="accent with-icon"
@@ -265,21 +262,38 @@ function RisuHeaderActions() {
         <Icon name="export" size={13} />
         <span>CHARX 저장</span>
       </button>
-      <button type="button" disabled={busy} onClick={() => void exportRisuCard('png')}>
-        PNG
-      </button>
-      <button type="button" disabled={busy} onClick={() => void exportRisuCard('json')}>
-        JSON
-      </button>
-      <button
-        type="button"
-        className="icon-button"
-        title="카드 닫기"
-        aria-label="카드 닫기"
-        onClick={() => void onCloseCard()}
-      >
-        <Icon name="close" size={14} />
-      </button>
+      <Menu
+        label="⋯"
+        items={[
+          {
+            label: 'PNG 카드로 저장',
+            disabled: busy,
+            onSelect: () => void exportRisuCard('png'),
+          },
+          {
+            label: 'JSON 카드로 저장',
+            disabled: busy,
+            onSelect: () => void exportRisuCard('json'),
+          },
+          'divider',
+          {
+            label: '새 카드',
+            disabled: busy,
+            onSelect: () => void createNewRisuCard(),
+          },
+          {
+            label: '다른 카드 열기',
+            disabled: busy,
+            onSelect: () => void openRisuCardFromDialog(),
+          },
+          'divider',
+          {
+            label: '카드 닫기',
+            danger: true,
+            onSelect: () => void onCloseCard(),
+          },
+        ]}
+      />
     </div>
   );
 }
