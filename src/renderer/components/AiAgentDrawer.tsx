@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { AGENT_PROMPT_STYLE_OPTIONS } from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
 import type {
   AgentMessage,
+  AgentPromptStyle,
   AgentToolStep,
   McpActivityKind,
   RisuCardAttachment,
@@ -440,6 +442,39 @@ export function AiAgentDrawer() {
             {totalTokens.toLocaleString()} tok
           </small>
         )}
+      </div>
+
+      <div className="ai-style-strip" aria-label="프롬프트 자연어 제어">
+        <label title="캐릭터 프롬프트 자연어 제어">
+          <span>캐릭터</span>
+          <select
+            value={agent.characterPromptStyle}
+            onChange={(event) =>
+              patchAgent({ characterPromptStyle: event.target.value as AgentPromptStyle })
+            }
+          >
+            {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.shortLabel}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label title="씬 프롬프트 자연어 제어">
+          <span>씬</span>
+          <select
+            value={agent.scenePromptStyle}
+            onChange={(event) =>
+              patchAgent({ scenePromptStyle: event.target.value as AgentPromptStyle })
+            }
+          >
+            {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.shortLabel}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {attachedCard && (

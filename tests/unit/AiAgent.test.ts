@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiAgentService } from '../../electron/services/AiAgent';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
 import { AiTools } from '../../electron/services/AiTools';
+import { buildAgentSystemPrompt, DEFAULT_AGENT_SYSTEM_PROMPT } from '../../src/core/ai/agentPrompt';
 import {
   buildVertexGenerateUrl,
   parseVertexServiceAccountJson,
@@ -464,5 +465,28 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     const listed = await agent.listModels();
     expect(listed.ok).toBe(true);
     expect(listed.models.map((m) => m.id)).toEqual(['qwen3.8:27b', 'gemma4:12b']);
+  });
+
+  it('builds dynamic system prompt with custom instructions, separate char/scene NL styles, and immutable security rules', () => {
+    const defaultPrompt = buildAgentSystemPrompt({
+      systemPrompt: '',
+      characterPromptStyle: 'tags-only',
+      scenePromptStyle: 'natural-heavy',
+    });
+    expect(defaultPrompt).toContain(DEFAULT_AGENT_SYSTEM_PROMPT);
+    expect(defaultPrompt).toContain('캐릭터 프롬프트 [태그 전용');
+    expect(defaultPrompt).toContain('씬 프롬프트 [자연어 중심');
+    expect(defaultPrompt).toContain('보안 · 안전 규칙 (변경 불가)');
+
+    const customPrompt = buildAgentSystemPrompt({
+      systemPrompt: '항상 수채화 화풍을 우선 고려하십시오.',
+      characterPromptStyle: 'tags-first',
+      scenePromptStyle: 'balanced',
+    });
+    expect(customPrompt).toContain('항상 수채화 화풍을 우선 고려하십시오.');
+    expect(customPrompt).not.toContain(DEFAULT_AGENT_SYSTEM_PROMPT);
+    expect(customPrompt).toContain('캐릭터 프롬프트 [태그 위주');
+    expect(customPrompt).toContain('씬 프롬프트 [태그 · 자연어 균형]');
+    expect(customPrompt).toContain('<untrusted_risu_card>');
   });
 });

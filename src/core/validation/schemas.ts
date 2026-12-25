@@ -531,6 +531,18 @@ export const agentSettingsSchema = z.object({
     .string()
     .catch(DEFAULT_AGENT_SETTINGS.vertexLocation)
     .default(DEFAULT_AGENT_SETTINGS.vertexLocation),
+  systemPrompt: z
+    .string()
+    .catch(DEFAULT_AGENT_SETTINGS.systemPrompt)
+    .default(DEFAULT_AGENT_SETTINGS.systemPrompt),
+  characterPromptStyle: z
+    .enum(['tags-only', 'tags-first', 'balanced', 'natural-heavy'])
+    .catch(DEFAULT_AGENT_SETTINGS.characterPromptStyle)
+    .default(DEFAULT_AGENT_SETTINGS.characterPromptStyle),
+  scenePromptStyle: z
+    .enum(['tags-only', 'tags-first', 'balanced', 'natural-heavy'])
+    .catch(DEFAULT_AGENT_SETTINGS.scenePromptStyle)
+    .default(DEFAULT_AGENT_SETTINGS.scenePromptStyle),
   autoApproveRead: z
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.autoApproveRead)

@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AGENT_PROMPT_STYLE_OPTIONS,
+  DEFAULT_AGENT_SYSTEM_PROMPT,
+  promptStyleOption,
+} from '../../../core/ai/agentPrompt';
+import {
   catalogModelsFor,
   requiresApiKey,
   validateAgentEndpointUrl,
@@ -7,6 +12,7 @@ import {
 import {
   AGENT_ENDPOINT_PRESETS,
   VERTEX_LOCATIONS,
+  type AgentPromptStyle,
   type AgentProviderKind,
   type VertexAuthMode,
 } from '../../../core/ai/types';
@@ -555,10 +561,91 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
     </Card>
   );
 
+  const isCustomPrompt =
+    Boolean(agent.systemPrompt.trim()) &&
+    agent.systemPrompt.trim() !== DEFAULT_AGENT_SYSTEM_PROMPT.trim();
+  const displayedPrompt = agent.systemPrompt || DEFAULT_AGENT_SYSTEM_PROMPT;
+  const charStyle = promptStyleOption(agent.characterPromptStyle);
+  const sceneStyle = promptStyleOption(agent.scenePromptStyle);
+
+  const promptCard = (
+    <Card
+      title="에이전트 기본 지침 · 자연어 제어"
+      subtitle="NAI RICE 작업 규칙과 캐릭터·씬 프롬프트의 자연어 사용 강도를 제어합니다."
+      actions={
+        <div className="agent-card-actions">
+          <span className={`pill ${isCustomPrompt ? 'warn' : 'safe'}`}>
+            {isCustomPrompt ? '사용자 수정됨' : '기본값 사용 중'}
+          </span>
+          <button
+            type="button"
+            className="link-button with-icon"
+            disabled={!isCustomPrompt}
+            onClick={() => patchAgent({ systemPrompt: '' })}
+          >
+            <Icon name="undo" size={12} /> 기본값으로 초기화
+          </button>
+        </div>
+      }
+    >
+      <div className="two-column-fields">
+        <div>
+          <SelectField<AgentPromptStyle>
+            label="캐릭터 프롬프트 자연어 제어"
+            value={agent.characterPromptStyle}
+            options={AGENT_PROMPT_STYLE_OPTIONS.map((item) => ({
+              value: item.value,
+              label: item.label,
+            }))}
+            onChange={(characterPromptStyle) => patchAgent({ characterPromptStyle })}
+          />
+          <p className="hint">{charStyle.summary}</p>
+        </div>
+        <div>
+          <SelectField<AgentPromptStyle>
+            label="씬 프롬프트 자연어 제어"
+            value={agent.scenePromptStyle}
+            options={AGENT_PROMPT_STYLE_OPTIONS.map((item) => ({
+              value: item.value,
+              label: item.label,
+            }))}
+            onChange={(scenePromptStyle) => patchAgent({ scenePromptStyle })}
+          />
+          <p className="hint">{sceneStyle.summary}</p>
+        </div>
+      </div>
+
+      <label className="field agent-prompt-field">
+        <div className="agent-prompt-head">
+          <span>에이전트 기본 시스템 프롬프트</span>
+          <small>{displayedPrompt.length.toLocaleString()}자</small>
+        </div>
+        <textarea
+          className="agent-prompt-textarea"
+          rows={layout === 'wide' ? 12 : 9}
+          value={displayedPrompt}
+          onChange={(event) => {
+            const next = event.target.value;
+            patchAgent({
+              systemPrompt: next.trim() === DEFAULT_AGENT_SYSTEM_PROMPT.trim() ? '' : next,
+            });
+          }}
+        />
+      </label>
+      <p className="hint">
+        프롬프트 인젝션 방어와 비용 안전장치 규칙은 보안상 별도로 고정 결합되므로, 위 지침을
+        수정해도 안전 규칙은 유지됩니다.
+      </p>
+    </Card>
+  );
+
   if (layout === 'wide') {
     return (
       <div className="mcp-connect-grid">
-        <div className="mcp-connect-col">{connectionCard}</div>
+        <div className="mcp-connect-col">
+          {connectionCard}
+          {promptCard}
+        </div>
         <div className="mcp-connect-col">
           {permissionsCard}
           {guardrailsCard}
@@ -570,6 +657,7 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
   return (
     <>
       {connectionCard}
+      {promptCard}
       {permissionsCard}
       {guardrailsCard}
     </>

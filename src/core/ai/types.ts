@@ -2,6 +2,8 @@ export type AgentProviderKind = 'openai-compat' | 'gemini' | 'vertex' | 'anthrop
 
 export type VertexAuthMode = 'service-account' | 'api-key';
 
+export type AgentPromptStyle = 'tags-only' | 'tags-first' | 'balanced' | 'natural-heavy';
+
 export type AgentTrustLevel = 'local' | 'cloud-paid' | 'cloud-caution';
 
 export type AgentSettings = {
@@ -15,6 +17,12 @@ export type AgentSettings = {
   vertexProject: string;
   /** Vertex AI 리전 (기본 global) */
   vertexLocation: string;
+  /** 비어 있으면 앱 기본 지침(DEFAULT_AGENT_SYSTEM_PROMPT)을 사용한다. */
+  systemPrompt: string;
+  /** 캐릭터 프롬프트 작성 시 자연어 사용 강도 */
+  characterPromptStyle: AgentPromptStyle;
+  /** 씬 프롬프트 작성 시 자연어 사용 강도 */
+  scenePromptStyle: AgentPromptStyle;
   /** 읽기 전용 도구 자동 승인 */
   autoApproveRead: boolean;
   /** 라이브러리 쓰기 도구 허용 (외부 MCP와 별도 제어) */
@@ -38,6 +46,9 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   vertexAuthMode: 'service-account',
   vertexProject: '',
   vertexLocation: 'global',
+  systemPrompt: '',
+  characterPromptStyle: 'tags-first',
+  scenePromptStyle: 'tags-first',
   autoApproveRead: true,
   allowWrite: true,
   allowGenerate: true,

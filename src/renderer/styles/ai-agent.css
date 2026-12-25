@@ -133,6 +133,64 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ai-style-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-1);
+  font-size: 11px;
+}
+.ai-style-strip label {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+.ai-style-strip select {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.agent-prompt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.agent-prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.agent-prompt-head small {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.agent-prompt-textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-0);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.agent-prompt-textarea:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}
+
 .ai-risu-card-bar {
   flex: none;
   display: flex;
