@@ -533,9 +533,10 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
       const response = await fetch('/api/auth/sessions', { credentials: 'same-origin' });
       if (!response.ok) throw new Error('접속 정보를 불러오지 못했습니다.');
       return (await response.json()) as {
-        mode?: 'tailscale' | 'password';
+        mode?: 'tailscale' | 'password' | 'proxy';
         sessions: number;
         tailscaleUser?: string;
+        proxyUser?: string;
       };
     },
     changePassword: (currentPassword, newPassword) =>

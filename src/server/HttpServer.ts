@@ -156,6 +156,24 @@ function isLoopbackAddress(address: string | undefined): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 
+export function isPrivateOrLoopbackAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  const cleaned = address.startsWith('::ffff:') ? address.slice(7) : address;
+  if (cleaned === '::1') return true;
+  const lower = cleaned.toLowerCase();
+  if (lower.startsWith('fc') || lower.startsWith('fd') || /^fe[89ab]/.test(lower)) return true;
+  const parts = cleaned.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts;
+  if (a === 127 || a === 10) return true;
+  if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true;
+  return false;
+}
+
 function asObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return value as Record<string, unknown>;
@@ -262,22 +280,43 @@ export class WebHttpServer {
     }
   }
 
-  private resolveTailscaleUser(req: IncomingMessage): string | undefined {
+  private resolveExternalUser(
+    req: IncomingMessage,
+  ): { kind: 'tailscale' | 'proxy'; user: string } | undefined {
     if (!this.options.trustProxy) return undefined;
-    const header = firstHeaderValue(req.headers['tailscale-user-login']);
-    return this.options.services.auth.authenticateTailscaleHeader(
-      header,
-      isLoopbackAddress(req.socket.remoteAddress),
-    );
+    const { auth } = this.options.services;
+    if (auth.mode === 'tailscale') {
+      const header = firstHeaderValue(req.headers['tailscale-user-login']);
+      const user = auth.authenticateTailscaleHeader(
+        header,
+        isLoopbackAddress(req.socket.remoteAddress),
+      );
+      return user ? { kind: 'tailscale', user } : undefined;
+    }
+    if (auth.mode === 'proxy' && auth.proxyUserHeader) {
+      const header = firstHeaderValue(req.headers[auth.proxyUserHeader]);
+      const user = auth.authenticateProxyHeader(
+        header,
+        isPrivateOrLoopbackAddress(req.socket.remoteAddress),
+      );
+      return user ? { kind: 'proxy', user } : undefined;
+    }
+    return undefined;
   }
 
   private requireAuth(req: IncomingMessage): string {
-    const tailscaleUser = this.resolveTailscaleUser(req);
-    if (tailscaleUser) return `tailscale:${tailscaleUser}`;
+    const external = this.resolveExternalUser(req);
+    if (external) return `${external.kind}:${external.user}`;
     if (this.options.services.auth.mode === 'tailscale') {
       throw new HttpError(
         401,
         'Tailscale 인증 정보를 확인할 수 없습니다. Tailscale HTTPS 주소로 접속하십시오.',
+      );
+    }
+    if (this.options.services.auth.mode === 'proxy') {
+      throw new HttpError(
+        401,
+        '리버스 프록시 인증 헤더를 확인할 수 없습니다. 인증이 설정된 HTTPS 리버스 프록시를 통해 접속하십시오.',
       );
     }
     const sid = this.options.services.auth.validateSession(req.headers.cookie);
@@ -336,13 +375,16 @@ export class WebHttpServer {
     const { auth, library, exporter, tokenizers, transfers } = this.options.services;
 
     if (pathname === '/api/auth/status' && method === 'GET') {
-      sendJson(res, 200, auth.status(req.headers.cookie, this.resolveTailscaleUser(req)));
+      sendJson(res, 200, auth.status(req.headers.cookie, this.resolveExternalUser(req)));
       return;
     }
 
     if (pathname === '/api/auth/setup' && method === 'POST') {
-      if (auth.mode === 'tailscale') {
-        throw new HttpError(400, 'Tailscale 단독 인증 모드에서는 비밀번호를 설정하지 않습니다.');
+      if (auth.mode !== 'password') {
+        throw new HttpError(
+          400,
+          '외부 인증(Tailscale/프록시) 모드에서는 비밀번호를 설정하지 않습니다.',
+        );
       }
       const body = asObject(await readJsonBody(req, 4096));
       if (typeof body.password !== 'string') throw new HttpError(400, '비밀번호를 입력하십시오.');
@@ -352,10 +394,10 @@ export class WebHttpServer {
     }
 
     if (pathname === '/api/auth/login' && method === 'POST') {
-      if (auth.mode === 'tailscale') {
+      if (auth.mode !== 'password') {
         throw new HttpError(
           400,
-          'Tailscale 단독 인증 모드에서는 비밀번호 로그인을 사용하지 않습니다.',
+          '외부 인증(Tailscale/프록시) 모드에서는 비밀번호 로그인을 사용하지 않습니다.',
         );
       }
       const body = asObject(await readJsonBody(req, 4096));
@@ -404,18 +446,22 @@ export class WebHttpServer {
     const sid = this.requireAuth(req);
 
     if (pathname === '/api/auth/sessions' && method === 'GET') {
-      const tailscaleUser = this.resolveTailscaleUser(req);
+      const external = this.resolveExternalUser(req);
       sendJson(res, 200, {
         mode: auth.mode,
         sessions: auth.sessionCount(),
-        ...(tailscaleUser ? { tailscaleUser } : {}),
+        ...(external?.kind === 'tailscale' ? { tailscaleUser: external.user } : {}),
+        ...(external?.kind === 'proxy' ? { proxyUser: external.user } : {}),
       });
       return;
     }
 
     if (pathname === '/api/auth/password' && method === 'POST') {
-      if (auth.mode === 'tailscale') {
-        throw new HttpError(400, 'Tailscale 단독 인증 모드에서는 비밀번호를 사용하지 않습니다.');
+      if (auth.mode !== 'password') {
+        throw new HttpError(
+          400,
+          '외부 인증(Tailscale/프록시) 모드에서는 비밀번호를 사용하지 않습니다.',
+        );
       }
       const body = asObject(await readJsonBody(req, 4096));
       if (typeof body.currentPassword !== 'string' || typeof body.newPassword !== 'string') {

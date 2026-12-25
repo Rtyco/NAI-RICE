@@ -53,6 +53,8 @@ export type ServerBootOptions = {
   trustProxy?: boolean;
   authMode?: WebAuthMode;
   allowedTailscaleUser?: string;
+  proxyUserHeader?: string;
+  allowedUser?: string;
   version?: string;
 };
 
@@ -129,6 +131,8 @@ export async function createWebServer(options: ServerBootOptions) {
     secureCookie: options.secureCookie ?? true,
     authMode: options.authMode ?? 'password',
     allowedTailscaleUser: options.allowedTailscaleUser,
+    proxyUserHeader: options.proxyUserHeader,
+    allowedUser: options.allowedUser,
   });
   const transfers = new TransferStore();
   const librarySync = new LibrarySync(
@@ -192,8 +196,9 @@ async function main(): Promise<void> {
   const host = process.env.NAI_RICE_HOST ?? '127.0.0.1';
   const port = Number(process.env.NAI_RICE_PORT ?? 38471);
   const insecureLoopback = process.env.NAI_RICE_INSECURE_LOOPBACK === '1';
+  const rawAuthMode = process.env.NAI_RICE_AUTH_MODE?.trim().toLowerCase();
   const authMode: WebAuthMode =
-    process.env.NAI_RICE_AUTH_MODE === 'tailscale' ? 'tailscale' : 'password';
+    rawAuthMode === 'tailscale' ? 'tailscale' : rawAuthMode === 'proxy' ? 'proxy' : 'password';
 
   if (insecureLoopback && host !== '127.0.0.1' && host !== '::1') {
     throw new Error('NAI_RICE_INSECURE_LOOPBACK=1은 127.0.0.1 바인딩에서만 허용됩니다.');
@@ -211,6 +216,9 @@ async function main(): Promise<void> {
     trustProxy: process.env.NAI_RICE_TRUST_PROXY !== '0',
     authMode,
     allowedTailscaleUser: process.env.NAI_RICE_TAILSCALE_USER || undefined,
+    proxyUserHeader: process.env.NAI_RICE_PROXY_USER_HEADER || undefined,
+    allowedUser:
+      process.env.NAI_RICE_ALLOWED_USER || process.env.NAI_RICE_TAILSCALE_USER || undefined,
   });
 
   process.stdout.write(

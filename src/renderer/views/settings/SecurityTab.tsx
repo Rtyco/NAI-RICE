@@ -4,8 +4,8 @@ import { appApi } from '../../desktop';
 import { run, toast } from '../../store';
 
 export function SecurityTab() {
-  const [mode, setMode] = useState<'tailscale' | 'password'>('password');
-  const [tailscaleUser, setTailscaleUser] = useState<string>();
+  const [mode, setMode] = useState<'tailscale' | 'password' | 'proxy'>('password');
+  const [externalUser, setExternalUser] = useState<string>();
   const [sessions, setSessions] = useState<number>();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -15,8 +15,10 @@ export function SecurityTab() {
     void appApi()
       .authSessionInfo?.()
       .then((info) => {
-        setMode(info.mode === 'tailscale' ? 'tailscale' : 'password');
-        setTailscaleUser(info.tailscaleUser);
+        setMode(
+          info.mode === 'tailscale' ? 'tailscale' : info.mode === 'proxy' ? 'proxy' : 'password',
+        );
+        setExternalUser(info.tailscaleUser ?? info.proxyUser);
         setSessions(info.sessions);
       })
       .catch(() => undefined);
@@ -40,17 +42,19 @@ export function SecurityTab() {
     });
   };
 
-  if (mode === 'tailscale') {
+  if (mode === 'tailscale' || mode === 'proxy') {
     return (
-      <Card title="Tailscale 인증">
+      <Card title={mode === 'proxy' ? '리버스 프록시 인증' : 'Tailscale 인증'}>
         <div className="storage-line">
           <span>
-            인증 계정 <b>{tailscaleUser ?? 'Tailscale 기기'}</b>
+            인증 계정{' '}
+            <b>{externalUser ?? (mode === 'proxy' ? '프록시 사용자' : 'Tailscale 기기')}</b>
           </span>
         </div>
         <p className="hint">
-          Tailscale 계정 인증으로 접속 중입니다. 추가 앱 비밀번호를 켜려면 PC 앱의 프로그램 설정 ›
-          모바일 · Docker에서 인증 방식을 변경하십시오.
+          {mode === 'proxy'
+            ? '앞단 HTTPS 리버스 프록시의 인증 헤더로 접속 중입니다.'
+            : 'Tailscale 계정 인증으로 접속 중입니다. 추가 앱 비밀번호를 켜려면 PC 앱의 프로그램 설정 › 모바일 · Docker에서 인증 방식을 변경하십시오.'}
         </p>
       </Card>
     );

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, promises as fs, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { atomicWrite } from '../../electron/services/fsUtils';
 
-export type WebAuthMode = 'tailscale' | 'password';
+export type WebAuthMode = 'tailscale' | 'password' | 'proxy';
 
 const MIN_PASSWORD_LENGTH = 4;
 const SCRYPT_KEY_BYTES = 64;
@@ -34,6 +34,7 @@ export type AuthStatus = {
   initialized: boolean;
   authenticated: boolean;
   tailscaleUser?: string;
+  proxyUser?: string;
   lockedUntil?: string;
   sessions?: number;
 };
@@ -49,7 +50,34 @@ export type AuthManagerOptions = {
   secureCookie?: boolean;
   authMode?: WebAuthMode;
   allowedTailscaleUser?: string;
+  /** `proxy` 모드에서 리버스 프록시가 주입하는 인증 사용자 헤더 이름(예: `Remote-User`). */
+  proxyUserHeader?: string;
+  /** `tailscale`·`proxy` 모드에서 허용할 특정 사용자(선택, 대소문자 무시). */
+  allowedUser?: string;
 };
+
+const FORBIDDEN_PROXY_HEADERS = new Set([
+  'host',
+  'user-agent',
+  'accept',
+  'accept-language',
+  'accept-encoding',
+  'cookie',
+  'origin',
+  'referer',
+  'connection',
+  'content-type',
+  'content-length',
+]);
+
+export function normalizeProxyUserHeader(header: string | undefined): string | undefined {
+  const normalized = header?.trim().toLowerCase();
+  if (!normalized) return undefined;
+  if (!/^[a-z0-9-]+$/.test(normalized) || FORBIDDEN_PROXY_HEADERS.has(normalized)) {
+    throw new Error(`프록시 인증 헤더 이름(${header})이 올바르지 않습니다.`);
+  }
+  return normalized;
+}
 
 function hashPassword(password: string, saltHex: string): Buffer {
   return scryptSync(password, Buffer.from(saltHex, 'hex'), SCRYPT_KEY_BYTES);
@@ -84,7 +112,8 @@ export class AuthManager {
   private readonly sessionsPath: string;
   private readonly secureCookie: boolean;
   readonly mode: WebAuthMode;
-  private readonly allowedTailscaleUser?: string;
+  readonly proxyUserHeader?: string;
+  private readonly allowedUser?: string;
   readonly cookieName: string;
   private stored?: StoredAuth;
   private loadedFromFile = false;
@@ -99,7 +128,9 @@ export class AuthManager {
     this.sessionsPath = path.join(options.stateDir, 'sessions.json');
     this.secureCookie = options.secureCookie ?? true;
     this.mode = options.authMode ?? 'password';
-    this.allowedTailscaleUser = options.allowedTailscaleUser?.trim().toLowerCase() || undefined;
+    this.proxyUserHeader = normalizeProxyUserHeader(options.proxyUserHeader);
+    this.allowedUser =
+      (options.allowedUser ?? options.allowedTailscaleUser)?.trim().toLowerCase() || undefined;
     this.cookieName = this.secureCookie ? '__Host-nairice_sid' : 'nairice_sid';
     this.loadSync(options.passwordFile);
   }
@@ -185,7 +216,20 @@ export class AuthManager {
     if (this.mode !== 'tailscale' || !fromLoopback) return undefined;
     const normalized = userLogin?.trim();
     if (!normalized) return undefined;
-    if (this.allowedTailscaleUser && normalized.toLowerCase() !== this.allowedTailscaleUser) {
+    if (this.allowedUser && normalized.toLowerCase() !== this.allowedUser) {
+      return undefined;
+    }
+    return normalized;
+  }
+
+  authenticateProxyHeader(
+    userLogin: string | undefined,
+    fromTrustedNetwork: boolean,
+  ): string | undefined {
+    if (this.mode !== 'proxy' || !this.proxyUserHeader || !fromTrustedNetwork) return undefined;
+    const normalized = userLogin?.trim();
+    if (!normalized) return undefined;
+    if (this.allowedUser && normalized.toLowerCase() !== this.allowedUser) {
       return undefined;
     }
     return normalized;
@@ -236,14 +280,27 @@ export class AuthManager {
     return sid;
   }
 
-  status(cookieHeader: string | undefined, tailscaleUser?: string): AuthStatus {
+  status(
+    cookieHeader: string | undefined,
+    externalUser?: { kind: 'tailscale' | 'proxy'; user: string },
+  ): AuthStatus {
     this.syncExternalReset();
     if (this.mode === 'tailscale') {
+      const tailscaleUser = externalUser?.kind === 'tailscale' ? externalUser.user : undefined;
       return {
         mode: 'tailscale',
         initialized: true,
         authenticated: Boolean(tailscaleUser),
         ...(tailscaleUser ? { tailscaleUser } : {}),
+      };
+    }
+    if (this.mode === 'proxy') {
+      const proxyUser = externalUser?.kind === 'proxy' ? externalUser.user : undefined;
+      return {
+        mode: 'proxy',
+        initialized: true,
+        authenticated: Boolean(proxyUser),
+        ...(proxyUser ? { proxyUser } : {}),
       };
     }
     const now = Date.now();

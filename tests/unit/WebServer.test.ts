@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { normalizeProxyUserHeader } from '../../src/server/AuthManager';
+import { isPrivateOrLoopbackAddress } from '../../src/server/HttpServer';
 import { createWebServer } from '../../src/server/index';
 import { NodeAesCipher } from '../../src/server/NodeAesCipher';
 import { ServerShell } from '../../src/server/ServerShell';
@@ -302,6 +304,64 @@ describe('WebHttpServer security & RPC', () => {
     ).json()) as { initialized: boolean; authenticated: boolean };
     expect(statusAfterReset.initialized).toBe(false);
     expect(statusAfterReset.authenticated).toBe(false);
+  });
+
+  it('supports reverse proxy header auth (Authelia / Cloudflare Access) with fail-closed validation', async () => {
+    expect(normalizeProxyUserHeader('Remote-User')).toBe('remote-user');
+    expect(() => normalizeProxyUserHeader('User-Agent')).toThrow();
+    expect(() => normalizeProxyUserHeader('bad header!')).toThrow();
+    expect(isPrivateOrLoopbackAddress('127.0.0.1')).toBe(true);
+    expect(isPrivateOrLoopbackAddress('::ffff:172.18.0.1')).toBe(true);
+    expect(isPrivateOrLoopbackAddress('192.168.1.10')).toBe(true);
+    expect(isPrivateOrLoopbackAddress('8.8.8.8')).toBe(false);
+
+    const { baseUrl } = await bootTestServer({
+      trustProxy: true,
+      authMode: 'proxy',
+      proxyUserHeader: 'Cf-Access-Authenticated-User-Email',
+      allowedUser: 'admin@example.com',
+    });
+
+    // Missing header fails closed with 401.
+    const noHeader = await fetch(`${baseUrl}/api/rpc/app:version`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: '{}',
+    });
+    expect(noHeader.status).toBe(401);
+
+    // Non-matching user rejected.
+    const wrongUser = await fetch(`${baseUrl}/api/rpc/app:version`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        'Cf-Access-Authenticated-User-Email': 'guest@example.com',
+      },
+      body: '{}',
+    });
+    expect(wrongUser.status).toBe(401);
+
+    // Valid proxy user authenticates cleanly and reports proxy mode.
+    const statusRes = await fetch(`${baseUrl}/api/auth/status`, {
+      headers: { 'Cf-Access-Authenticated-User-Email': 'ADMIN@example.com' },
+    });
+    expect(await statusRes.json()).toEqual({
+      mode: 'proxy',
+      initialized: true,
+      authenticated: true,
+      proxyUser: 'ADMIN@example.com',
+    });
+    const okRpc = await fetch(`${baseUrl}/api/rpc/app:version`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        'Cf-Access-Authenticated-User-Email': 'admin@example.com',
+      },
+      body: '{}',
+    });
+    expect(okRpc.status).toBe(200);
   });
 
   it('supports revision conflict detection, blocks raw import paths, and serves one-time downloads', async () => {

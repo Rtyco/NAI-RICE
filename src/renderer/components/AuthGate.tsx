@@ -3,9 +3,11 @@ import App from '../App';
 import { resetWorkspaceSession } from '../store';
 import { createWebApi } from '../webApi';
 
+type AuthMode = 'tailscale' | 'password' | 'proxy';
+
 type AuthState = {
   loading: boolean;
-  mode: 'tailscale' | 'password';
+  mode: AuthMode;
   initialized: boolean;
   authenticated: boolean;
   error?: string;
@@ -42,11 +44,12 @@ export function WebBootstrap() {
     try {
       const response = await fetch('/api/auth/status', { credentials: 'same-origin' });
       const data = (await response.json()) as {
-        mode?: 'tailscale' | 'password';
+        mode?: AuthMode;
         initialized?: boolean;
         authenticated?: boolean;
       };
-      const mode = data.mode === 'tailscale' ? 'tailscale' : 'password';
+      const mode: AuthMode =
+        data.mode === 'tailscale' ? 'tailscale' : data.mode === 'proxy' ? 'proxy' : 'password';
       if (data.authenticated) attachApi();
       setState({
         loading: false,
@@ -71,7 +74,7 @@ export function WebBootstrap() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting || state.mode === 'tailscale') return;
+    if (submitting || state.mode !== 'password') return;
     if (!state.initialized && password !== confirm) {
       setState((current) => ({ ...current, error: '비밀번호 확인이 일치하지 않습니다.' }));
       return;
@@ -119,11 +122,12 @@ export function WebBootstrap() {
         <h1>NAI RICE</h1>
         {state.loading ? (
           <p className="hint">접속 상태를 확인하는 중…</p>
-        ) : state.mode === 'tailscale' ? (
+        ) : state.mode !== 'password' ? (
           <>
             <p className="field-error">
-              Tailscale 인증 정보를 확인할 수 없습니다. 승인된 기기에서 Tailscale HTTPS 주소로
-              접속하거나 PC 앱의 프로그램 설정 › 모바일 · Docker에서 인증 방식을 변경하십시오.
+              {state.mode === 'proxy'
+                ? '리버스 프록시 인증 헤더를 확인할 수 없습니다. 인증이 설정된 HTTPS 리버스 프록시를 통해 접속하고 NAI_RICE_PROXY_USER_HEADER 설정을 확인하십시오.'
+                : 'Tailscale 인증 정보를 확인할 수 없습니다. 승인된 기기에서 Tailscale HTTPS 주소로 접속하거나 PC 앱의 프로그램 설정 › 모바일 · Docker에서 인증 방식을 변경하십시오.'}
             </p>
             <button type="button" className="accent auth-submit" onClick={() => void checkStatus()}>
               다시 확인

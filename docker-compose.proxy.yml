@@ -1,0 +1,36 @@
+# 자체 HTTPS 리버스 프록시(Caddy, Nginx, Traefik + Authelia, Cloudflare Access 등) 뒤에서 실행하는 구성
+# 실행: docker compose -f docker-compose.proxy.yml up -d --build
+# 반드시 인증을 거는 HTTPS 리버스 프록시 뒤에 두고, 38471 포트를 인터넷에 직접 공개하지 마십시오.
+# 호스트의 127.0.0.1에만 바인딩되므로 같은 PC/서버의 리버스 프록시에서 http://127.0.0.1:38471 로 전달하십시오.
+
+services:
+  nai-rice:
+    build: .
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${NAI_RICE_PROXY_PORT:-38471}:38471'
+    user: '1000:1000'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:size=512m,noexec,nosuid,nodev
+    environment:
+      - NAI_RICE_HOST=0.0.0.0
+      - NAI_RICE_PORT=38471
+      - NAI_RICE_TRUST_PROXY=1
+      - NAI_RICE_WORKSPACE_DIR=/data/workspace
+      - NAI_RICE_STATE_DIR=/data/state
+      - NAI_RICE_RENDERER_DIR=/app/dist-renderer
+      # 기본값은 안전한 앱 비밀번호(password) 모드입니다.
+      # Authelia/Cloudflare Access/Basic Auth 등 프록시가 인증 헤더를 주입할 때만 proxy로 바꾸십시오.
+      - NAI_RICE_AUTH_MODE=${NAI_RICE_AUTH_MODE:-password}
+      - NAI_RICE_PROXY_USER_HEADER=${NAI_RICE_PROXY_USER_HEADER:-}
+      - NAI_RICE_ALLOWED_USER=${NAI_RICE_ALLOWED_USER:-}
+    volumes:
+      - ${WORKSPACE_DIR:-./docker-data/workspace}:/data/workspace
+      - ${STATE_DIR:-./docker-data/state}:/data/state
