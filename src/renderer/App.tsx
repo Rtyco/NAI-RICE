@@ -216,11 +216,11 @@ function SidebarResizer() {
 
 function AgentDrawerHost({ hasLibrary }: { hasLibrary: boolean }) {
   const open = useLayout(agentDrawerOpenOf) && appCapabilities().mcpAvailable;
-  if (!open || !hasLibrary) return null;
+  if (!hasLibrary || !appCapabilities().mcpAvailable) return null;
   return (
     <>
-      <PanelResizer panel="ai-agent" />
-      <AiAgentDrawer />
+      {open && <PanelResizer panel="ai-agent" />}
+      <AiAgentDrawer open={open} />
     </>
   );
 }

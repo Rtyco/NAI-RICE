@@ -82,7 +82,8 @@
   .prompt-cell > .expand-text-button,
   .scene-slot-head .row-remove,
   .scene-option-head .row-remove,
-  .scene-option-table .row-remove {
+  .scene-option-table .row-remove,
+  .agent-msg-actions {
     opacity: 1;
   }
 }

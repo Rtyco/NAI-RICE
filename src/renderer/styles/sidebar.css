@@ -285,10 +285,10 @@
 
 /* ── 사이드바 ────────────────────────────────── */
 .app-shell.sidebar-icons {
-  grid-template-columns: 60px minmax(0, 1fr);
+  --sidebar-track: 60px;
 }
 .app-shell.sidebar-hidden {
-  grid-template-columns: 0 minmax(0, 1fr);
+  --sidebar-track: 0px;
 }
 .app-shell.sidebar-hidden > .sidebar {
   display: none;

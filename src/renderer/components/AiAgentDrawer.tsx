@@ -688,7 +688,7 @@ function MessageItem({
   );
 }
 
-export function AiAgentDrawer() {
+export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const agent = useStore((state) => state.library?.settings.agent);
   const library = useStore((state) => state.library);
   const view = useStore((state) => state.view);
@@ -973,10 +973,14 @@ export function AiAgentDrawer() {
       ]
     : [];
 
+  const shownPopover = open ? openPopover : 'none';
+
   return (
     <aside
-      className={`ai-agent-drawer ${dragOver ? 'drag-over' : ''}`}
+      className={`ai-agent-drawer ${open ? 'open' : 'closed'} ${dragOver ? 'drag-over' : ''}`}
       aria-label="AI 에이전트"
+      aria-hidden={!open}
+      inert={!open}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -990,10 +994,10 @@ export function AiAgentDrawer() {
         <div className="header-spacer" />
         <button
           type="button"
-          className={`icon-button ${openPopover === 'history' ? 'active' : ''}`}
+          className={`icon-button ${shownPopover === 'history' ? 'active' : ''}`}
           title="대화 기록"
           aria-label="대화 기록"
-          aria-expanded={openPopover === 'history'}
+          aria-expanded={shownPopover === 'history'}
           onClick={() => togglePopover('history')}
         >
           <Icon name="history" size={14} />
@@ -1028,7 +1032,7 @@ export function AiAgentDrawer() {
         </button>
       </header>
 
-      {openPopover === 'history' && (
+      {shownPopover === 'history' && (
         <AgentSessionMenu
           sessions={sessions}
           running={session.running}
@@ -1056,8 +1060,8 @@ export function AiAgentDrawer() {
         </label>
         <button
           type="button"
-          className={`ai-style-trigger ${openPopover === 'style' ? 'active' : ''}`}
-          aria-expanded={openPopover === 'style'}
+          className={`ai-style-trigger ${shownPopover === 'style' ? 'active' : ''}`}
+          aria-expanded={shownPopover === 'style'}
           title={`자연어 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel}`}
           onClick={() => togglePopover('style')}
         >
@@ -1065,7 +1069,7 @@ export function AiAgentDrawer() {
         </button>
       </div>
 
-      {openPopover === 'style' && (
+      {shownPopover === 'style' && (
         <div className="ai-style-popover" role="group" aria-label="자연어 제어">
           <label>
             <span>캐릭터</span>
@@ -1104,7 +1108,7 @@ export function AiAgentDrawer() {
         metrics={session.metrics}
         running={session.running}
         hasConversation={(session.conversationTurns ?? 0) > 0}
-        open={openPopover === 'metrics'}
+        open={shownPopover === 'metrics'}
         onToggle={() => togglePopover('metrics')}
       />
 

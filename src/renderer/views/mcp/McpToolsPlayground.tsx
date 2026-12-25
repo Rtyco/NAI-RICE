@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type {
   McpActivityKind,
   McpSettings,
   McpToolInfo,
   McpToolTestResult,
 } from '../../../core/ai/types';
+import { showContextMenu } from '../../components/contextMenuStore';
 import { Icon } from '../../components/Icon';
 import { mcpApi } from '../../desktop';
 import { useMcpStore } from '../../mcpStore';
@@ -77,75 +78,191 @@ export function McpToolsPlayground() {
   const mcp = useStore((state) => state.library!.settings.mcp);
   const projects = useStore((state) => state.library!.projects);
 
+  const [query, setQuery] = useState('');
   const [pickedName, setPickedName] = useState<string | undefined>(selectedToolName);
-  const activeName = pickedName ?? selectedToolName ?? tools[0]?.name;
-  const activeTool: McpToolInfo | undefined = tools.find((item) => item.name === activeName);
-
   const [testProjectId, setTestProjectId] = useState<string>(projects[0]?.id ?? '');
   const [testSection, setTestSection] = useState<string>('');
   const [testLimit, setTestLimit] = useState<number>(10);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<McpToolTestResult>();
+  const anchorRef = useRef<string>(undefined);
 
   const patchMcp = (patch: Partial<McpSettings>) =>
     patchSettings((current) => ({ ...current, mcp: { ...current.mcp, ...patch } }));
 
+  const filteredTools = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return tools;
+    return tools.filter(
+      (tool) =>
+        tool.name.toLowerCase().includes(q) ||
+        tool.description.toLowerCase().includes(q) ||
+        KIND_LABEL[tool.kind].includes(q),
+    );
+  }, [tools, query]);
+
   const groups = useMemo(
-    () => [
-      { label: '읽기 전용', items: tools.filter((tool) => tool.kind === 'read') },
-      { label: '쓰기', items: tools.filter((tool) => tool.kind === 'write') },
-      {
-        label: '생성 · 내보내기',
-        items: tools.filter((tool) => tool.kind === 'generate' || tool.kind === 'export'),
-      },
-    ],
-    [tools],
+    () =>
+      [
+        { label: '읽기 전용', items: filteredTools.filter((tool) => tool.kind === 'read') },
+        { label: '쓰기', items: filteredTools.filter((tool) => tool.kind === 'write') },
+        {
+          label: '생성 · 내보내기',
+          items: filteredTools.filter((tool) => tool.kind === 'generate' || tool.kind === 'export'),
+        },
+      ].filter((group) => group.items.length > 0),
+    [filteredTools],
   );
+
+  // 화면 표시 순서(범주별)와 일치하는 가시 목록 — Shift 범위 체크 및 방향키 이동 기준.
+  const visibleOrdered = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+
+  const activeName = pickedName ?? selectedToolName ?? visibleOrdered[0]?.name ?? tools[0]?.name;
+  const activeTool: McpToolInfo | undefined = tools.find((item) => item.name === activeName);
 
   const allowedCount = useMemo(
     () => tools.filter((tool) => !blockStateOf(tool, mcp).blocked).length,
     [tools, mcp],
   );
+  const visibleAllowedCount = useMemo(
+    () => visibleOrdered.filter((tool) => !blockStateOf(tool, mcp).blocked).length,
+    [visibleOrdered, mcp],
+  );
 
-  const toggleToolAllowed = async (tool: McpToolInfo) => {
-    const state = blockStateOf(tool, mcp);
-    if (!state.blocked) {
-      const nextDisabled = [...new Set([...mcp.disabledTools, tool.name])];
-      patchMcp({ disabledTools: nextDisabled });
+  /** 대상 도구 목록을 한꺼번에 허용 또는 차단한다. 상위 범주 권한이 꺼져 있을 때도 대상 외 도구는 유지한다. */
+  const setToolsAllowed = async (targets: McpToolInfo[], allow: boolean) => {
+    if (!targets.length) return;
+    if (!allow) {
+      const nextDisabled = new Set(mcp.disabledTools);
+      for (const tool of targets) nextDisabled.add(tool.name);
+      patchMcp({ disabledTools: [...nextDisabled] });
       return;
     }
 
-    if (state.risu) {
+    const targetNames = new Set(targets.map((tool) => tool.name));
+    const needsRisuUnlock = targets.some((tool) => blockStateOf(tool, mcp).risu);
+    if (needsRisuUnlock) {
       const ok = await confirmRisuCardAiWarning({ channel: 'mcp', force: true });
       if (!ok) return;
     }
 
-    // 상위 권한이 꺼져 있던 도구를 개별 해제할 때는 같은 범주의 나머지 도구가 의도치 않게 열리지 않게 유지한다.
     const nextDisabled = new Set(mcp.disabledTools);
     const patch: Partial<McpSettings> = {};
-    if (state.risu) {
+    if (needsRisuUnlock) {
       patch.allowRisuCardRead = true;
       for (const name of RISU_TOOLS) {
-        if (name !== tool.name) nextDisabled.add(name);
+        if (!targetNames.has(name)) nextDisabled.add(name);
       }
     }
-    if (state.write) {
+    if (targets.some((tool) => blockStateOf(tool, mcp).write)) {
       patch.allowWrite = true;
       for (const item of tools) {
-        if (item.kind === 'write' && item.name !== tool.name) nextDisabled.add(item.name);
+        if (item.kind === 'write' && !targetNames.has(item.name)) nextDisabled.add(item.name);
       }
     }
-    if (state.generate) {
+    if (targets.some((tool) => blockStateOf(tool, mcp).generate)) {
       patch.allowGenerate = true;
     }
-    nextDisabled.delete(tool.name);
+    for (const tool of targets) nextDisabled.delete(tool.name);
     patch.disabledTools = [...nextDisabled];
+    patchMcp(patch);
+  };
+
+  const toggleToolAllowed = async (tool: McpToolInfo, range = false) => {
+    const allow = blockStateOf(tool, mcp).blocked;
+    if (range && anchorRef.current) {
+      const from = visibleOrdered.findIndex((item) => item.name === anchorRef.current);
+      const to = visibleOrdered.findIndex((item) => item.name === tool.name);
+      if (from !== -1 && to !== -1) {
+        anchorRef.current = tool.name;
+        const slice = visibleOrdered.slice(Math.min(from, to), Math.max(from, to) + 1);
+        await setToolsAllowed(slice, allow);
+        return;
+      }
+    }
+    anchorRef.current = tool.name;
+    await setToolsAllowed([tool], allow);
+  };
+
+  const allowOnlyTool = async (tool: McpToolInfo) => {
+    const state = blockStateOf(tool, mcp);
+    if (state.risu) {
+      const ok = await confirmRisuCardAiWarning({ channel: 'mcp', force: true });
+      if (!ok) return;
+    }
+    const patch: Partial<McpSettings> = {
+      disabledTools: tools.filter((item) => item.name !== tool.name).map((item) => item.name),
+    };
+    if (state.risu) patch.allowRisuCardRead = true;
+    if (state.write) patch.allowWrite = true;
+    if (state.generate) patch.allowGenerate = true;
     patchMcp(patch);
   };
 
   const clearIndividualBlocks = () => {
     patchMcp({ disabledTools: [] });
     toast('개별 도구 차단을 모두 해제했습니다.');
+  };
+
+  const selectTool = (name: string) => {
+    setPickedName(name);
+    setResult(undefined);
+  };
+
+  const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!visibleOrdered.length) return;
+    const idx = visibleOrdered.findIndex((item) => item.name === activeTool?.name);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = visibleOrdered[Math.min(visibleOrdered.length - 1, idx + 1)];
+      if (next) selectTool(next.name);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const prev = visibleOrdered[Math.max(0, idx === -1 ? 0 : idx - 1)];
+      if (prev) selectTool(prev.name);
+    } else if (event.key === ' ' && activeTool) {
+      event.preventDefault();
+      void toggleToolAllowed(activeTool, event.shiftKey);
+    }
+  };
+
+  const onRowContextMenu = (event: MouseEvent, tool: McpToolInfo) => {
+    const blocked = blockStateOf(tool, mcp).blocked;
+    showContextMenu(event, [
+      {
+        label: blocked ? '이 도구 차단 해제' : '이 도구 차단',
+        accessKey: 'T',
+        onSelect: () => void toggleToolAllowed(tool),
+      },
+      {
+        label: '이 도구만 허용',
+        accessKey: 'O',
+        onSelect: () => void allowOnlyTool(tool),
+      },
+      'divider',
+      {
+        label: query.trim() ? '표시된 도구 모두 허용' : '모두 허용',
+        accessKey: 'A',
+        disabled: visibleOrdered.length === 0 || visibleAllowedCount === visibleOrdered.length,
+        onSelect: () => void setToolsAllowed(visibleOrdered, true),
+      },
+      {
+        label: query.trim() ? '표시된 도구 모두 차단' : '모두 차단',
+        accessKey: 'D',
+        disabled: visibleAllowedCount === 0,
+        onSelect: () => void setToolsAllowed(visibleOrdered, false),
+      },
+      ...(mcp.disabledTools.length > 0
+        ? [
+            'divider' as const,
+            {
+              label: '개별 차단 모두 해제',
+              accessKey: 'R',
+              onSelect: clearIndividualBlocks,
+            },
+          ]
+        : []),
+    ]);
   };
 
   const runReadTest = async () => {
@@ -193,59 +310,136 @@ export function McpToolsPlayground() {
 
   const params = activeTool ? extractParams(activeTool.inputSchema) : [];
   const activeBlock = activeTool ? blockStateOf(activeTool, mcp) : undefined;
+  const filtering = Boolean(query.trim());
 
   return (
     <div className="mcp-tools-layout">
       <aside className="mcp-tools-catalog" aria-label="MCP 도구 목록">
-        <div className="mcp-catalog-toolbar">
-          <small>
-            허용 {allowedCount}/{tools.length}
-          </small>
-          {mcp.disabledTools.length > 0 && (
-            <button type="button" className="link-button" onClick={clearIndividualBlocks}>
-              개별 차단 해제
-            </button>
+        <div className="mcp-catalog-top">
+          <div className="mcp-catalog-toolbar">
+            <small>
+              {filtering
+                ? `표시 ${visibleAllowedCount}/${visibleOrdered.length} · 전체 ${allowedCount}/${tools.length}`
+                : `허용 ${allowedCount}/${tools.length}`}
+            </small>
+            <div className="mcp-catalog-batch">
+              <button
+                type="button"
+                className="link-button"
+                disabled={
+                  visibleOrdered.length === 0 || visibleAllowedCount === visibleOrdered.length
+                }
+                onClick={() => void setToolsAllowed(visibleOrdered, true)}
+              >
+                모두 허용
+              </button>
+              <button
+                type="button"
+                className="link-button"
+                disabled={visibleAllowedCount === 0}
+                onClick={() => void setToolsAllowed(visibleOrdered, false)}
+              >
+                모두 차단
+              </button>
+              {mcp.disabledTools.length > 0 && (
+                <button
+                  type="button"
+                  className="link-button"
+                  title="개별 차단 해제"
+                  onClick={clearIndividualBlocks}
+                >
+                  초기화
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="mcp-catalog-search">
+            <Icon name="search" size={13} />
+            <input
+              type="search"
+              value={query}
+              placeholder="도구 검색"
+              aria-label="MCP 도구 검색"
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setQuery('');
+                }
+              }}
+            />
+          </div>
+        </div>
+
+        <div
+          className="mcp-catalog-scroll"
+          tabIndex={0}
+          role="listbox"
+          aria-label="MCP 도구"
+          onKeyDown={onListKeyDown}
+        >
+          {groups.length ? (
+            groups.map((group) => (
+              <div key={group.label} className="mcp-catalog-group">
+                <div className="mcp-catalog-head">
+                  <span>{group.label}</span>
+                  <small>{group.items.length}</small>
+                </div>
+                {group.items.map((tool) => {
+                  const block = blockStateOf(tool, mcp);
+                  return (
+                    <div
+                      key={tool.name}
+                      role="option"
+                      aria-selected={activeTool?.name === tool.name}
+                      className={`mcp-catalog-row ${activeTool?.name === tool.name ? 'active' : ''} ${block.blocked ? 'blocked' : ''}`}
+                      onContextMenu={(event) => onRowContextMenu(event, tool)}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!block.blocked}
+                        title={block.blocked ? `${tool.name} 차단 해제` : `${tool.name} 차단`}
+                        aria-label={`${tool.name} MCP 호출 허용`}
+                        onChange={(event) =>
+                          void toggleToolAllowed(
+                            tool,
+                            (event.nativeEvent as Partial<globalThis.PointerEvent>).shiftKey ===
+                              true,
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="mcp-catalog-item"
+                        onClick={() => selectTool(tool.name)}
+                      >
+                        <span className={`mcp-kind-badge kind-${tool.kind}`}>
+                          {KIND_LABEL[tool.kind]}
+                        </span>
+                        <code>{tool.name}</code>
+                        {block.blocked && <small className="mcp-blocked-tag">차단</small>}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ))
+          ) : (
+            <p className="hint mcp-catalog-empty">
+              {filtering ? (
+                <>
+                  「{query.trim()}」 검색 결과가 없습니다.{' '}
+                  <button type="button" className="link-button" onClick={() => setQuery('')}>
+                    검색 지우기
+                  </button>
+                </>
+              ) : (
+                '도구가 없습니다.'
+              )}
+            </p>
           )}
         </div>
-        {groups.map((group) => (
-          <div key={group.label} className="mcp-catalog-group">
-            <div className="mcp-catalog-head">
-              <span>{group.label}</span>
-              <small>{group.items.length}</small>
-            </div>
-            {group.items.map((tool) => {
-              const block = blockStateOf(tool, mcp);
-              return (
-                <div
-                  key={tool.name}
-                  className={`mcp-catalog-row ${activeTool?.name === tool.name ? 'active' : ''} ${block.blocked ? 'blocked' : ''}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={!block.blocked}
-                    title={block.blocked ? `${tool.name} 차단 해제` : `${tool.name} 차단`}
-                    aria-label={`${tool.name} MCP 호출 허용`}
-                    onChange={() => void toggleToolAllowed(tool)}
-                  />
-                  <button
-                    type="button"
-                    className="mcp-catalog-item"
-                    onClick={() => {
-                      setPickedName(tool.name);
-                      setResult(undefined);
-                    }}
-                  >
-                    <span className={`mcp-kind-badge kind-${tool.kind}`}>
-                      {KIND_LABEL[tool.kind]}
-                    </span>
-                    <code>{tool.name}</code>
-                    {block.blocked && <small className="mcp-blocked-tag">차단</small>}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ))}
       </aside>
 
       <section className="mcp-tool-workbench">

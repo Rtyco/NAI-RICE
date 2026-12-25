@@ -230,11 +230,13 @@
   }
 }
 .app-shell {
+  --sidebar-track: var(--sidebar-column, 240px);
+  --agent-column: 0px;
   position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--sidebar-column, 240px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-track) minmax(0, 1fr) var(--agent-column);
   grid-template-rows: minmax(0, 1fr) auto;
 }
 .main-area {

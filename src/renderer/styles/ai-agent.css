@@ -1,16 +1,20 @@
 /* ── AI 에이전트 오른쪽 서랍 (VS Code Cline 스타일) ── */
 .app-shell.agent-open {
-  grid-template-columns: var(--sidebar-column, 240px) minmax(0, 1fr) var(--ai-agent-column, 380px);
+  --agent-column: var(--ai-agent-column, 380px);
 }
-.app-shell.sidebar-icons.agent-open {
-  grid-template-columns: 60px minmax(0, 1fr) var(--ai-agent-column, 380px);
-}
-.app-shell.sidebar-hidden.agent-open {
-  grid-template-columns: 0 minmax(0, 1fr) var(--ai-agent-column, 380px);
-}
-.app-shell.agent-open > .ai-agent-drawer {
+.app-shell > .ai-agent-drawer {
   grid-column: 3;
   grid-row: 1 / span 2;
+}
+/* 여닫는 동안 안쪽 텍스트가 줄바꿈되며 흔들리지 않게 폭을 고정한다(prompt-panel.css와 같다). */
+.app-shell > .ai-agent-drawer > * {
+  min-width: calc(var(--ai-agent-column, 380px) - 1px);
+}
+.app-shell > .toast-stack {
+  transition: right 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panel-resizing .app-shell > .toast-stack {
+  transition: none;
 }
 .app-shell.agent-open > .toast-stack {
   right: calc(var(--ai-agent-column, 380px) + 16px);
@@ -24,31 +28,6 @@
       var(--history-panel-column, 220px) + 16px
   );
 }
-@media (max-width: 960px) {
-  .app-shell.agent-open,
-  .app-shell.sidebar-icons.agent-open,
-  .app-shell.sidebar-hidden.agent-open {
-    grid-template-columns: var(--sidebar-column, 240px) minmax(0, 1fr);
-  }
-  .app-shell.sidebar-icons.agent-open {
-    grid-template-columns: 60px minmax(0, 1fr);
-  }
-  .app-shell.sidebar-hidden.agent-open {
-    grid-template-columns: 0 minmax(0, 1fr);
-  }
-  .app-shell.agent-open > .ai-agent-drawer {
-    position: fixed;
-    top: var(--titlebar-height);
-    right: 0;
-    bottom: 0;
-    width: min(380px, 94vw);
-    z-index: 45;
-    box-shadow: -8px 0 28px #0006;
-  }
-  .app-shell.agent-open > .panel-resizer.right {
-    display: none;
-  }
-}
 
 .ai-agent-drawer {
   position: relative;
@@ -59,9 +38,58 @@
   border-left: 1px solid var(--line);
   background: var(--bg-1);
   overflow: hidden;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 200ms ease,
+    border-left-color 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s;
+}
+.ai-agent-drawer.closed {
+  opacity: 0;
+  border-left-color: transparent;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 160ms ease,
+    border-left-color 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s linear 240ms;
 }
 .ai-agent-drawer.drag-over {
   border-left-color: var(--accent);
+}
+@media (max-width: 960px) {
+  .app-shell.agent-open {
+    --agent-column: 0px;
+  }
+  .app-shell > .ai-agent-drawer {
+    position: fixed;
+    top: var(--titlebar-height);
+    right: 0;
+    bottom: 0;
+    width: min(380px, 94vw);
+    z-index: 45;
+    box-shadow: -8px 0 28px #0006;
+    transform: translateX(0);
+    transition:
+      transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 200ms ease,
+      visibility 0s;
+  }
+  .app-shell > .ai-agent-drawer > * {
+    min-width: 0;
+  }
+  .app-shell > .ai-agent-drawer.closed {
+    transform: translateX(100%);
+    box-shadow: none;
+    transition:
+      transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 160ms ease,
+      visibility 0s linear 240ms;
+  }
+  .app-shell.agent-open > .panel-resizer.right {
+    display: none;
+  }
 }
 
 .ai-drawer-head {
