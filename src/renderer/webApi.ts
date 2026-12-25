@@ -38,6 +38,7 @@ const WEB_CAPABILITIES: AppCapabilities = {
   canMoveWorkspace: false,
   canControlWindow: false,
   mcpAvailable: false,
+  dockerAvailable: false,
   hasAuth: true,
 };
 
@@ -620,5 +621,17 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     risuExport: () => unsupported('Risu 카드 편집기'),
     onRisuChanged: noopUnsub,
     onRisuListChanged: noopUnsub,
+
+    dockerStatus: () => unsupported('Docker 관리'),
+    dockerSaveConfig: () => unsupported('Docker 관리'),
+    dockerPickWorkspaceDir: async () => null,
+    dockerSyncBundle: () => unsupported('Docker 관리'),
+    dockerStart: () => unsupported('Docker 관리'),
+    dockerStop: () => unsupported('Docker 관리'),
+    dockerRebuild: () => unsupported('Docker 관리'),
+    dockerOpenFolder: () => unsupported('Docker 관리'),
+    dockerOpenUrl: () => unsupported('Docker 관리'),
+    dockerExportShortcuts: () => unsupported('Docker 관리'),
+    onDockerStatus: noopUnsub,
   };
 }

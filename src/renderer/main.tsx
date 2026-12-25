@@ -244,6 +244,18 @@ function createPreviewApi(): DesktopApi {
     risuExport: unsupported,
     onRisuChanged: none,
     onRisuListChanged: none,
+
+    dockerStatus: unsupported,
+    dockerSaveConfig: unsupported,
+    dockerPickWorkspaceDir: async () => null,
+    dockerSyncBundle: unsupported,
+    dockerStart: unsupported,
+    dockerStop: unsupported,
+    dockerRebuild: unsupported,
+    dockerOpenFolder: unsupported,
+    dockerOpenUrl: unsupported,
+    dockerExportShortcuts: unsupported,
+    onDockerStatus: none,
   };
 }
 

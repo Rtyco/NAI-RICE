@@ -392,3 +392,128 @@ kbd {
 .update-notes p.sub {
   padding-left: 14px;
 }
+
+/* ── 설정 › 모바일 · Docker ──────────────────── */
+.docker-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.docker-pill {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-3);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.docker-pill.ok {
+  border-color: var(--green-line);
+  background: var(--green-bg);
+  color: var(--green-text);
+}
+.docker-pill.warn {
+  border-color: var(--orange-line);
+  background: var(--orange-bg);
+  color: var(--orange-text);
+}
+.docker-pill.err {
+  border-color: var(--red-line);
+  background: var(--red-bg);
+  color: var(--red-text);
+}
+.docker-pill.muted {
+  color: var(--muted);
+}
+.docker-notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--orange-line);
+  border-radius: var(--radius);
+  background: var(--orange-bg);
+  color: var(--orange-text);
+  font-size: 12px;
+}
+.docker-mode-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.docker-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-3);
+  cursor: pointer;
+}
+.docker-mode-option.active {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+}
+.docker-mode-option input {
+  margin-top: 2px;
+}
+.docker-mode-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.docker-mode-option b {
+  font-size: 12px;
+}
+.docker-mode-option small {
+  color: var(--muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docker-key-row {
+  display: flex;
+  gap: 6px;
+}
+.docker-key-row input {
+  flex: 1;
+  min-width: 0;
+}
+.docker-key-tag {
+  color: var(--muted);
+  font-style: normal;
+  font-size: 11px;
+}
+.docker-log-details {
+  margin-top: 8px;
+}
+.docker-log-details summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.docker-log-box {
+  max-height: 180px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--text-2);
+  font:
+    11px/1.5 Consolas,
+    monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.docker-dialog-text {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.6;
+}

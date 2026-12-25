@@ -6,6 +6,8 @@ release/
 release-*/
 coverage/
 .env
+docker-data/
+.vscode/
 *.log
 .DS_Store
 legacy/

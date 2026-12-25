@@ -12,6 +12,7 @@ import { AiAgentService } from './services/AiAgent';
 import { AiKeyVault } from './services/AiKeyVault';
 import { AiTools } from './services/AiTools';
 import { AppCache } from './services/AppCache';
+import { DockerService } from './services/DockerService';
 import { McpClientInstaller } from './services/McpClientInstaller';
 import { McpServer } from './services/McpServer';
 import { RisuWorkspace } from './services/RisuWorkspace';
@@ -181,6 +182,20 @@ async function createServices(): Promise<AppServices> {
     onStateChanged: (state) => broadcast('agent:state', state),
   });
   await aiAgent.initialize();
+  const docker = new DockerService({
+    appDir: app.getAppPath(),
+    userData,
+    appVersion: app.getVersion(),
+    libraryRoot: library.root,
+    desktopDir: app.getPath('desktop'),
+    dialog,
+    shell,
+    onStatusChanged: (status) => broadcast('docker:status', status),
+    releaseWorkspaceLock: () => workspaceLock.release(),
+    acquireWorkspaceLock: () => workspaceLock.acquire(),
+    quitApp: () => app.quit(),
+  });
+  void docker.syncBundleIfConfigured();
   return {
     version: app.getVersion(),
     library,
@@ -197,6 +212,7 @@ async function createServices(): Promise<AppServices> {
     risu,
     mcp,
     mcpClients: new McpClientInstaller(),
+    docker,
     appCache: new AppCache(userData, queueFile, () => session.defaultSession),
     vibes: new VibeFiles(library, dialog),
     mover: new WorkspaceMover({
@@ -273,6 +289,7 @@ app
     app.on('before-quit', (event) => {
       services.account.stopAutoRefresh();
       services.aiAgent.stop();
+      services.docker.dispose();
       void services.mcp.stop();
       void services.workspaceLock.release();
       if (!flushingQuit && services.risu.hasPendingWrite()) {

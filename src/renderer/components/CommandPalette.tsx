@@ -115,6 +115,18 @@ function CommandPalette() {
               icon: 'settings',
               run: () => setSettingsOpen(true, 'agent'),
             },
+            ...(caps.dockerAvailable
+              ? ([
+                  {
+                    id: 'open-docker-settings',
+                    group: '화면',
+                    label: '모바일 · Docker 설정 열기',
+                    keywords: 'docker tailscale mobile web server 원격 모바일 도커',
+                    icon: 'mobile',
+                    run: () => setSettingsOpen(true, 'docker'),
+                  },
+                ] satisfies CommandItem[])
+              : []),
             {
               id: 'open-risu-card-tab',
               group: 'AI',

@@ -11,4 +11,5 @@ legacy
 ForTest
 docker-data
 *.log
+*.bat
 .DS_Store

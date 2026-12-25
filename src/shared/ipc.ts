@@ -1,3 +1,5 @@
+import type { DockerApi } from './docker';
+export * from './docker';
 import type {
   AgentContextSummary,
   AgentKeyStatus,
@@ -473,6 +475,7 @@ export type AppCapabilities = {
   canMoveWorkspace: boolean;
   canControlWindow: boolean;
   mcpAvailable: boolean;
+  dockerAvailable: boolean;
   hasAuth: boolean;
 };
 
@@ -482,6 +485,7 @@ export const DESKTOP_CAPABILITIES: AppCapabilities = {
   canMoveWorkspace: true,
   canControlWindow: true,
   mcpAvailable: true,
+  dockerAvailable: true,
   hasAuth: false,
 };
 
@@ -694,4 +698,5 @@ export type DesktopApi = LibraryApi &
   AppApi &
   McpApi &
   AgentApi &
-  RisuApi;
+  RisuApi &
+  DockerApi;

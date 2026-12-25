@@ -5,6 +5,7 @@ directories:
 files:
   - dist-electron/**/*
   - dist-renderer/**/*
+  - dist-server/**/*
   - package.json
   # 소스맵은 개발 중 디버깅용이다. 배포물에는 넣지 않는다.
   - '!**/*.map'

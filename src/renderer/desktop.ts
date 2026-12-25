@@ -5,6 +5,7 @@ import {
   type AppApi,
   type AppCapabilities,
   type DesktopApi,
+  type DockerApi,
   type FileApi,
   type LibraryApi,
   type McpApi,
@@ -25,5 +26,6 @@ export const appApi = (): AppApi => desktop();
 export const mcpApi = (): McpApi => desktop();
 export const agentApi = (): AgentApi => desktop();
 export const risuApi = (): RisuApi => desktop();
+export const dockerApi = (): DockerApi => desktop();
 export const appCapabilities = (): AppCapabilities =>
   window.referenceDesk?.capabilities?.() ?? DESKTOP_CAPABILITIES;

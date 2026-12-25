@@ -5,6 +5,7 @@ import type { GenerationSummary, QueueView } from '../src/core/domain/types';
 import type {
   AppCapabilities,
   DesktopApi,
+  DockerStatus,
   GenerationPreview,
   McpExternalLibraryChange,
   TokenStatus,
@@ -19,6 +20,7 @@ const DESKTOP_CAPABILITIES: AppCapabilities = {
   canMoveWorkspace: true,
   canControlWindow: true,
   mcpAvailable: true,
+  dockerAvailable: true,
   hasAuth: false,
 };
 
@@ -217,6 +219,18 @@ const api: DesktopApi = {
   risuExport: (format) => ipcRenderer.invoke('risu:export', format),
   onRisuChanged: (listener) => subscribe<RisuCardSummary | null>('risu:changed', listener),
   onRisuListChanged: (listener) => subscribe<RisuCardListItem[]>('risu:list-changed', listener),
+
+  dockerStatus: () => ipcRenderer.invoke('docker:status'),
+  dockerSaveConfig: (input) => ipcRenderer.invoke('docker:save-config', input),
+  dockerPickWorkspaceDir: () => ipcRenderer.invoke('docker:pick-workspace'),
+  dockerSyncBundle: () => ipcRenderer.invoke('docker:sync-bundle'),
+  dockerStart: (options) => ipcRenderer.invoke('docker:start', options),
+  dockerStop: () => ipcRenderer.invoke('docker:stop'),
+  dockerRebuild: (options) => ipcRenderer.invoke('docker:rebuild', options),
+  dockerOpenFolder: () => ipcRenderer.invoke('docker:open-folder'),
+  dockerOpenUrl: (url) => ipcRenderer.invoke('docker:open-url', url),
+  dockerExportShortcuts: (target) => ipcRenderer.invoke('docker:export-shortcuts', target),
+  onDockerStatus: (listener) => subscribe<DockerStatus>('docker:status', listener),
 };
 
 contextBridge.exposeInMainWorld('referenceDesk', api);

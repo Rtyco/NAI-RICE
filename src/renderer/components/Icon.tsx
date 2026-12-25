@@ -402,6 +402,13 @@ const ICONS = {
   ),
   // 대화 컨텍스트 압축(위아래 화살표가 중앙선으로 모이는 모양). focus·compare와 구분.
   compact: <path d="M4 12h16M12 3v5.5M9 5.5 12 8.5l3-3M12 21v-5.5M9 18.5 12 15.5l3 3" />,
+  // 모바일 · Docker 원격 접속 설정 탭(상단 수화구와 하단 홈 표시가 있는 세로 스마트폰). ratio-portrait·portrait와 구분.
+  mobile: (
+    <>
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2.2" />
+      <path d="M10.5 5.5h3M11.5 18.5h1" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

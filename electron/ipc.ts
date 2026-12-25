@@ -26,6 +26,7 @@ import type { AccountService } from './services/AccountService';
 import type { AiAgentService } from './services/AiAgent';
 import type { AiKeyVault } from './services/AiKeyVault';
 import type { AiTools } from './services/AiTools';
+import type { DockerService } from './services/DockerService';
 import type { Exporter } from './services/Exporter';
 import type { McpClientInstaller } from './services/McpClientInstaller';
 import type { McpServer } from './services/McpServer';
@@ -54,6 +55,7 @@ import type { WorkspaceLock } from '../src/server/WorkspaceLock';
 import type { WorkspaceMover } from './services/WorkspaceMover';
 import type { WorkspaceShell } from './services/WorkspaceShell';
 import { registerAiIpc } from './ipc/registerAiIpc';
+import { registerDockerIpc } from './ipc/registerDockerIpc';
 import { registerRisuIpc } from './ipc/registerRisuIpc';
 
 export type AppServices = {
@@ -77,6 +79,7 @@ export type AppServices = {
   risu: RisuWorkspace;
   mcp: McpServer;
   mcpClients: McpClientInstaller;
+  docker: DockerService;
 };
 
 export function registerIpc(services: AppServices): void {
@@ -345,4 +348,5 @@ export function registerIpc(services: AppServices): void {
 
   registerAiIpc(services);
   registerRisuIpc(risu);
+  registerDockerIpc(services.docker);
 }

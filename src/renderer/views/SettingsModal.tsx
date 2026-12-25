@@ -6,6 +6,7 @@ import { setSettingsOpen, useStore } from '../store';
 import { AccountTab } from './settings/AccountTab';
 import { AiAgentTab } from './settings/AiAgentTab';
 import { AppearanceTab } from './settings/AppearanceTab';
+import { DockerTab } from './settings/DockerTab';
 import { InfoTab } from './settings/InfoTab';
 import { McpTab } from './settings/McpTab';
 import { NotifyTab } from './settings/NotifyTab';
@@ -20,6 +21,7 @@ type Tab =
   | 'security'
   | 'agent'
   | 'mcp'
+  | 'docker'
   | 'output'
   | 'notify'
   | 'tags'
@@ -33,6 +35,7 @@ const ALL_TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
   { id: 'security', label: '접속 보안', icon: 'shield' },
   { id: 'agent', label: 'AI 에이전트', icon: 'agent' },
   { id: 'mcp', label: 'MCP 서버', icon: 'mcp' },
+  { id: 'docker', label: '모바일 · Docker', icon: 'mobile' },
   { id: 'output', label: '결과 · 내보내기', icon: 'output' },
   { id: 'notify', label: '알림', icon: 'bell' },
   { id: 'tags', label: '태그', icon: 'tag' },
@@ -46,6 +49,7 @@ export function SettingsModal() {
   const caps = appCapabilities();
   const tabs = ALL_TABS.filter((item) => {
     if (item.id === 'mcp' || item.id === 'agent') return caps.mcpAvailable;
+    if (item.id === 'docker') return caps.dockerAvailable;
     if (item.id === 'security') return caps.hasAuth;
     return true;
   });
@@ -73,6 +77,7 @@ export function SettingsModal() {
           {tab === 'security' && <SecurityTab />}
           {tab === 'agent' && <AiAgentTab />}
           {tab === 'mcp' && <McpTab />}
+          {tab === 'docker' && <DockerTab />}
           {tab === 'output' && <OutputTab />}
           {tab === 'notify' && <NotifyTab />}
           {tab === 'tags' && <TagsTab />}
