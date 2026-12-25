@@ -550,6 +550,13 @@ export const mcpSettingsSchema = z.object({
     .default(DEFAULT_MCP_SETTINGS.hideRiskWarning),
 });
 
+const agentCustomPricingSchema = z.object({
+  inputPerMillion: z.number().min(0).max(10_000),
+  outputPerMillion: z.number().min(0).max(10_000),
+  cacheReadPerMillion: z.number().min(0).max(10_000).optional(),
+  cacheWritePerMillion: z.number().min(0).max(10_000).optional(),
+});
+
 export const agentSettingsSchema = z.object({
   provider: z
     .enum(['openai-compat', 'gemini', 'vertex', 'anthropic'])
@@ -612,6 +619,35 @@ export const agentSettingsSchema = z.object({
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.includeContext)
     .default(DEFAULT_AGENT_SETTINGS.includeContext),
+  maxContextTokens: z
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000)
+    .catch(DEFAULT_AGENT_SETTINGS.maxContextTokens)
+    .default(DEFAULT_AGENT_SETTINGS.maxContextTokens),
+  enablePromptCaching: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.enablePromptCaching)
+    .default(DEFAULT_AGENT_SETTINGS.enablePromptCaching),
+  autoCompact: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.autoCompact)
+    .default(DEFAULT_AGENT_SETTINGS.autoCompact),
+  autoCompactPercent: z
+    .number()
+    .int()
+    .min(50)
+    .max(95)
+    .catch(DEFAULT_AGENT_SETTINGS.autoCompactPercent)
+    .default(DEFAULT_AGENT_SETTINGS.autoCompactPercent),
+  costAlertUsd: z
+    .number()
+    .min(0)
+    .max(10_000)
+    .catch(DEFAULT_AGENT_SETTINGS.costAlertUsd)
+    .default(DEFAULT_AGENT_SETTINGS.costAlertUsd),
+  customPricing: z.record(z.string(), agentCustomPricingSchema).optional().catch(undefined),
 });
 
 const appSettingsObjectSchema = z.object({

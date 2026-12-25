@@ -1,3 +1,4 @@
+import { cacheStatusLabel, formatCompactTokens, formatUsd } from './agentMetrics';
 import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from './agentPrompt';
 import { validateAgentEndpointUrl } from './agentSecurity';
 import type {
@@ -211,6 +212,7 @@ export function formatContextReport(input: {
   const chars = session.estimatedChars ?? 0;
   const approxTokens = Math.round(chars / 3.5);
   const totalTokens = session.totalUsage.inputTokens + session.totalUsage.outputTokens;
+  const metrics = session.metrics;
   const charStyle = promptStyleOption(agent.characterPromptStyle).shortLabel;
   const sceneStyle = promptStyleOption(agent.scenePromptStyle).shortLabel;
   const perms = [
@@ -223,15 +225,47 @@ export function formatContextReport(input: {
     .filter(Boolean)
     .join(' · ');
 
-  return [
+  const lines = [
     `모델: ${agent.model || '(미지정)'} · ${trustLabel}`,
-    `대화 버퍼: ${turns}턴 · 약 ${chars.toLocaleString()}자 (추정 ~${approxTokens.toLocaleString()} tok${session.compactedCount ? `, 압축 ${session.compactedCount}회` : ''})`,
+    metrics
+      ? `컨텍스트: ${formatCompactTokens(metrics.currentContextTokens)} / ${formatCompactTokens(metrics.contextWindow)} (${Math.round(metrics.usageRatio * 100)}%)${metrics.breakdown.calibrated ? '' : ' 추정'}`
+      : `대화 버퍼: ${turns}턴 · 약 ${chars.toLocaleString()}자 (추정 ~${approxTokens.toLocaleString()} tok${session.compactedCount ? `, 압축 ${session.compactedCount}회` : ''})`,
+  ];
+  if (metrics) {
+    const b = metrics.breakdown;
+    const parts = [
+      `지침 ${formatCompactTokens(b.system)}`,
+      `도구 ${formatCompactTokens(b.tools)}`,
+      b.user > 0 ? `사용자 ${formatCompactTokens(b.user)}` : '',
+      b.attachments > 0 ? `카드·참고 ${formatCompactTokens(b.attachments)}` : '',
+      b.assistant > 0 ? `응답 ${formatCompactTokens(b.assistant)}` : '',
+      b.toolResults > 0 ? `도구결과 ${formatCompactTokens(b.toolResults)}` : '',
+      b.images > 0 ? `이미지 ${formatCompactTokens(b.images)}` : '',
+    ].filter(Boolean);
+    lines.push(`항목별: ${parts.join(' · ')}`);
+    lines.push(
+      `대화 버퍼: ${turns}턴 · 약 ${chars.toLocaleString()}자${session.compactedCount ? ` (압축 ${session.compactedCount}회)` : ''}`,
+    );
+    const cacheText = cacheStatusLabel(metrics.cache.status, metrics.cache.lastHitRate);
+    lines.push(
+      `캐시: ${cacheText}${metrics.cache.totalReadTokens > 0 ? ` · 읽기 ${metrics.cache.totalReadTokens.toLocaleString()} / 쓰기 ${metrics.cache.totalWriteTokens.toLocaleString()} tok` : ''}`,
+    );
+    if (metrics.cost.source === 'local') {
+      lines.push('비용: 로컬 (무료)');
+    } else if (metrics.cost.source !== 'unknown') {
+      lines.push(
+        `비용: ${formatUsd(metrics.cost.totalUsd)}${metrics.cost.source === 'exact' ? ' (실측)' : ' (추정)'}${metrics.cost.savingsUsd > 0 ? ` · 캐시 절감 ${formatUsd(metrics.cost.savingsUsd)}` : ''}`,
+      );
+    }
+  }
+  lines.push(
     `누적 사용량: 입력 ${session.totalUsage.inputTokens.toLocaleString()} / 출력 ${session.totalUsage.outputTokens.toLocaleString()} (합계 ${totalTokens.toLocaleString()} tok)`,
     `화면 참고: ${agent.includeContext ? contextLabel : '꺼짐'}`,
     `첨부 카드: ${attachedCard ? `${attachedCard.name} (${attachedCard.format.toUpperCase()})` : '없음'}`,
     `자연어 제어: 캐릭터 ${charStyle} · 씬 ${sceneStyle}`,
     `허용 권한: ${perms || '없음'}`,
-  ].join('\n');
+  );
+  return lines.join('\n');
 }
 
 export function formatStyleSummary(agent: AgentSettings): string {

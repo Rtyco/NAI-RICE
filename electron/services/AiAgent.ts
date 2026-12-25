@@ -1,4 +1,13 @@
 import { createSign, randomUUID } from 'node:crypto';
+import {
+  calculateTurnCost,
+  calibrateBreakdown,
+  effectiveContextLimit,
+  estimateTextTokens,
+  formatSessionMarkdown,
+  resolveModelSpec,
+  sumBreakdown,
+} from '../../src/core/ai/agentMetrics';
 import { buildAgentSystemPrompt } from '../../src/core/ai/agentPrompt';
 import {
   buildVertexGenerateUrl,
@@ -9,11 +18,17 @@ import {
   type VertexServiceAccount,
 } from '../../src/core/ai/agentSecurity';
 import type {
+  AgentCacheStatus,
   AgentContextSummary,
+  AgentCostSource,
+  AgentCustomPricing,
+  AgentMentionRef,
   AgentMessage,
   AgentModelListResult,
   AgentModelOption,
+  AgentSessionMetrics,
   AgentSessionState,
+  AgentSessionSummary,
   AgentSettings,
   AgentTokenUsage,
   AgentToolStep,
@@ -23,12 +38,20 @@ import type {
   ToolExecutionPolicy,
 } from '../../src/core/ai/types';
 import { formatRisuCardForAgent } from '../../src/core/importers/RisuCard';
+import {
+  AgentSessionStore,
+  type PersistedAgentSession,
+  type PersistedToolCall,
+  type PersistedTurn,
+} from './AgentSessionStore';
 import type { AiKeyVault } from './AiKeyVault';
 import type { AiTools, McpToolDefinition } from './AiTools';
 
 const MAX_TOOL_RESULT_CHARS = 24_000;
 const REQUEST_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 15_000;
+const ANTHROPIC_CACHE_TTL_SEC = 300;
+const IMAGE_TOKENS_ESTIMATE = 420;
 
 const COMPACT_SYSTEM_PROMPT = [
   '당신은 NAI RICE 내장 AI 에이전트의 대화 압축기입니다.',
@@ -41,21 +64,23 @@ const COMPACT_SYSTEM_PROMPT = [
   '불필요한 인사말, 중복 로그, 긴 JSON 원문은 빼고 800~1500자 내외로 정리하십시오.',
 ].join('\n');
 
-type InternalToolCall = {
-  id: string;
-  name: string;
-  args: Record<string, unknown>;
-};
+type InternalToolCall = PersistedToolCall;
+type InternalTurn = PersistedTurn;
 
-type InternalTurn =
-  | { role: 'user'; text: string; images?: Array<{ data: string; mimeType: string }> }
-  | { role: 'assistant'; text: string; toolCalls?: InternalToolCall[] }
-  | { role: 'tool'; callId: string; name: string; content: string; isError?: boolean };
+type RawProviderUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  exactCostUsd?: number;
+};
 
 type ProviderResponse = {
   text: string;
   toolCalls: InternalToolCall[];
-  usage: AgentTokenUsage;
+  usage: RawProviderUsage;
 };
 
 type FetchLike = typeof fetch;
@@ -64,6 +89,8 @@ export type AiAgentDeps = {
   tools: AiTools;
   vault: Pick<AiKeyVault, 'readProviderKey'>;
   getSettings: () => { agent: AgentSettings; mcp: McpSettings };
+  /** 지정하면 대화 세션을 디스크에 자동 저장·복원한다. */
+  sessionsDir?: string;
   onStateChanged?: (state: AgentSessionState) => void;
   fetchImpl?: FetchLike;
 };
@@ -183,10 +210,70 @@ function signServiceAccountJwt(account: VertexServiceAccount): string {
   return `${unsigned}.${signature}`;
 }
 
+function parsePerTokenUsd(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return value * 1_000_000;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const num = Number(value);
+    if (Number.isFinite(num) && num >= 0) return num * 1_000_000;
+  }
+  return undefined;
+}
+
+function deriveSessionTitle(text: string, cardName?: string): string {
+  const base = text.replace(/\s+/g, ' ').trim() || cardName?.trim() || '새 대화';
+  return base.length > 36 ? `${base.slice(0, 36)}…` : base;
+}
+
+function toMessageUsage(
+  raw: RawProviderUsage,
+  cost: { costUsd: number; cacheSavingsUsd: number; source: AgentCostSource },
+): AgentTokenUsage {
+  const out: AgentTokenUsage = {
+    inputTokens: raw.inputTokens,
+    outputTokens: raw.outputTokens,
+  };
+  if (raw.cacheReadTokens > 0) out.cacheReadTokens = raw.cacheReadTokens;
+  if (raw.cacheWriteTokens > 0) out.cacheWriteTokens = raw.cacheWriteTokens;
+  if (raw.cacheReadTokens > 0 || raw.cacheWriteTokens > 0) {
+    out.uncachedInputTokens = raw.uncachedInputTokens;
+  }
+  if (raw.reasoningTokens > 0) out.reasoningTokens = raw.reasoningTokens;
+  if (cost.costUsd > 0) out.costUsd = cost.costUsd;
+  if (cost.cacheSavingsUsd > 0) out.cacheSavingsUsd = cost.cacheSavingsUsd;
+  if (cost.source !== 'local' && cost.source !== 'unknown') out.costSource = cost.source;
+  return out;
+}
+
+function addTotalUsage(total: AgentTokenUsage, raw: RawProviderUsage): AgentTokenUsage {
+  const next: AgentTokenUsage = {
+    inputTokens: total.inputTokens + raw.inputTokens,
+    outputTokens: total.outputTokens + raw.outputTokens,
+  };
+  const cacheRead = (total.cacheReadTokens ?? 0) + raw.cacheReadTokens;
+  const cacheWrite = (total.cacheWriteTokens ?? 0) + raw.cacheWriteTokens;
+  const reasoning = (total.reasoningTokens ?? 0) + raw.reasoningTokens;
+  if (cacheRead > 0) next.cacheReadTokens = cacheRead;
+  if (cacheWrite > 0) next.cacheWriteTokens = cacheWrite;
+  if (reasoning > 0) next.reasoningTokens = reasoning;
+  return next;
+}
+
 export class AiAgentService {
   private readonly fetchImpl: FetchLike;
+  private readonly sessionStore?: AgentSessionStore;
+  private readonly modelMetaCache = new Map<
+    string,
+    { contextWindow?: number; pricing?: AgentCustomPricing }
+  >();
+  private sessionId: string = randomUUID();
+  private sessionTitle = '새 대화';
+  private sessionCreatedAt = new Date().toISOString();
   private conversation: InternalTurn[] = [];
   private state: AgentSessionState = {
+    sessionId: this.sessionId,
+    sessionTitle: this.sessionTitle,
     messages: [],
     running: false,
     stepCount: 0,
@@ -196,6 +283,19 @@ export class AiAgentService {
     estimatedChars: 0,
     compactedCount: 0,
   };
+  private totalCostUsd = 0;
+  private totalCacheSavingsUsd = 0;
+  private totalCacheReadTokens = 0;
+  private totalCacheWriteTokens = 0;
+  private totalUncachedTokens = 0;
+  private lastPromptTokens?: number;
+  private lastTurnCostUsd = 0;
+  private lastCostSource: AgentCostSource = 'unknown';
+  private lastCacheReadTokens = 0;
+  private lastCacheWriteTokens = 0;
+  private lastUncachedTokens = 0;
+  private lastCacheEventAt?: string;
+
   private abortController?: AbortController;
   private pendingResolver?: {
     stepId: string;
@@ -209,14 +309,86 @@ export class AiAgentService {
 
   constructor(private readonly deps: AiAgentDeps) {
     this.fetchImpl = deps.fetchImpl ?? fetch;
+    if (deps.sessionsDir) {
+      this.sessionStore = new AgentSessionStore(deps.sessionsDir);
+    }
+  }
+
+  async initialize(): Promise<void> {
+    if (!this.sessionStore) return;
+    await this.sessionStore.initialize();
+    const activeId = this.sessionStore.getActiveId();
+    if (!activeId) return;
+    const loaded = await this.sessionStore.load(activeId);
+    if (loaded) this.applyLoadedSession(loaded);
   }
 
   clearVertexTokenCache(): void {
     this.vertexTokenCache = undefined;
   }
 
-  getState(): AgentSessionState {
-    return structuredClone(this.state);
+  private applyLoadedSession(session: PersistedAgentSession): void {
+    this.sessionId = session.id;
+    this.sessionTitle = session.title;
+    this.sessionCreatedAt = session.createdAt;
+    this.conversation = structuredClone(session.conversation);
+    this.totalCostUsd = session.totalCostUsd;
+    this.totalCacheSavingsUsd = session.totalCacheSavingsUsd;
+    this.totalCacheReadTokens = session.totalCacheReadTokens;
+    this.totalCacheWriteTokens = session.totalCacheWriteTokens;
+    this.totalUncachedTokens = session.totalUncachedTokens;
+    this.lastPromptTokens = session.lastPromptTokens;
+    this.lastTurnCostUsd = session.lastTurnCostUsd ?? 0;
+    this.lastCacheReadTokens = session.lastCacheReadTokens ?? 0;
+    this.lastCacheWriteTokens = session.lastCacheWriteTokens ?? 0;
+    this.lastUncachedTokens = session.lastUncachedTokens ?? 0;
+    this.lastCacheEventAt = session.lastCacheEventAt;
+    this.state = {
+      sessionId: session.id,
+      sessionTitle: session.title,
+      messages: structuredClone(session.messages),
+      running: false,
+      stepCount: 0,
+      maxSteps: this.deps.getSettings().agent.maxSteps,
+      totalUsage: structuredClone(session.totalUsage),
+      conversationTurns: this.conversation.length,
+      estimatedChars: this.measureConversationChars(),
+      compactedCount: session.compactedCount,
+    };
+    this.refreshStateMetadata();
+  }
+
+  private toPersistedSession(): PersistedAgentSession {
+    const { agent } = this.deps.getSettings();
+    return {
+      schemaVersion: 1,
+      id: this.sessionId,
+      title: this.sessionTitle,
+      createdAt: this.sessionCreatedAt,
+      updatedAt: new Date().toISOString(),
+      model: agent.model,
+      messages: structuredClone(this.state.messages),
+      conversation: structuredClone(this.conversation),
+      totalUsage: structuredClone(this.state.totalUsage),
+      totalCostUsd: this.totalCostUsd,
+      totalCacheSavingsUsd: this.totalCacheSavingsUsd,
+      totalCacheReadTokens: this.totalCacheReadTokens,
+      totalCacheWriteTokens: this.totalCacheWriteTokens,
+      totalUncachedTokens: this.totalUncachedTokens,
+      lastPromptTokens: this.lastPromptTokens,
+      lastTurnCostUsd: this.lastTurnCostUsd,
+      lastCacheReadTokens: this.lastCacheReadTokens,
+      lastCacheWriteTokens: this.lastCacheWriteTokens,
+      lastUncachedTokens: this.lastUncachedTokens,
+      lastCacheEventAt: this.lastCacheEventAt,
+      compactedCount: this.state.compactedCount ?? 0,
+    };
+  }
+
+  private async persistCurrent(force = false): Promise<void> {
+    if (!this.sessionStore) return;
+    if (!force && this.state.messages.length === 0) return;
+    await this.sessionStore.save(this.toPersistedSession(), true).catch(() => undefined);
   }
 
   private measureConversationChars(): number {
@@ -236,10 +408,224 @@ export class AiAgentService {
     return total;
   }
 
-  private emit(): void {
+  private computeMetrics(): AgentSessionMetrics {
+    const { agent } = this.deps.getSettings();
+    const systemPrompt = buildAgentSystemPrompt(agent);
+    const definitions = this.deps.tools.definitions();
+    const liveMeta = this.modelMetaCache.get(agent.model.trim());
+    const spec = resolveModelSpec({
+      provider: agent.provider,
+      baseUrl: agent.baseUrl,
+      model: agent.model,
+      customPricing: agent.customPricing,
+      liveMetadata: liveMeta,
+    });
+    const { limit, source: limitSource } = effectiveContextLimit(agent, spec);
+
+    const raw = {
+      system: estimateTextTokens(systemPrompt),
+      tools: estimateTextTokens(JSON.stringify(definitions)),
+      user: 0,
+      attachments: 0,
+      assistant: 0,
+      toolResults: 0,
+      images: 0,
+    };
+
+    for (const turn of this.conversation) {
+      if (turn.role === 'user') {
+        if (turn.prefixBlocks) {
+          raw.attachments += estimateTextTokens(turn.prefixBlocks);
+          const userPart = turn.text.slice(turn.prefixBlocks.length).trim();
+          raw.user += estimateTextTokens(userPart);
+        } else if (turn.userTextChars !== undefined) {
+          const totalTok = estimateTextTokens(turn.text);
+          const ratio =
+            turn.text.length > 0 ? Math.min(1, turn.userTextChars / turn.text.length) : 1;
+          const userTok = Math.round(totalTok * ratio);
+          raw.user += userTok;
+          raw.attachments += Math.max(0, totalTok - userTok);
+        } else {
+          raw.user += estimateTextTokens(turn.text);
+        }
+        if (turn.images?.length) {
+          raw.images += turn.images.length * IMAGE_TOKENS_ESTIMATE;
+        }
+      } else if (turn.role === 'assistant') {
+        raw.assistant += estimateTextTokens(turn.text);
+        for (const call of turn.toolCalls ?? []) {
+          raw.assistant += estimateTextTokens(`${call.name}(${JSON.stringify(call.args)})`);
+        }
+      } else {
+        raw.toolResults += estimateTextTokens(turn.content);
+      }
+    }
+
+    const breakdown = calibrateBreakdown(raw, this.lastPromptTokens);
+    const currentContextTokens = sumBreakdown(breakdown);
+    const usageRatio = limit > 0 ? Math.min(1.5, currentContextTokens / limit) : 0;
+
+    const lastInputSum =
+      this.lastCacheReadTokens + this.lastCacheWriteTokens + this.lastUncachedTokens;
+    const lastHitRate = lastInputSum > 0 ? this.lastCacheReadTokens / lastInputSum : 0;
+
+    let cacheStatus: AgentCacheStatus = 'miss';
+    let ttlSeconds: number | undefined;
+    if (spec.isLocal) {
+      cacheStatus = 'local';
+    } else if (!agent.enablePromptCaching) {
+      cacheStatus = 'disabled';
+    } else if (this.lastCacheReadTokens > 0 || this.lastCacheWriteTokens > 0) {
+      if (agent.provider === 'anthropic' && this.lastCacheEventAt) {
+        const elapsedSec = Math.floor((Date.now() - Date.parse(this.lastCacheEventAt)) / 1000);
+        const remaining = Math.max(0, ANTHROPIC_CACHE_TTL_SEC - elapsedSec);
+        ttlSeconds = remaining;
+        cacheStatus = remaining === 0 ? 'expired' : this.lastCacheReadTokens > 0 ? 'hit' : 'write';
+      } else {
+        cacheStatus = this.lastCacheReadTokens > 0 ? 'hit' : 'write';
+      }
+    }
+
+    const costSource: AgentCostSource =
+      this.lastCostSource === 'exact' ? 'exact' : spec.isLocal ? 'local' : spec.pricingSource;
+    const alertLimitUsd = Math.max(0, agent.costAlertUsd ?? 0);
+    const alertExceeded = alertLimitUsd > 0 && this.totalCostUsd >= alertLimitUsd;
+    const autoCompactSuggested =
+      this.conversation.length >= 2 && usageRatio >= (agent.autoCompactPercent || 85) / 100;
+
+    return {
+      contextWindow: limit,
+      modelContextWindow: spec.contextWindow,
+      contextLimitSource: limitSource,
+      currentContextTokens,
+      usageRatio,
+      breakdown,
+      cache: {
+        status: cacheStatus,
+        lastHitRate,
+        lastReadTokens: this.lastCacheReadTokens,
+        lastWriteTokens: this.lastCacheWriteTokens,
+        lastUncachedTokens: this.lastUncachedTokens,
+        totalReadTokens: this.totalCacheReadTokens,
+        totalWriteTokens: this.totalCacheWriteTokens,
+        totalUncachedTokens: this.totalUncachedTokens,
+        totalSavingsUsd: this.totalCacheSavingsUsd,
+        lastCacheEventAt: this.lastCacheEventAt,
+        ttlSeconds,
+      },
+      cost: {
+        totalUsd: this.totalCostUsd,
+        lastTurnUsd: this.lastTurnCostUsd,
+        savingsUsd: this.totalCacheSavingsUsd,
+        source: costSource,
+        pricing: spec.pricing,
+        alertLimitUsd,
+        alertExceeded,
+      },
+      autoCompactSuggested,
+    };
+  }
+
+  private refreshStateMetadata(): void {
+    this.state.sessionId = this.sessionId;
+    this.state.sessionTitle = this.sessionTitle;
     this.state.conversationTurns = this.conversation.length;
     this.state.estimatedChars = this.measureConversationChars();
-    this.deps.onStateChanged?.(this.getState());
+    this.state.metrics = this.computeMetrics();
+  }
+
+  getState(): AgentSessionState {
+    this.refreshStateMetadata();
+    return structuredClone(this.state);
+  }
+
+  refreshMetrics(): void {
+    if (this.state.running) return;
+    this.emit();
+  }
+
+  async listSessions(): Promise<AgentSessionSummary[]> {
+    if (!this.sessionStore) {
+      return [
+        {
+          id: this.sessionId,
+          title: this.sessionTitle,
+          createdAt: this.sessionCreatedAt,
+          updatedAt: new Date().toISOString(),
+          messageCount: this.state.messages.length,
+          model: this.deps.getSettings().agent.model,
+          totalCostUsd: this.totalCostUsd,
+          totalTokens: this.state.totalUsage.inputTokens + this.state.totalUsage.outputTokens,
+          active: true,
+        },
+      ];
+    }
+    await this.sessionStore.initialize();
+    return this.sessionStore.list(this.sessionId);
+  }
+
+  async switchSession(id: string): Promise<AgentSessionState> {
+    if (this.state.running) {
+      throw new Error('응답 실행 중에는 대화를 전환할 수 없습니다.');
+    }
+    if (!this.sessionStore) throw new Error('대화 기록 저장소가 비활성화되어 있습니다.');
+    await this.persistCurrent();
+    const target = await this.sessionStore.load(id);
+    if (!target) throw new Error('선택한 대화 기록을 찾을 수 없습니다.');
+    this.applyLoadedSession(target);
+    await this.sessionStore.setActiveId(id);
+    this.emit();
+    return this.getState();
+  }
+
+  async renameSession(id: string, title: string): Promise<AgentSessionSummary[]> {
+    const clean = title.trim().slice(0, 80);
+    if (!clean) throw new Error('대화 이름을 입력하십시오.');
+    if (id === this.sessionId) {
+      this.sessionTitle = clean;
+      this.emit();
+    }
+    if (this.sessionStore) {
+      await this.sessionStore.rename(id, clean);
+    }
+    return this.listSessions();
+  }
+
+  async deleteSession(
+    id: string,
+  ): Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }> {
+    if (this.state.running) {
+      throw new Error('응답 실행 중에는 대화를 삭제할 수 없습니다.');
+    }
+    if (this.sessionStore) {
+      await this.sessionStore.delete(id);
+    }
+    if (id === this.sessionId) {
+      const nextId = this.sessionStore?.getActiveId();
+      const loaded = nextId && this.sessionStore ? await this.sessionStore.load(nextId) : null;
+      if (loaded) {
+        this.applyLoadedSession(loaded);
+        this.emit();
+      } else {
+        this.resetInMemory();
+        this.emit();
+      }
+    }
+    return { state: this.getState(), sessions: await this.listSessions() };
+  }
+
+  exportMarkdown(): string {
+    const { agent } = this.deps.getSettings();
+    return formatSessionMarkdown({
+      title: this.sessionTitle,
+      model: agent.model,
+      state: this.getState(),
+    });
+  }
+
+  private emit(): void {
+    this.refreshStateMetadata();
+    this.deps.onStateChanged?.(structuredClone(this.state));
   }
 
   stop(): void {
@@ -254,10 +640,26 @@ export class AiAgentService {
     this.emit();
   }
 
-  reset(): AgentSessionState {
-    this.stop();
+  private resetInMemory(): void {
+    this.sessionId = randomUUID();
+    this.sessionTitle = '새 대화';
+    this.sessionCreatedAt = new Date().toISOString();
     this.conversation = [];
+    this.totalCostUsd = 0;
+    this.totalCacheSavingsUsd = 0;
+    this.totalCacheReadTokens = 0;
+    this.totalCacheWriteTokens = 0;
+    this.totalUncachedTokens = 0;
+    this.lastPromptTokens = undefined;
+    this.lastTurnCostUsd = 0;
+    this.lastCostSource = 'unknown';
+    this.lastCacheReadTokens = 0;
+    this.lastCacheWriteTokens = 0;
+    this.lastUncachedTokens = 0;
+    this.lastCacheEventAt = undefined;
     this.state = {
+      sessionId: this.sessionId,
+      sessionTitle: this.sessionTitle,
       messages: [],
       running: false,
       stepCount: 0,
@@ -267,8 +669,61 @@ export class AiAgentService {
       estimatedChars: 0,
       compactedCount: 0,
     };
+  }
+
+  reset(): AgentSessionState {
+    const hadMessages = this.state.messages.length > 0;
+    this.stop();
+    if (hadMessages) {
+      void this.persistCurrent();
+    }
+    this.resetInMemory();
+    if (this.sessionStore) {
+      void this.sessionStore.setActiveId(undefined).catch(() => undefined);
+    }
     this.emit();
     return this.getState();
+  }
+
+  private recordTurnUsage(raw: RawProviderUsage): AgentTokenUsage {
+    const { agent } = this.deps.getSettings();
+    const spec = resolveModelSpec({
+      provider: agent.provider,
+      baseUrl: agent.baseUrl,
+      model: agent.model,
+      customPricing: agent.customPricing,
+      liveMetadata: this.modelMetaCache.get(agent.model.trim()),
+    });
+    const cost = calculateTurnCost(
+      {
+        inputTokens: raw.inputTokens,
+        outputTokens: raw.outputTokens,
+        uncachedInputTokens: raw.uncachedInputTokens,
+        cacheReadTokens: raw.cacheReadTokens,
+        cacheWriteTokens: raw.cacheWriteTokens,
+        reasoningTokens: raw.reasoningTokens,
+      },
+      spec,
+      raw.exactCostUsd,
+    );
+
+    this.state.totalUsage = addTotalUsage(this.state.totalUsage, raw);
+    this.totalCostUsd += cost.costUsd;
+    this.totalCacheSavingsUsd += cost.cacheSavingsUsd;
+    this.totalCacheReadTokens += raw.cacheReadTokens;
+    this.totalCacheWriteTokens += raw.cacheWriteTokens;
+    this.totalUncachedTokens += raw.uncachedInputTokens;
+
+    if (raw.inputTokens > 0) this.lastPromptTokens = raw.inputTokens;
+    this.lastTurnCostUsd = cost.costUsd;
+    this.lastCostSource = cost.source;
+    this.lastCacheReadTokens = raw.cacheReadTokens;
+    this.lastCacheWriteTokens = raw.cacheWriteTokens;
+    this.lastUncachedTokens = raw.uncachedInputTokens;
+    if (raw.cacheReadTokens > 0 || raw.cacheWriteTokens > 0) {
+      this.lastCacheEventAt = new Date().toISOString();
+    }
+    return toMessageUsage(raw, cost);
   }
 
   async compact(focus?: string): Promise<AgentSessionState> {
@@ -288,13 +743,6 @@ export class AiAgentService {
       throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
     }
 
-    const beforeTurns = this.conversation.length;
-    const beforeChars = this.measureConversationChars();
-    const focusLine = focus?.trim()
-      ? `\n\n특히 다음 항목을 우선 보존하십시오: ${focus.trim()}`
-      : '';
-    const compactPrompt = `위 대화 전체를 이어서 작업할 수 있게 핵심 요약으로 압축하십시오.${focusLine}`;
-
     this.state.running = true;
     this.state.stepCount = 1;
     this.state.maxSteps = 1;
@@ -304,21 +752,48 @@ export class AiAgentService {
 
     const controller = new AbortController();
     this.abortController = controller;
+    try {
+      await this.runCompactPass(agent, endpoint.url, apiKey, controller.signal, focus);
+    } finally {
+      if (this.abortController === controller) this.abortController = undefined;
+      this.state.running = false;
+      this.state.pendingApproval = undefined;
+      this.emit();
+      await this.persistCurrent();
+    }
+    return this.getState();
+  }
+
+  private async runCompactPass(
+    agent: AgentSettings,
+    endpointUrl: string,
+    apiKey: string | undefined,
+    signal: AbortSignal,
+    focus?: string,
+    automatic = false,
+  ): Promise<boolean> {
+    const beforeTurns = this.conversation.length;
+    const beforeChars = this.measureConversationChars();
+    const focusLine = focus?.trim()
+      ? `\n\n특히 다음 항목을 우선 보존하십시오: ${focus.trim()}`
+      : '';
+    const compactPrompt = `위 대화 전체를 이어서 작업할 수 있게 핵심 요약으로 압축하십시오.${focusLine}`;
+
     const savedConversation = this.conversation;
     this.conversation = [...savedConversation, { role: 'user', text: compactPrompt }];
 
     try {
       const reply = await this.callProvider(
         agent,
-        endpoint.url,
+        endpointUrl,
         apiKey,
         [],
-        controller.signal,
+        signal,
         COMPACT_SYSTEM_PROMPT,
       );
-      if (controller.signal.aborted) {
+      if (signal.aborted) {
         this.conversation = savedConversation;
-        return this.getState();
+        return false;
       }
 
       const summary = reply.text.trim();
@@ -327,24 +802,32 @@ export class AiAgentService {
         throw new Error('압축 요약을 생성하지 못했습니다.');
       }
 
+      const sysMsgId = randomUUID();
       // 다음 요청에서 Gemini/Anthropic의 role 교차 규칙을 지키기 위해 user → assistant 쌍으로 보관한다.
       this.conversation = [
-        { role: 'user', text: `[이전 대화 압축 요약]\n${summary}` },
-        { role: 'assistant', text: '이전 대화 요약을 확인했습니다. 이어서 진행하겠습니다.' },
+        { role: 'user', messageId: sysMsgId, text: `[이전 대화 압축 요약]\n${summary}` },
+        {
+          role: 'assistant',
+          messageId: sysMsgId,
+          text: '이전 대화 요약을 확인했습니다. 이어서 진행하겠습니다.',
+        },
       ];
+      for (const prev of this.state.messages) {
+        prev.compacted = true;
+      }
       const afterChars = this.measureConversationChars();
-      this.state.totalUsage = {
-        inputTokens: this.state.totalUsage.inputTokens + reply.usage.inputTokens,
-        outputTokens: this.state.totalUsage.outputTokens + reply.usage.outputTokens,
-      };
+      const usage = this.recordTurnUsage(reply.usage);
+      // 압축 직후 컨텍스트 크기가 줄었으므로 다음 실측 전까지 새 추정치로 표시한다.
+      this.lastPromptTokens = undefined;
       this.state.compactedCount = (this.state.compactedCount ?? 0) + 1;
       this.state.messages.push({
-        id: randomUUID(),
+        id: sysMsgId,
         role: 'system',
-        text: `대화를 압축했습니다 (${beforeTurns}턴 · 약 ${beforeChars.toLocaleString()}자 → 약 ${afterChars.toLocaleString()}자).\n\n${summary}`,
+        text: `${automatic ? '컨텍스트 임계치 도달로 대화를 자동 압축했습니다' : '대화를 압축했습니다'} (${beforeTurns}턴 · 약 ${beforeChars.toLocaleString()}자 → 약 ${afterChars.toLocaleString()}자).\n\n${summary}`,
         timestamp: new Date().toISOString(),
-        ...(reply.usage.inputTokens || reply.usage.outputTokens ? { usage: reply.usage } : {}),
+        ...(usage.inputTokens || usage.outputTokens ? { usage } : {}),
       });
+      return true;
     } catch (error) {
       this.conversation = savedConversation;
       if (!(error instanceof Error && error.name === 'AbortError')) {
@@ -358,14 +841,8 @@ export class AiAgentService {
           timestamp: new Date().toISOString(),
         });
       }
-    } finally {
-      if (this.abortController === controller) this.abortController = undefined;
-      this.state.running = false;
-      this.state.pendingApproval = undefined;
-      this.emit();
+      return false;
     }
-
-    return this.getState();
   }
 
   markActivityUndone(activityId: string): void {
@@ -379,7 +856,267 @@ export class AiAgentService {
         }
       }
     }
-    if (changed) this.emit();
+    if (changed) {
+      this.emit();
+      void this.persistCurrent();
+    }
+  }
+
+  private async undoStepsInMessages(messages: AgentMessage[]): Promise<number> {
+    const ids: string[] = [];
+    for (const msg of messages) {
+      for (const step of msg.steps ?? []) {
+        if (step.undoable && !step.undone && step.activityId) {
+          ids.push(step.activityId);
+        }
+      }
+    }
+    let undoneCount = 0;
+    for (let i = ids.length - 1; i >= 0; i -= 1) {
+      try {
+        await this.deps.tools.undoActivity(ids[i]);
+        this.markActivityUndone(ids[i]);
+        undoneCount += 1;
+      } catch {
+        // 이미 취소되었거나 스택 밖인 항목은 건너뛴다.
+      }
+    }
+    return undoneCount;
+  }
+
+  private findFirstTurnIndex(messageId: string): number {
+    return this.conversation.findIndex((turn) => turn.messageId === messageId);
+  }
+
+  private findLastTurnIndex(messageId: string): number {
+    for (let i = this.conversation.length - 1; i >= 0; i -= 1) {
+      if (this.conversation[i].messageId === messageId) return i;
+    }
+    return -1;
+  }
+
+  async editAssistantMessage(input: {
+    messageId: string;
+    text: string;
+  }): Promise<AgentSessionState> {
+    if (this.state.running) {
+      throw new Error('응답 실행 중에는 메시지를 수정할 수 없습니다.');
+    }
+    const msg = this.state.messages.find((item) => item.id === input.messageId);
+    if (!msg || msg.role !== 'assistant') {
+      throw new Error('수정할 AI 응답 메시지를 찾을 수 없습니다.');
+    }
+    if (msg.compacted) {
+      throw new Error('이미 압축된 이전 메시지는 수정할 수 없습니다.');
+    }
+    const nextText = input.text.trim();
+    if (!nextText && !msg.steps?.length) {
+      throw new Error('메시지 내용을 입력하십시오.');
+    }
+    const turn = this.conversation.find(
+      (item) => item.role === 'assistant' && item.messageId === msg.id,
+    );
+    if (!turn || turn.role !== 'assistant') {
+      throw new Error('현재 컨텍스트에 없는 메시지는 수정할 수 없습니다.');
+    }
+    msg.text = nextText;
+    msg.edited = true;
+    turn.text = nextText;
+    this.lastPromptTokens = undefined;
+    this.emit();
+    await this.persistCurrent();
+    return this.getState();
+  }
+
+  async editUserMessage(input: {
+    messageId: string;
+    text: string;
+    undoActivities?: boolean;
+  }): Promise<AgentSessionState> {
+    if (this.state.running) {
+      throw new Error('응답 실행 중에는 메시지를 수정할 수 없습니다.');
+    }
+    const nextText = input.text.trim();
+    if (!nextText) throw new Error('메시지 내용을 입력하십시오.');
+
+    const msgIdx = this.state.messages.findIndex((item) => item.id === input.messageId);
+    if (msgIdx === -1 || this.state.messages[msgIdx].role !== 'user') {
+      throw new Error('수정할 사용자 메시지를 찾을 수 없습니다.');
+    }
+    const targetMsg = this.state.messages[msgIdx];
+    if (targetMsg.compacted) {
+      throw new Error('이미 압축된 이전 메시지는 수정할 수 없습니다.');
+    }
+    const convIdx = this.findFirstTurnIndex(targetMsg.id);
+    if (convIdx === -1) {
+      throw new Error('현재 컨텍스트에 없는 메시지는 수정할 수 없습니다.');
+    }
+
+    const originalTurn = this.conversation[convIdx];
+    const preservedPrefix = originalTurn.role === 'user' ? originalTurn.prefixBlocks : undefined;
+
+    if (input.undoActivities) {
+      await this.undoStepsInMessages(this.state.messages.slice(msgIdx));
+    }
+
+    this.state.messages = this.state.messages.slice(0, msgIdx);
+    this.conversation = this.conversation.slice(0, convIdx);
+    this.lastPromptTokens = undefined;
+
+    return this.sendMessageInternal({
+      text: nextText,
+      preservedPrefix,
+      cardName: targetMsg.cardName,
+      mentions: targetMsg.mentions,
+      edited: true,
+    });
+  }
+
+  async regenerate(input?: {
+    messageId?: string;
+    undoActivities?: boolean;
+  }): Promise<AgentSessionState> {
+    if (this.state.running) {
+      throw new Error('이전 에이전트 요청이 아직 실행 중입니다.');
+    }
+
+    let targetIdx = -1;
+    if (input?.messageId) {
+      targetIdx = this.state.messages.findIndex((item) => item.id === input.messageId);
+    } else {
+      for (let i = this.state.messages.length - 1; i >= 0; i -= 1) {
+        if (this.state.messages[i].role === 'assistant') {
+          targetIdx = i;
+          break;
+        }
+      }
+    }
+    if (targetIdx === -1) {
+      throw new Error('재생성할 AI 응답이 없습니다.');
+    }
+    if (this.state.messages[targetIdx].compacted) {
+      throw new Error('이미 압축된 이전 응답은 재생성할 수 없습니다.');
+    }
+
+    // 이 응답을 유발한 직전 사용자 메시지를 찾는다.
+    let userIdx = -1;
+    for (let i = targetIdx - 1; i >= 0; i -= 1) {
+      if (this.state.messages[i].role === 'user') {
+        userIdx = i;
+        break;
+      }
+    }
+    if (userIdx === -1 || this.state.messages[userIdx].compacted) {
+      throw new Error('재생성 기준이 될 사용자 메시지를 찾을 수 없습니다.');
+    }
+
+    const userMsg = this.state.messages[userIdx];
+    const userTurnIdx = this.findLastTurnIndex(userMsg.id);
+    if (userTurnIdx === -1) {
+      throw new Error('현재 컨텍스트에서 기준 메시지를 찾을 수 없습니다.');
+    }
+
+    if (input?.undoActivities) {
+      await this.undoStepsInMessages(this.state.messages.slice(userIdx + 1));
+    }
+
+    this.state.messages = this.state.messages.slice(0, userIdx + 1);
+    this.conversation = this.conversation.slice(0, userTurnIdx + 1);
+    this.lastPromptTokens = undefined;
+
+    return this.runAgentLoop();
+  }
+
+  async rewindTo(input: {
+    messageId: string;
+    includeTarget?: boolean;
+    undoActivities?: boolean;
+  }): Promise<AgentSessionState> {
+    if (this.state.running) {
+      throw new Error('응답 실행 중에는 대화를 되돌릴 수 없습니다.');
+    }
+    const msgIdx = this.state.messages.findIndex((item) => item.id === input.messageId);
+    if (msgIdx === -1) throw new Error('대상 메시지를 찾을 수 없습니다.');
+    const targetMsg = this.state.messages[msgIdx];
+    if (targetMsg.compacted) {
+      throw new Error('이미 압축된 이전 지점으로는 되돌릴 수 없습니다.');
+    }
+
+    const cutMsgIdx = input.includeTarget ? msgIdx : msgIdx + 1;
+    const convIdx = input.includeTarget
+      ? this.findFirstTurnIndex(targetMsg.id)
+      : this.findLastTurnIndex(targetMsg.id) + 1;
+    if (convIdx < 0) {
+      throw new Error('현재 컨텍스트에서 되돌릴 지점을 찾을 수 없습니다.');
+    }
+
+    if (input.undoActivities) {
+      await this.undoStepsInMessages(this.state.messages.slice(cutMsgIdx));
+    }
+
+    this.state.messages = this.state.messages.slice(0, cutMsgIdx);
+    this.conversation = this.conversation.slice(0, convIdx);
+    this.lastPromptTokens = undefined;
+    this.state.lastError = undefined;
+    this.emit();
+    await this.persistCurrent();
+    return this.getState();
+  }
+
+  async forkFrom(input: {
+    messageId: string;
+  }): Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }> {
+    if (this.state.running) {
+      throw new Error('응답 실행 중에는 대화를 분기할 수 없습니다.');
+    }
+    const msgIdx = this.state.messages.findIndex((item) => item.id === input.messageId);
+    if (msgIdx === -1) throw new Error('분기할 기준 메시지를 찾을 수 없습니다.');
+    const targetMsg = this.state.messages[msgIdx];
+    if (targetMsg.compacted) {
+      throw new Error('이미 압축된 이전 지점에서는 분기할 수 없습니다.');
+    }
+    const lastTurnIdx = this.findLastTurnIndex(targetMsg.id);
+    if (lastTurnIdx === -1) {
+      throw new Error('현재 컨텍스트에서 분기 지점을 찾을 수 없습니다.');
+    }
+
+    await this.persistCurrent();
+
+    const forkedMessages = structuredClone(this.state.messages.slice(0, msgIdx + 1));
+    const forkedConversation = structuredClone(this.conversation.slice(0, lastTurnIdx + 1));
+    const baseTitle = this.sessionTitle.replace(/\s*\(분기\)$/, '');
+
+    this.sessionId = randomUUID();
+    this.sessionTitle = `${baseTitle} (분기)`.slice(0, 80);
+    this.sessionCreatedAt = new Date().toISOString();
+    this.conversation = forkedConversation;
+    this.totalCostUsd = 0;
+    this.totalCacheSavingsUsd = 0;
+    this.totalCacheReadTokens = 0;
+    this.totalCacheWriteTokens = 0;
+    this.totalUncachedTokens = 0;
+    this.lastPromptTokens = undefined;
+    this.lastTurnCostUsd = 0;
+    this.lastCacheReadTokens = 0;
+    this.lastCacheWriteTokens = 0;
+    this.lastUncachedTokens = 0;
+    this.lastCacheEventAt = undefined;
+    this.state = {
+      sessionId: this.sessionId,
+      sessionTitle: this.sessionTitle,
+      messages: forkedMessages,
+      running: false,
+      stepCount: 0,
+      maxSteps: this.deps.getSettings().agent.maxSteps,
+      totalUsage: { inputTokens: 0, outputTokens: 0 },
+      conversationTurns: forkedConversation.length,
+      estimatedChars: this.measureConversationChars(),
+      compactedCount: this.state.compactedCount ?? 0,
+    };
+
+    this.emit();
+    await this.persistCurrent(true);
+    return { state: this.getState(), sessions: await this.listSessions() };
   }
 
   resolveApproval(stepId: string, approved: boolean): void {
@@ -524,20 +1261,60 @@ export class AiAgentService {
             message: `모델 목록 조회 실패 (HTTP ${res.status}): ${detail || res.statusText}`,
           };
         }
-        const payload = (await res.json()) as {
-          data?: Array<{ id?: string; name?: string }>;
-          models?: Array<{ id?: string; name?: string }>;
+        type RawModelEntry = {
+          id?: string;
+          name?: string;
+          context_length?: number;
+          pricing?: {
+            prompt?: string | number;
+            completion?: string | number;
+            input_cache_read?: string | number;
+            input_cache_write?: string | number;
+          };
         };
-        const rawList = payload.data ?? payload.models ?? [];
+        const payload = (await res.json()) as {
+          data?: RawModelEntry[];
+          models?: RawModelEntry[];
+        };
+        const rawList: RawModelEntry[] = payload.data ?? payload.models ?? [];
         const models: AgentModelOption[] = rawList
           .map((item) => {
             const id = (item.id ?? item.name ?? '').trim();
-            return id
-              ? { id, label: item.name && item.name !== id ? `${item.name} (${id})` : id }
-              : null;
+            if (!id) return null;
+            const contextWindow =
+              typeof item.context_length === 'number' && item.context_length > 0
+                ? item.context_length
+                : undefined;
+            const rawPricing = item.pricing;
+            const inPerM = parsePerTokenUsd(rawPricing?.prompt);
+            const outPerM = parsePerTokenUsd(rawPricing?.completion);
+            const cacheReadPerM = parsePerTokenUsd(rawPricing?.input_cache_read);
+            const cacheWritePerM = parsePerTokenUsd(rawPricing?.input_cache_write);
+            const pricing: AgentCustomPricing | undefined =
+              inPerM !== undefined && outPerM !== undefined
+                ? {
+                    inputPerMillion: inPerM,
+                    outputPerMillion: outPerM,
+                    ...(cacheReadPerM !== undefined ? { cacheReadPerMillion: cacheReadPerM } : {}),
+                    ...(cacheWritePerM !== undefined
+                      ? { cacheWritePerMillion: cacheWritePerM }
+                      : {}),
+                  }
+                : undefined;
+            if (contextWindow || pricing) {
+              this.modelMetaCache.set(id, { contextWindow, pricing });
+            }
+            const opt: AgentModelOption = {
+              id,
+              label: item.name && item.name !== id ? `${item.name} (${id})` : id,
+              ...(contextWindow ? { contextWindow } : {}),
+              ...(pricing ? { pricing } : {}),
+            };
+            return opt;
           })
           .filter((item): item is AgentModelOption => Boolean(item))
           .slice(0, 200);
+        this.emit();
         return {
           ok: true,
           models: models.length ? models : fallback,
@@ -566,6 +1343,7 @@ export class AiAgentService {
           models?: Array<{
             name?: string;
             displayName?: string;
+            inputTokenLimit?: number;
             supportedGenerationMethods?: string[];
           }>;
         };
@@ -573,10 +1351,24 @@ export class AiAgentService {
           .filter((item) => item.supportedGenerationMethods?.includes('generateContent'))
           .map((item) => {
             const id = (item.name ?? '').replace(/^models\//, '').trim();
-            return id ? { id, label: item.displayName || id } : null;
+            if (!id) return null;
+            const contextWindow =
+              typeof item.inputTokenLimit === 'number' && item.inputTokenLimit > 0
+                ? item.inputTokenLimit
+                : undefined;
+            if (contextWindow) {
+              const existing = this.modelMetaCache.get(id);
+              this.modelMetaCache.set(id, { ...existing, contextWindow });
+            }
+            return {
+              id,
+              label: item.displayName || id,
+              ...(contextWindow ? { contextWindow } : {}),
+            };
           })
           .filter((item): item is AgentModelOption => Boolean(item))
           .slice(0, 100);
+        this.emit();
         return {
           ok: true,
           models: models.length ? models : fallback,
@@ -749,15 +1541,108 @@ export class AiAgentService {
     text: string;
     context?: AgentContextSummary;
     card?: RisuCardAttachment;
+    mentions?: AgentMentionRef[];
+    mentionContext?: string;
   }): Promise<AgentSessionState> {
-    if (this.state.running) {
-      throw new Error('이전 에이전트 요청이 아직 실행 중입니다.');
-    }
     const promptText = input.text.trim();
     if (!promptText && !input.card) {
       throw new Error('메시지를 입력하거나 Risu 카드를 첨부하십시오.');
     }
+    const { agent } = this.deps.getSettings();
+    const prefixParts = [
+      agent.includeContext ? formatContextBlock(input.context) : '',
+      input.mentionContext?.trim() || '',
+      input.card ? formatRisuCardForAgent(input.card) : '',
+    ].filter(Boolean);
 
+    return this.sendMessageInternal({
+      text: promptText || `${input.card!.name} 카드를 분석해 주십시오.`,
+      preservedPrefix: prefixParts.join('\n\n') || undefined,
+      cardName: input.card ? `${input.card.name} (${input.card.sourceName})` : undefined,
+      mentions: input.mentions?.length ? input.mentions : undefined,
+    });
+  }
+
+  private async sendMessageInternal(input: {
+    text: string;
+    preservedPrefix?: string;
+    cardName?: string;
+    mentions?: AgentMentionRef[];
+    edited?: boolean;
+  }): Promise<AgentSessionState> {
+    if (this.state.running) {
+      throw new Error('이전 에이전트 요청이 아직 실행 중입니다.');
+    }
+
+    const { agent } = this.deps.getSettings();
+    const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
+    if (!endpoint.ok) throw new Error(endpoint.error);
+    if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
+      throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
+    }
+
+    // 자동 압축이 켜져 있고 임계치에 도달했으면 새 요청 전 컨텍스트를 먼저 압축한다.
+    const preMetrics = this.computeMetrics();
+    if (
+      agent.autoCompact &&
+      this.conversation.length >= 4 &&
+      preMetrics.usageRatio >= (agent.autoCompactPercent || 85) / 100
+    ) {
+      this.state.running = true;
+      this.state.stepCount = 1;
+      this.state.maxSteps = 1;
+      this.emit();
+      const compactController = new AbortController();
+      this.abortController = compactController;
+      try {
+        await this.runCompactPass(
+          agent,
+          endpoint.url,
+          apiKey,
+          compactController.signal,
+          undefined,
+          true,
+        );
+      } finally {
+        if (this.abortController === compactController) this.abortController = undefined;
+        this.state.running = false;
+      }
+      if (compactController.signal.aborted) {
+        this.emit();
+        return this.getState();
+      }
+    }
+
+    if (this.state.messages.length === 0 && this.sessionTitle === '새 대화') {
+      this.sessionTitle = deriveSessionTitle(input.text, input.cardName);
+    }
+
+    const userMsg: AgentMessage = {
+      id: randomUUID(),
+      role: 'user',
+      text: input.text,
+      timestamp: new Date().toISOString(),
+      ...(input.cardName ? { cardName: input.cardName } : {}),
+      ...(input.mentions?.length ? { mentions: input.mentions } : {}),
+      ...(input.edited ? { edited: true } : {}),
+    };
+    this.state.messages.push(userMsg);
+
+    const fullUserText = [input.preservedPrefix, userMsg.text].filter(Boolean).join('\n\n');
+    this.conversation.push({
+      role: 'user',
+      messageId: userMsg.id,
+      text: fullUserText,
+      userTextChars: userMsg.text.length,
+      ...(input.preservedPrefix ? { prefixBlocks: input.preservedPrefix } : {}),
+    });
+
+    return this.runAgentLoop();
+  }
+
+  private async runAgentLoop(): Promise<AgentSessionState> {
     const { agent, mcp } = this.deps.getSettings();
     const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
     if (!endpoint.ok) throw new Error(endpoint.error);
@@ -767,27 +1652,12 @@ export class AiAgentService {
       throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
     }
 
-    const userMsg: AgentMessage = {
-      id: randomUUID(),
-      role: 'user',
-      text: promptText || `${input.card!.name} 카드를 분석해 주십시오.`,
-      timestamp: new Date().toISOString(),
-      ...(input.card ? { cardName: `${input.card.name} (${input.card.sourceName})` } : {}),
-    };
-    this.state.messages.push(userMsg);
     this.state.running = true;
     this.state.stepCount = 0;
     this.state.maxSteps = agent.maxSteps;
     this.state.lastError = undefined;
     this.state.pendingApproval = undefined;
     this.emit();
-
-    const fullUserParts = [
-      agent.includeContext ? formatContextBlock(input.context) : '',
-      input.card ? formatRisuCardForAgent(input.card) : '',
-      userMsg.text,
-    ].filter(Boolean);
-    this.conversation.push({ role: 'user', text: fullUserParts.join('\n\n') });
 
     const controller = new AbortController();
     this.abortController = controller;
@@ -809,10 +1679,7 @@ export class AiAgentService {
         );
         if (controller.signal.aborted) break;
 
-        this.state.totalUsage = {
-          inputTokens: this.state.totalUsage.inputTokens + reply.usage.inputTokens,
-          outputTokens: this.state.totalUsage.outputTokens + reply.usage.outputTokens,
-        };
+        const messageUsage = this.recordTurnUsage(reply.usage);
 
         const steps: AgentToolStep[] = reply.toolCalls.map((call) => ({
           id: call.id,
@@ -828,11 +1695,12 @@ export class AiAgentService {
           text: reply.text,
           timestamp: new Date().toISOString(),
           ...(steps.length ? { steps } : {}),
-          ...(reply.usage.inputTokens || reply.usage.outputTokens ? { usage: reply.usage } : {}),
+          ...(messageUsage.inputTokens || messageUsage.outputTokens ? { usage: messageUsage } : {}),
         };
         this.state.messages.push(assistantMsg);
         this.conversation.push({
           role: 'assistant',
+          messageId: assistantMsg.id,
           text: reply.text,
           ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}),
         });
@@ -849,7 +1717,6 @@ export class AiAgentService {
           const def = definitions.find((d) => d.name === call.name);
           const isReadOnly = def?.annotations?.readOnlyHint === true;
 
-          // 정책상 아예 꺼진 권한은 승인 카드 없이 즉시 거부 결과를 반환한다.
           const deniedReason =
             uiStep.kind === 'write' && !policy.allowWrite
               ? 'AI 에이전트 설정에서 라이브러리 쓰기 권한이 꺼져 있습니다.'
@@ -864,6 +1731,7 @@ export class AiAgentService {
             uiStep.error = deniedReason;
             this.conversation.push({
               role: 'tool',
+              messageId: assistantMsg.id,
               callId: call.id,
               name: call.name,
               content: JSON.stringify({ error: deniedReason }),
@@ -896,6 +1764,7 @@ export class AiAgentService {
               uiStep.summary = '사용자가 실행을 거절했습니다.';
               this.conversation.push({
                 role: 'tool',
+                messageId: assistantMsg.id,
                 callId: call.id,
                 name: call.name,
                 content: JSON.stringify({
@@ -932,6 +1801,7 @@ export class AiAgentService {
 
           this.conversation.push({
             role: 'tool',
+            messageId: assistantMsg.id,
             callId: call.id,
             name: call.name,
             content: truncateToolPayload(output.data),
@@ -943,6 +1813,7 @@ export class AiAgentService {
         if (collectedImages.length && policy.allowImageTransfer) {
           this.conversation.push({
             role: 'user',
+            messageId: assistantMsg.id,
             text: `방금 조회한 생성 결과 썸네일 ${collectedImages.length}장입니다. 참고하여 이어서 답변하십시오.`,
             images: collectedImages,
           });
@@ -974,6 +1845,7 @@ export class AiAgentService {
       this.state.running = false;
       this.state.pendingApproval = undefined;
       this.emit();
+      await this.persistCurrent();
     }
 
     return this.getState();
@@ -1032,6 +1904,7 @@ export class AiAgentService {
           apiKey!,
           systemPrompt,
           tools,
+          agent.enablePromptCaching,
           controller.signal,
         );
       }
@@ -1138,7 +2011,20 @@ export class AiAgentService {
           }>;
         };
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_cache_hit_tokens?: number;
+        prompt_cache_miss_tokens?: number;
+        cost?: number;
+        prompt_tokens_details?: {
+          cached_tokens?: number;
+          cache_write_tokens?: number;
+        };
+        completion_tokens_details?: {
+          reasoning_tokens?: number;
+        };
+      };
     };
     const msg = payload.choices?.[0]?.message;
     const toolCalls: InternalToolCall[] = (msg?.tool_calls ?? [])
@@ -1148,12 +2034,33 @@ export class AiAgentService {
         name: tc.function!.name!,
         args: parseJsonArgs(tc.function?.arguments),
       }));
+
+    const promptTokens = payload.usage?.prompt_tokens ?? 0;
+    const cacheRead =
+      payload.usage?.prompt_tokens_details?.cached_tokens ??
+      payload.usage?.prompt_cache_hit_tokens ??
+      0;
+    const cacheWrite = payload.usage?.prompt_tokens_details?.cache_write_tokens ?? 0;
+    const uncached =
+      payload.usage?.prompt_cache_miss_tokens ?? Math.max(0, promptTokens - cacheRead - cacheWrite);
+    const outputTokens = payload.usage?.completion_tokens ?? 0;
+    const reasoningTokens = payload.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+    const exactCostUsd =
+      typeof payload.usage?.cost === 'number' && Number.isFinite(payload.usage.cost)
+        ? payload.usage.cost
+        : undefined;
+
     return {
       text: typeof msg?.content === 'string' ? msg.content.trim() : '',
       toolCalls,
       usage: {
-        inputTokens: payload.usage?.prompt_tokens ?? 0,
-        outputTokens: payload.usage?.completion_tokens ?? 0,
+        inputTokens: promptTokens,
+        outputTokens,
+        uncachedInputTokens: uncached,
+        cacheReadTokens: cacheRead,
+        cacheWriteTokens: cacheWrite,
+        reasoningTokens,
+        exactCostUsd,
       },
     };
   }
@@ -1241,7 +2148,12 @@ export class AiAgentService {
           }>;
         };
       }>;
-      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        cachedContentTokenCount?: number;
+        thoughtsTokenCount?: number;
+      };
     };
     const parts = payload.candidates?.[0]?.content?.parts ?? [];
     const text = parts
@@ -1256,12 +2168,21 @@ export class AiAgentService {
         name: p.functionCall!.name!,
         args: parseJsonArgs(p.functionCall?.args),
       }));
+
+    const promptTokens = payload.usageMetadata?.promptTokenCount ?? 0;
+    const cacheRead = payload.usageMetadata?.cachedContentTokenCount ?? 0;
+    const reasoningTokens = payload.usageMetadata?.thoughtsTokenCount ?? 0;
+    const candidatesTokens = payload.usageMetadata?.candidatesTokenCount ?? 0;
     return {
       text,
       toolCalls,
       usage: {
-        inputTokens: payload.usageMetadata?.promptTokenCount ?? 0,
-        outputTokens: payload.usageMetadata?.candidatesTokenCount ?? 0,
+        inputTokens: promptTokens,
+        outputTokens: candidatesTokens + reasoningTokens,
+        uncachedInputTokens: Math.max(0, promptTokens - cacheRead),
+        cacheReadTokens: cacheRead,
+        cacheWriteTokens: 0,
+        reasoningTokens,
       },
     };
   }
@@ -1272,6 +2193,7 @@ export class AiAgentService {
     apiKey: string,
     systemPrompt: string,
     tools: McpToolDefinition[],
+    enablePromptCaching: boolean,
     signal: AbortSignal,
   ): Promise<ProviderResponse> {
     const messages: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> }> =
@@ -1309,6 +2231,35 @@ export class AiAgentService {
       }
     }
 
+    // Anthropic은 최대 4개 브레이크포인트(도구 + 시스템 + 최근 사용자 턴 2개)를 지원한다.
+    if (enablePromptCaching) {
+      const userIndices: number[] = [];
+      for (let i = messages.length - 1; i >= 0 && userIndices.length < 2; i -= 1) {
+        if (messages[i].role === 'user' && messages[i].content.length > 0) {
+          userIndices.push(i);
+        }
+      }
+      for (const idx of userIndices) {
+        const lastBlock = messages[idx].content.at(-1);
+        if (lastBlock) lastBlock.cache_control = { type: 'ephemeral' };
+      }
+    }
+
+    const anthropicTools = tools.length
+      ? tools.map((tool, idx) => ({
+          name: tool.name,
+          description: tool.description,
+          input_schema: tool.inputSchema,
+          ...(enablePromptCaching && idx === tools.length - 1
+            ? { cache_control: { type: 'ephemeral' } }
+            : {}),
+        }))
+      : undefined;
+
+    const systemPayload = enablePromptCaching
+      ? [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }]
+      : systemPrompt;
+
     const response = await this.fetchImpl(`${endpointUrl}/messages`, {
       method: 'POST',
       headers: {
@@ -1319,17 +2270,9 @@ export class AiAgentService {
       body: JSON.stringify({
         model,
         max_tokens: 4096,
-        system: systemPrompt,
+        system: systemPayload,
         messages,
-        ...(tools.length
-          ? {
-              tools: tools.map((tool) => ({
-                name: tool.name,
-                description: tool.description,
-                input_schema: tool.inputSchema,
-              })),
-            }
-          : {}),
+        ...(anthropicTools ? { tools: anthropicTools } : {}),
       }),
       redirect: 'error',
       signal,
@@ -1349,7 +2292,12 @@ export class AiAgentService {
         name?: string;
         input?: Record<string, unknown>;
       }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
+      usage?: {
+        input_tokens?: number;
+        output_tokens?: number;
+        cache_creation_input_tokens?: number;
+        cache_read_input_tokens?: number;
+      };
     };
     const blocks = payload.content ?? [];
     const text = blocks
@@ -1364,12 +2312,21 @@ export class AiAgentService {
         name: b.name!,
         args: parseJsonArgs(b.input),
       }));
+
+    // Anthropic의 input_tokens는 미적중 토큰만이므로 캐시 읽기·쓰기를 더해 총입력으로 맞춘다.
+    const uncached = payload.usage?.input_tokens ?? 0;
+    const cacheWrite = payload.usage?.cache_creation_input_tokens ?? 0;
+    const cacheRead = payload.usage?.cache_read_input_tokens ?? 0;
     return {
       text,
       toolCalls,
       usage: {
-        inputTokens: payload.usage?.input_tokens ?? 0,
+        inputTokens: uncached + cacheWrite + cacheRead,
         outputTokens: payload.usage?.output_tokens ?? 0,
+        uncachedInputTokens: uncached,
+        cacheReadTokens: cacheRead,
+        cacheWriteTokens: cacheWrite,
+        reasoningTokens: 0,
       },
     };
   }

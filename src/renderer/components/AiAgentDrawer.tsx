@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { matchSlashCommands, type AgentSlashCommandDef } from '../../core/ai/agentCommands';
+import {
+  extractMentionQuery,
+  formatMentionBlock,
+  mentionKindLabel,
+  searchMentionCandidates,
+  type AgentMentionCandidate,
+} from '../../core/ai/agentMentions';
+import { estimateTextTokens, formatCompactTokens, formatUsd } from '../../core/ai/agentMetrics';
 import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
 import type {
@@ -10,13 +18,21 @@ import type {
   RisuCardAttachment,
 } from '../../core/ai/types';
 import {
+  addAttachedMention,
   addAttachedPortraitAsReference,
   approveAgentStep,
   attachRisuCardFile,
   detachRisuCard,
+  editAgentAssistantMessage,
+  editAgentUserMessage,
+  forkAgentFromMessage,
   openExportFromAgent,
+  refreshAgentSessions,
+  regenerateAgentMessage,
+  removeAttachedMention,
   resetAgent,
   resumeQueueFromAgent,
+  rewindAgentToMessage,
   runAgentSlashCommand,
   sendAgentMessage,
   stopAgent,
@@ -25,8 +41,10 @@ import {
 } from '../agentStore';
 import { setAgentDrawerOpen, useLayout, workspaceModeOf } from '../layout';
 import { openMcpAgentSettings } from '../mcpStore';
-import { setSettingsOpen, useStore } from '../store';
+import { setSettingsOpen, toast, useStore } from '../store';
 import { patchSettings } from '../views/settings/patchSettings';
+import { AgentMetricsBar } from './AgentMetricsBar';
+import { AgentSessionMenu } from './AgentSessionMenu';
 import { Modal } from './Dialogs';
 import { openDialog } from './dialogStack';
 import { Icon } from './Icon';
@@ -54,6 +72,16 @@ function formatArgsPreview(args: Record<string, unknown>): string {
   } catch {
     return String(args);
   }
+}
+
+function countUndoableSteps(messages: AgentMessage[]): number {
+  let count = 0;
+  for (const msg of messages) {
+    for (const step of msg.steps ?? []) {
+      if (step.undoable && !step.undone && step.activityId) count += 1;
+    }
+  }
+  return count;
 }
 
 function RisuCardDetailModal({ card, close }: { card: RisuCardAttachment; close: () => void }) {
@@ -130,6 +158,137 @@ function RisuCardDetailModal({ card, close }: { card: RisuCardAttachment; close:
             </section>
           )}
         </div>
+      </div>
+    </Modal>
+  );
+}
+
+function RewindConfirmModal({
+  message,
+  messagesAfter,
+  hasMessagesAfter,
+  cacheActive,
+  close,
+}: {
+  message: AgentMessage;
+  messagesAfter: AgentMessage[];
+  hasMessagesAfter: boolean;
+  cacheActive: boolean;
+  close: () => void;
+}) {
+  const [includeTarget, setIncludeTarget] = useState(!hasMessagesAfter);
+  const targetSlice = includeTarget ? [message, ...messagesAfter] : messagesAfter;
+  const undoableCount = countUndoableSteps(targetSlice);
+  const [undoActivities, setUndoActivities] = useState(false);
+
+  return (
+    <Modal
+      title="대화 되돌리기"
+      onClose={close}
+      footer={
+        <>
+          <button type="button" onClick={close}>
+            취소
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              close();
+              void rewindAgentToMessage(message.id, includeTarget, undoActivities);
+            }}
+          >
+            되돌리기
+          </button>
+        </>
+      }
+    >
+      <div className="ai-confirm-body">
+        <p>선택한 지점 이후의 대화 기록을 삭제하고 컨텍스트를 되돌립니다.</p>
+        {hasMessagesAfter && (
+          <div className="ai-radio-group" role="radiogroup" aria-label="되돌리기 범위">
+            <label>
+              <input
+                type="radio"
+                name="rewind-scope"
+                checked={!includeTarget}
+                onChange={() => setIncludeTarget(false)}
+              />
+              <span>이 메시지까지 남기고 이후 대화 삭제 ({messagesAfter.length}건)</span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="rewind-scope"
+                checked={includeTarget}
+                onChange={() => setIncludeTarget(true)}
+              />
+              <span>이 메시지를 포함해 이후 대화 모두 삭제 ({messagesAfter.length + 1}건)</span>
+            </label>
+          </div>
+        )}
+        {undoableCount > 0 && (
+          <label className="ai-confirm-check">
+            <input
+              type="checkbox"
+              checked={undoActivities}
+              onChange={(event) => setUndoActivities(event.target.checked)}
+            />
+            <span>이 구간의 라이브러리 변경 {undoableCount}건도 함께 실행 취소</span>
+          </label>
+        )}
+        {cacheActive && (
+          <p className="hint">되돌린 지점 이후의 프롬프트 캐시는 다음 요청 시 다시 생성됩니다.</p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function RegenerateConfirmModal({
+  messageId,
+  undoableCount,
+  close,
+}: {
+  messageId: string;
+  undoableCount: number;
+  close: () => void;
+}) {
+  const [undoActivities, setUndoActivities] = useState(false);
+  return (
+    <Modal
+      title="응답 재생성"
+      onClose={close}
+      footer={
+        <>
+          <button type="button" onClick={close}>
+            취소
+          </button>
+          <button
+            type="button"
+            className="accent"
+            onClick={() => {
+              close();
+              void regenerateAgentMessage(messageId, undoActivities);
+            }}
+          >
+            재생성
+          </button>
+        </>
+      }
+    >
+      <div className="ai-confirm-body">
+        <p>이 응답과 이후 턴을 지우고 같은 요청으로 다시 응답을 생성합니다.</p>
+        {undoableCount > 0 && (
+          <label className="ai-confirm-check">
+            <input
+              type="checkbox"
+              checked={undoActivities}
+              onChange={(event) => setUndoActivities(event.target.checked)}
+            />
+            <span>이 응답에서 적용된 라이브러리 변경 {undoableCount}건도 함께 실행 취소</span>
+          </label>
+        )}
       </div>
     </Modal>
   );
@@ -242,26 +401,281 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
 
 function MessageItem({
   message,
+  isLocal,
+  running,
+  cacheActive,
+  sessionMessages,
+  sessionIndex,
   pendingStepId,
 }: {
   message: AgentMessage;
+  isLocal: boolean;
+  running: boolean;
+  cacheActive: boolean;
+  sessionMessages: AgentMessage[];
+  sessionIndex: number;
   pendingStepId?: string;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState(message.text);
+  const [undoOnEdit, setUndoOnEdit] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+
   const roleLabel =
     message.role === 'user' ? '나' : message.role === 'system' ? '시스템' : 'AI 에이전트';
+  const mutable = !isLocal && !running && !message.compacted && message.role !== 'system';
+  const messagesAfter = sessionIndex >= 0 ? sessionMessages.slice(sessionIndex + 1) : [];
+  const undoableFromHere =
+    sessionIndex >= 0 ? countUndoableSteps(sessionMessages.slice(sessionIndex)) : 0;
+
+  const startEdit = () => {
+    setEditDraft(message.text);
+    setUndoOnEdit(false);
+    setEditing(true);
+  };
+
+  const commitEdit = () => {
+    const trimmed = editDraft.trim();
+    if (!trimmed && !(message.role === 'assistant' && message.steps?.length)) return;
+    setEditing(false);
+    if (message.role === 'user') {
+      void editAgentUserMessage(message.id, trimmed, undoOnEdit);
+    } else if (message.role === 'assistant') {
+      void editAgentAssistantMessage(message.id, trimmed);
+    }
+  };
+
+  const onCopy = () => {
+    if (!message.text) return;
+    void navigator.clipboard.writeText(message.text).then(
+      () => toast('메시지를 복사했습니다.'),
+      () => toast('복사하지 못했습니다.', 'error'),
+    );
+  };
+
+  const onRegenerate = () => {
+    if (sessionIndex < 0) return;
+    let userIdx = -1;
+    for (let i = sessionIndex - 1; i >= 0; i -= 1) {
+      if (sessionMessages[i].role === 'user') {
+        userIdx = i;
+        break;
+      }
+    }
+    const exchangeUndoable =
+      userIdx >= 0 ? countUndoableSteps(sessionMessages.slice(userIdx + 1)) : 0;
+    if (exchangeUndoable > 0) {
+      void openDialog((close) => (
+        <RegenerateConfirmModal
+          messageId={message.id}
+          undoableCount={exchangeUndoable}
+          close={close}
+        />
+      ));
+      return;
+    }
+    void regenerateAgentMessage(message.id, false);
+  };
+
+  const onRewind = () => {
+    void openDialog((close) => (
+      <RewindConfirmModal
+        message={message}
+        messagesAfter={messagesAfter}
+        hasMessagesAfter={messagesAfter.length > 0}
+        cacheActive={cacheActive}
+        close={close}
+      />
+    ));
+  };
+
+  const usage = message.usage;
+
   return (
-    <article className={`agent-msg role-${message.role}`}>
+    <article
+      className={`agent-msg role-${message.role} ${message.compacted ? 'is-compacted' : ''}`}
+    >
       <div className="agent-msg-meta">
         <b>{roleLabel}</b>
+        {message.edited && <span className="agent-msg-flag">수정됨</span>}
         {message.cardName && <span className="pill">{message.cardName}</span>}
-        {message.usage && (
-          <small className="agent-msg-usage">
-            {message.usage.inputTokens.toLocaleString()} /{' '}
-            {message.usage.outputTokens.toLocaleString()} tok
-          </small>
+        {message.mentions && message.mentions.length > 0 && (
+          <div className="agent-msg-mentions">
+            {message.mentions.map((m) => (
+              <span key={`${m.kind}-${m.id}`} className="pill">
+                @{m.label}
+              </span>
+            ))}
+          </div>
         )}
+        <div className="agent-msg-right">
+          {usage && (
+            <button
+              type="button"
+              className={`agent-msg-usage-btn ${usageOpen ? 'active' : ''}`}
+              title="턴 토큰 · 캐시 · 비용 상세"
+              onClick={() => setUsageOpen((v) => !v)}
+            >
+              {formatCompactTokens(usage.inputTokens)} / {formatCompactTokens(usage.outputTokens)}
+              {usage.costUsd ? ` · ${formatUsd(usage.costUsd)}` : ''}
+            </button>
+          )}
+          {!editing && (
+            <div className="agent-msg-actions">
+              {message.text && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  title="복사"
+                  aria-label="복사"
+                  onClick={onCopy}
+                >
+                  <Icon name="copy" size={12} />
+                </button>
+              )}
+              {mutable && (
+                <>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title={message.role === 'user' ? '수정 후 재전송' : '응답 직접 수정'}
+                    aria-label="수정"
+                    onClick={startEdit}
+                  >
+                    <Icon name="edit" size={12} />
+                  </button>
+                  {message.role === 'assistant' && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      title="재생성"
+                      aria-label="재생성"
+                      onClick={onRegenerate}
+                    >
+                      <Icon name="refresh" size={12} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="여기서 분기"
+                    aria-label="여기서 분기"
+                    onClick={() => void forkAgentFromMessage(message.id)}
+                  >
+                    <Icon name="fork" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="여기까지 되돌리기"
+                    aria-label="여기까지 되돌리기"
+                    onClick={onRewind}
+                  >
+                    <Icon name="undo" size={12} />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-      {message.text && <div className="agent-msg-text">{message.text}</div>}
+
+      {usageOpen && usage && (
+        <dl className="agent-turn-receipt">
+          <div>
+            <dt>총 입력</dt>
+            <dd>{usage.inputTokens.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>출력</dt>
+            <dd>{usage.outputTokens.toLocaleString()}</dd>
+          </div>
+          {usage.cacheReadTokens !== undefined && usage.cacheReadTokens > 0 && (
+            <div>
+              <dt>캐시 읽기</dt>
+              <dd>{usage.cacheReadTokens.toLocaleString()}</dd>
+            </div>
+          )}
+          {usage.cacheWriteTokens !== undefined && usage.cacheWriteTokens > 0 && (
+            <div>
+              <dt>캐시 쓰기</dt>
+              <dd>{usage.cacheWriteTokens.toLocaleString()}</dd>
+            </div>
+          )}
+          {usage.reasoningTokens !== undefined && usage.reasoningTokens > 0 && (
+            <div>
+              <dt>추론 토큰</dt>
+              <dd>{usage.reasoningTokens.toLocaleString()}</dd>
+            </div>
+          )}
+          {usage.costUsd !== undefined && usage.costUsd > 0 && (
+            <div>
+              <dt>비용</dt>
+              <dd>{formatUsd(usage.costUsd)}</dd>
+            </div>
+          )}
+          {usage.cacheSavingsUsd !== undefined && usage.cacheSavingsUsd > 0 && (
+            <div>
+              <dt>캐시 절감</dt>
+              <dd>{formatUsd(usage.cacheSavingsUsd)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      {editing ? (
+        <div className="agent-msg-editor">
+          <textarea
+            rows={4}
+            value={editDraft}
+            autoFocus
+            onChange={(event) => setEditDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setEditing(false);
+              }
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                commitEdit();
+              }
+            }}
+          />
+          {message.role === 'user' && undoableFromHere > 0 && (
+            <label className="ai-confirm-check">
+              <input
+                type="checkbox"
+                checked={undoOnEdit}
+                onChange={(event) => setUndoOnEdit(event.target.checked)}
+              />
+              <span>이후 라이브러리 변경 {undoableFromHere}건 실행 취소</span>
+            </label>
+          )}
+          {cacheActive && (
+            <small className="hint">
+              이전 메시지를 수정하면 이후 구간의 프롬프트 캐시가 다시 생성됩니다.
+            </small>
+          )}
+          <div className="agent-msg-editor-actions">
+            <button type="button" onClick={() => setEditing(false)}>
+              취소
+            </button>
+            <button
+              type="button"
+              className="accent"
+              disabled={
+                !editDraft.trim() && !(message.role === 'assistant' && message.steps?.length)
+              }
+              onClick={commitEdit}
+            >
+              {message.role === 'user' ? '수정 후 재전송' : '저장'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        message.text && <div className="agent-msg-text">{message.text}</div>
+      )}
+
       {message.error && <div className="agent-msg-error">{message.error}</div>}
       {message.steps && message.steps.length > 0 && (
         <div className="agent-step-list">
@@ -281,17 +695,31 @@ export function AiAgentDrawer() {
   const detailEmotionId = useStore((state) => state.detailEmotionId);
   const workspaceMode = useLayout(workspaceModeOf);
   const session = useAgentStore((state) => state.session);
+  const sessions = useAgentStore((state) => state.sessions);
   const localMessages = useAgentStore((state) => state.localMessages);
   const keyStatus = useAgentStore((state) => state.keyStatus);
   const attachedCard = useAgentStore((state) => state.attachedCard);
+  const attachedMentions = useAgentStore((state) => state.attachedMentions);
+
   const [draft, setDraft] = useState('');
+  const [cursorPos, setCursorPos] = useState(0);
   const [dragOver, setDragOver] = useState(false);
-  const [styleOpen, setStyleOpen] = useState(false);
+  const [openPopover, setOpenPopover] = useState<'none' | 'style' | 'metrics' | 'history'>('none');
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
+
   const feedRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  const localIds = useMemo(() => new Set(localMessages.map((m) => m.id)), [localMessages]);
+  const sessionIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    session.messages.forEach((m, idx) => map.set(m.id, idx));
+    return map;
+  }, [session.messages]);
 
   const feedMessages = useMemo(() => {
     if (!localMessages.length) return session.messages;
@@ -305,6 +733,37 @@ export function AiAgentDrawer() {
     [draft, slashDismissed],
   );
   const clampedSlashIndex = slashMatches.length ? Math.min(slashIndex, slashMatches.length - 1) : 0;
+
+  const activeMention = useMemo(
+    () =>
+      mentionDismissed || slashMatches.length > 0 ? null : extractMentionQuery(draft, cursorPos),
+    [draft, cursorPos, mentionDismissed, slashMatches.length],
+  );
+  const mentionCandidates = useMemo(
+    () => (activeMention && library ? searchMentionCandidates(library, activeMention.query) : []),
+    [activeMention, library],
+  );
+  const clampedMentionIndex = mentionCandidates.length
+    ? Math.min(mentionIndex, mentionCandidates.length - 1)
+    : 0;
+
+  const draftTokensEstimate = useMemo(() => {
+    const trimmed = draft.trim();
+    if (!trimmed && !attachedMentions.length && !attachedCard) return 0;
+    let total = estimateTextTokens(trimmed);
+    if (library && attachedMentions.length) {
+      total += estimateTextTokens(formatMentionBlock(library, attachedMentions));
+    }
+    if (attachedCard) {
+      const cardChars =
+        attachedCard.description.length +
+        attachedCard.personality.length +
+        attachedCard.scenario.length +
+        attachedCard.loreEntries.reduce((sum, entry) => sum + entry.content.length, 0);
+      total += Math.max(80, Math.round(cardChars / 2.6));
+    }
+    return total;
+  }, [draft, attachedMentions, attachedCard, library]);
 
   const contextLabel = useMemo(() => {
     if (workspaceMode === 'mcp') return 'AI · MCP';
@@ -329,7 +788,7 @@ export function AiAgentDrawer() {
   useEffect(() => {
     const el = feedRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [feedMessages, session.pendingApproval, session.running]);
+  }, [feedMessages.length, session.pendingApproval, session.running]);
 
   if (!agent) return null;
 
@@ -359,13 +818,24 @@ export function AiAgentDrawer() {
   const patchAgent = (patch: Partial<typeof agent>) =>
     patchSettings((current) => ({ ...current, agent: { ...current.agent, ...patch } }));
 
+  const togglePopover = (target: 'style' | 'metrics' | 'history') => {
+    setOpenPopover((current) => {
+      const next = current === target ? 'none' : target;
+      if (next === 'history') void refreshAgentSessions();
+      return next;
+    });
+  };
+
   const submit = () => {
     if (session.running) return;
     const trimmed = draft.trim();
     if (!trimmed && !attachedCard) return;
     setDraft('');
+    setCursorPos(0);
     setSlashDismissed(false);
     setSlashIndex(0);
+    setMentionDismissed(false);
+    setMentionIndex(0);
     if (trimmed.startsWith('/')) {
       void runAgentSlashCommand(trimmed, contextLabel);
       return;
@@ -377,18 +847,60 @@ export function AiAgentDrawer() {
   const applySlashCommand = (cmd: AgentSlashCommandDef, executeImmediate: boolean) => {
     if (executeImmediate && !cmd.args) {
       setDraft('');
+      setCursorPos(0);
       setSlashDismissed(false);
       setSlashIndex(0);
       void runAgentSlashCommand(cmd.name, contextLabel);
       return;
     }
     setDraft(cmd.insertText);
+    setCursorPos(cmd.insertText.length);
     setSlashDismissed(true);
     setSlashIndex(0);
     composerRef.current?.focus();
   };
 
+  const applyMentionCandidate = (candidate: AgentMentionCandidate) => {
+    if (!activeMention) return;
+    addAttachedMention({ kind: candidate.kind, id: candidate.id, label: candidate.label });
+    const replacement = `@${candidate.label} `;
+    const nextDraft =
+      draft.slice(0, activeMention.start) + replacement + draft.slice(activeMention.end);
+    const nextCursor = activeMention.start + replacement.length;
+    setDraft(nextDraft);
+    setCursorPos(nextCursor);
+    setMentionDismissed(true);
+    setMentionIndex(0);
+    requestAnimationFrame(() => {
+      composerRef.current?.focus();
+      composerRef.current?.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionCandidates.length > 0 && !event.nativeEvent.isComposing) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setMentionIndex((v) => (v + 1) % mentionCandidates.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMentionIndex((v) => (v - 1 + mentionCandidates.length) % mentionCandidates.length);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setMentionDismissed(true);
+        return;
+      }
+      if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+        event.preventDefault();
+        applyMentionCandidate(mentionCandidates[clampedMentionIndex]);
+        return;
+      }
+    }
     if (slashMatches.length > 0 && !event.nativeEvent.isComposing) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -450,9 +962,10 @@ export function AiAgentDrawer() {
     if (file) void attachRisuCardFile(file);
   };
 
-  const totalTokens = session.totalUsage.inputTokens + session.totalUsage.outputTokens;
   const charStyleLabel = promptStyleOption(agent.characterPromptStyle).shortLabel;
   const sceneStyleLabel = promptStyleOption(agent.scenePromptStyle).shortLabel;
+  const cacheActive =
+    session.metrics?.cache.status === 'hit' || session.metrics?.cache.status === 'write';
   const cardPrompts = attachedCard
     ? [
         `「${attachedCard.name}」 카드로 캐릭터 프롬프트와 씬 10종 세트를 만들어 줘.`,
@@ -477,13 +990,23 @@ export function AiAgentDrawer() {
         <div className="header-spacer" />
         <button
           type="button"
+          className={`icon-button ${openPopover === 'history' ? 'active' : ''}`}
+          title="대화 기록"
+          aria-label="대화 기록"
+          aria-expanded={openPopover === 'history'}
+          onClick={() => togglePopover('history')}
+        >
+          <Icon name="history" size={14} />
+        </button>
+        <button
+          type="button"
           className="icon-button"
           title="새 대화 (/clear)"
           aria-label="새 대화"
-          disabled={feedMessages.length === 0 && !attachedCard}
+          disabled={session.running || (feedMessages.length === 0 && !attachedCard)}
           onClick={() => void resetAgent()}
         >
-          <Icon name="refresh" size={14} />
+          <Icon name="plus" size={14} />
         </button>
         <button
           type="button"
@@ -505,6 +1028,15 @@ export function AiAgentDrawer() {
         </button>
       </header>
 
+      {openPopover === 'history' && (
+        <AgentSessionMenu
+          sessions={sessions}
+          running={session.running}
+          hasMessages={session.messages.length > 0}
+          onClose={() => setOpenPopover('none')}
+        />
+      )}
+
       <div className="ai-drawer-subbar">
         <button
           type="button"
@@ -524,21 +1056,16 @@ export function AiAgentDrawer() {
         </label>
         <button
           type="button"
-          className={`ai-style-trigger ${styleOpen ? 'active' : ''}`}
-          aria-expanded={styleOpen}
+          className={`ai-style-trigger ${openPopover === 'style' ? 'active' : ''}`}
+          aria-expanded={openPopover === 'style'}
           title={`자연어 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel}`}
-          onClick={() => setStyleOpen((open) => !open)}
+          onClick={() => togglePopover('style')}
         >
           스타일 ▾
         </button>
-        {totalTokens > 0 && (
-          <small className="ai-token-pill" title="누적 토큰">
-            {totalTokens.toLocaleString()} tok
-          </small>
-        )}
       </div>
 
-      {styleOpen && (
+      {openPopover === 'style' && (
         <div className="ai-style-popover" role="group" aria-label="자연어 제어">
           <label>
             <span>캐릭터</span>
@@ -572,6 +1099,14 @@ export function AiAgentDrawer() {
           </label>
         </div>
       )}
+
+      <AgentMetricsBar
+        metrics={session.metrics}
+        running={session.running}
+        hasConversation={(session.conversationTurns ?? 0) > 0}
+        open={openPopover === 'metrics'}
+        onToggle={() => togglePopover('metrics')}
+      />
 
       {attachedCard && (
         <div className="ai-risu-card-bar">
@@ -659,17 +1194,32 @@ export function AiAgentDrawer() {
                 ))}
               </div>
             ) : (
-              <p className="hint ai-empty-quiet">요청 또는 /명령어를 입력하십시오.</p>
+              <p className="hint ai-empty-quiet">요청, @참조 또는 /명령어를 입력하십시오.</p>
             )}
           </div>
         ) : (
-          feedMessages.map((message) => (
-            <MessageItem
-              key={message.id}
-              message={message}
-              pendingStepId={session.pendingApproval?.stepId}
-            />
-          ))
+          feedMessages.map((message, idx) => {
+            const prev = idx > 0 ? feedMessages[idx - 1] : undefined;
+            const showCutoff = Boolean(prev?.compacted && !message.compacted);
+            return (
+              <div key={message.id} className="agent-msg-wrap">
+                {showCutoff && (
+                  <div className="ai-context-cutoff" role="separator">
+                    <span>이전 대화는 압축됨</span>
+                  </div>
+                )}
+                <MessageItem
+                  message={message}
+                  isLocal={localIds.has(message.id)}
+                  running={session.running}
+                  cacheActive={cacheActive}
+                  sessionMessages={session.messages}
+                  sessionIndex={sessionIndexMap.get(message.id) ?? -1}
+                  pendingStepId={session.pendingApproval?.stepId}
+                />
+              </div>
+            );
+          })
         )}
 
         {session.running && !session.pendingApproval && (
@@ -707,17 +1257,69 @@ export function AiAgentDrawer() {
             ))}
           </div>
         )}
+
+        {mentionCandidates.length > 0 && (
+          <div className="ai-slash-menu" role="listbox" aria-label="항목 참조">
+            {mentionCandidates.map((cand, idx) => (
+              <button
+                key={`${cand.kind}-${cand.id}`}
+                type="button"
+                role="option"
+                aria-selected={idx === clampedMentionIndex}
+                className={`ai-slash-item ${idx === clampedMentionIndex ? 'active' : ''}`}
+                onMouseMove={() => idx !== clampedMentionIndex && setMentionIndex(idx)}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  applyMentionCandidate(cand);
+                }}
+              >
+                <span className="ai-mention-row">
+                  <span className="pill">{cand.badge}</span>
+                  <b>{cand.label}</b>
+                </span>
+                {cand.sublabel && <span className="ai-mention-sub">{cand.sublabel}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {attachedMentions.length > 0 && (
+          <div className="ai-mention-chips">
+            {attachedMentions.map((ref) => (
+              <span key={`${ref.kind}-${ref.id}`} className="ai-mention-chip">
+                <small>{mentionKindLabel(ref.kind)}</small>
+                <span>{ref.label}</span>
+                <button
+                  type="button"
+                  title="참조 제거"
+                  aria-label={`${ref.label} 참조 제거`}
+                  onClick={() => removeAttachedMention(ref.kind, ref.id)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         <textarea
           ref={composerRef}
           value={draft}
           rows={3}
           disabled={session.running}
-          placeholder={ready ? '메시지 또는 /명령어 입력…' : '설정 필요 (/help · /model 사용 가능)'}
+          placeholder={
+            ready ? '메시지, @항목, /명령어 입력…' : '설정 필요 (/help · /model 사용 가능)'
+          }
           onChange={(event) => {
             setDraft(event.target.value);
+            setCursorPos(event.target.selectionStart ?? event.target.value.length);
             setSlashDismissed(false);
             setSlashIndex(0);
+            setMentionDismissed(false);
+            setMentionIndex(0);
           }}
+          onClick={(event) => setCursorPos(event.currentTarget.selectionStart ?? 0)}
+          onKeyUp={(event) => setCursorPos(event.currentTarget.selectionStart ?? 0)}
           onKeyDown={onKeyDown}
         />
         <div className="ai-composer-bar">
@@ -749,6 +1351,11 @@ export function AiAgentDrawer() {
             <span>읽기 자동</span>
           </label>
           <div className="header-spacer" />
+          {draftTokensEstimate > 0 && !session.running && (
+            <small className="ai-draft-tok" title="예상 입력 토큰">
+              ~{formatCompactTokens(draftTokensEstimate)} tok
+            </small>
+          )}
           {session.running ? (
             <button
               type="button"

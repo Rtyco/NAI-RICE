@@ -384,6 +384,24 @@ const ICONS = {
       <path d="M5.7 15.6c.6-1.4 1.6-2 2.8-2s2.2.6 2.8 2M14 9.5h4.2M14 13h4.2M14 16h2.8" />
     </>
   ),
+  // AI 에이전트 대화 기록 목록(시계 원판과 시침·분침). refresh·info와 구분.
+  history: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3.2 2" />
+    </>
+  ),
+  // 특정 메시지에서 대화 분기(가지치기 브랜치). mcp·swap과 구분.
+  fork: (
+    <>
+      <circle cx="7" cy="6" r="2" />
+      <circle cx="17" cy="6" r="2" />
+      <circle cx="7" cy="18" r="2" />
+      <path d="M7 8v8M17 8c0 4-3 5-10 5" />
+    </>
+  ),
+  // 대화 컨텍스트 압축(위아래 화살표가 중앙선으로 모이는 모양). focus·compare와 구분.
+  compact: <path d="M4 12h16M12 3v5.5M9 5.5 12 8.5l3-3M12 21v-5.5M9 18.5 12 15.5l3 3" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

@@ -1,9 +1,11 @@
 import type {
   AgentContextSummary,
   AgentKeyStatus,
+  AgentMentionRef,
   AgentModelListResult,
   AgentProviderKind,
   AgentSessionState,
+  AgentSessionSummary,
   McpActivityEntry,
   McpClientInstallStatus,
   McpClientKind,
@@ -553,6 +555,8 @@ export type AgentSendRequest = {
   text: string;
   context?: AgentContextSummary;
   card?: RisuCardAttachment;
+  mentions?: AgentMentionRef[];
+  mentionContext?: string;
 };
 
 export type AgentApi = {
@@ -566,6 +570,31 @@ export type AgentApi = {
   agentTestConnection: () => Promise<{ ok: boolean; message: string }>;
   agentState: () => Promise<AgentSessionState>;
   agentSend: (request: AgentSendRequest) => Promise<AgentSessionState>;
+  agentEditUser: (input: {
+    messageId: string;
+    text: string;
+    undoActivities?: boolean;
+  }) => Promise<AgentSessionState>;
+  agentEditAssistant: (input: { messageId: string; text: string }) => Promise<AgentSessionState>;
+  agentRegenerate: (input?: {
+    messageId?: string;
+    undoActivities?: boolean;
+  }) => Promise<AgentSessionState>;
+  agentRewind: (input: {
+    messageId: string;
+    includeTarget?: boolean;
+    undoActivities?: boolean;
+  }) => Promise<AgentSessionState>;
+  agentFork: (input: {
+    messageId: string;
+  }) => Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }>;
+  agentListSessions: () => Promise<AgentSessionSummary[]>;
+  agentSwitchSession: (id: string) => Promise<AgentSessionState>;
+  agentRenameSession: (id: string, title: string) => Promise<AgentSessionSummary[]>;
+  agentDeleteSession: (
+    id: string,
+  ) => Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }>;
+  agentExportMarkdown: () => Promise<string>;
   agentCompact: (focus?: string) => Promise<AgentSessionState>;
   agentApprove: (stepId: string, approved: boolean) => Promise<void>;
   agentStop: () => Promise<void>;

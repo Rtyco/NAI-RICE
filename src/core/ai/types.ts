@@ -6,6 +6,17 @@ export type AgentPromptStyle = 'tags-only' | 'tags-first' | 'balanced' | 'natura
 
 export type AgentTrustLevel = 'local' | 'cloud-paid' | 'cloud-caution';
 
+export type AgentCustomPricing = {
+  /** USD per 1M input tokens */
+  inputPerMillion: number;
+  /** USD per 1M output tokens */
+  outputPerMillion: number;
+  /** USD per 1M cached input read tokens */
+  cacheReadPerMillion?: number;
+  /** USD per 1M cache write tokens */
+  cacheWritePerMillion?: number;
+};
+
 export type AgentSettings = {
   provider: AgentProviderKind;
   /** OpenAI 호환 엔드포인트 (로컬 주소 외에는 https://만 허용) */
@@ -37,6 +48,18 @@ export type AgentSettings = {
   maxSteps: number;
   /** 현재 보고 있는 작업·씬 컨텍스트 자동 첨부 */
   includeContext: boolean;
+  /** 사용자 지정 최대 컨텍스트 토큰 상한 (0이면 모델 기본 한도 사용) */
+  maxContextTokens: number;
+  /** 프롬프트 캐싱 활성화 (Anthropic cache_control 포함) */
+  enablePromptCaching: boolean;
+  /** 컨텍스트 임계치 도달 시 전송 전 자동 대화 압축 */
+  autoCompact: boolean;
+  /** 자동 압축/권장 임계 비율 (50~95%) */
+  autoCompactPercent: number;
+  /** 세션 누적 비용 경고 한도 (USD, 0이면 꺼짐) */
+  costAlertUsd: number;
+  /** 모델 ID별 사용자 지정 단가 (USD / 1M tok) */
+  customPricing?: Record<string, AgentCustomPricing>;
 };
 
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
@@ -56,6 +79,11 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   allowImageTransfer: false,
   maxSteps: 10,
   includeContext: true,
+  maxContextTokens: 0,
+  enablePromptCaching: true,
+  autoCompact: false,
+  autoCompactPercent: 85,
+  costAlertUsd: 0,
 };
 
 export const VERTEX_LOCATIONS: Array<{ value: string; label: string }> = [
@@ -70,6 +98,10 @@ export type AgentModelOption = {
   id: string;
   label: string;
   note?: string;
+  /** API에서 조회한 최대 컨텍스트 토큰 */
+  contextWindow?: number;
+  /** API에서 조회한 단가 (USD / 1M tok) */
+  pricing?: AgentCustomPricing;
 };
 
 export const AGENT_ENDPOINT_PRESETS: Array<{
@@ -275,9 +307,92 @@ export type AgentToolStep = {
   exportPath?: string;
 };
 
+export type AgentCostSource = 'exact' | 'catalog' | 'custom' | 'local' | 'unknown';
+
 export type AgentTokenUsage = {
+  /** 총 입력 토큰 (캐시 읽기·쓰기 포함, 전 공급자 공통 기준) */
   inputTokens: number;
+  /** 총 출력 토큰 (추론/사고 토큰 포함) */
   outputTokens: number;
+  uncachedInputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  costUsd?: number;
+  cacheSavingsUsd?: number;
+  costSource?: AgentCostSource;
+};
+
+export type AgentMentionKind = 'project' | 'character' | 'emotionSet' | 'pieceSet' | 'folderBrief';
+
+export type AgentMentionRef = {
+  kind: AgentMentionKind;
+  id: string;
+  label: string;
+};
+
+export type AgentContextBreakdown = {
+  system: number;
+  tools: number;
+  user: number;
+  attachments: number;
+  assistant: number;
+  toolResults: number;
+  images: number;
+  /** 직전 API 실측 프롬프트 토큰에 맞춰 보정됨 */
+  calibrated: boolean;
+};
+
+export type AgentCacheStatus = 'hit' | 'write' | 'miss' | 'expired' | 'disabled' | 'local';
+
+export type AgentCacheSummary = {
+  status: AgentCacheStatus;
+  /** 직전 호출 캐시 적중률 (0~1) */
+  lastHitRate: number;
+  lastReadTokens: number;
+  lastWriteTokens: number;
+  lastUncachedTokens: number;
+  totalReadTokens: number;
+  totalWriteTokens: number;
+  totalUncachedTokens: number;
+  totalSavingsUsd: number;
+  lastCacheEventAt?: string;
+  /** Anthropic 5분 ephemeral 캐시 기준 초 단위 TTL */
+  ttlSeconds?: number;
+};
+
+export type AgentCostSummary = {
+  totalUsd: number;
+  lastTurnUsd: number;
+  savingsUsd: number;
+  source: AgentCostSource;
+  pricing?: AgentCustomPricing;
+  alertLimitUsd: number;
+  alertExceeded: boolean;
+};
+
+export type AgentSessionMetrics = {
+  contextWindow: number;
+  modelContextWindow: number;
+  contextLimitSource: 'user' | 'api' | 'catalog' | 'default';
+  currentContextTokens: number;
+  usageRatio: number;
+  breakdown: AgentContextBreakdown;
+  cache: AgentCacheSummary;
+  cost: AgentCostSummary;
+  autoCompactSuggested: boolean;
+};
+
+export type AgentSessionSummary = {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  model: string;
+  totalCostUsd: number;
+  totalTokens: number;
+  active: boolean;
 };
 
 export type AgentMessage = {
@@ -286,6 +401,10 @@ export type AgentMessage = {
   text: string;
   timestamp: string;
   cardName?: string;
+  mentions?: AgentMentionRef[];
+  edited?: boolean;
+  /** 이전 압축으로 모델 컨텍스트에서 제외된 메시지 */
+  compacted?: boolean;
   steps?: AgentToolStep[];
   usage?: AgentTokenUsage;
   error?: string;
@@ -301,12 +420,15 @@ export type AgentPendingApproval = {
 };
 
 export type AgentSessionState = {
+  sessionId?: string;
+  sessionTitle?: string;
   messages: AgentMessage[];
   running: boolean;
   stepCount: number;
   maxSteps: number;
   pendingApproval?: AgentPendingApproval;
   totalUsage: AgentTokenUsage;
+  metrics?: AgentSessionMetrics;
   conversationTurns?: number;
   estimatedChars?: number;
   compactedCount?: number;

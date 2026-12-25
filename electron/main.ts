@@ -169,12 +169,14 @@ async function createServices(): Promise<AppServices> {
   const aiAgent = new AiAgentService({
     tools: aiTools,
     vault: aiVault,
+    sessionsDir: path.join(userData, 'agent-sessions'),
     getSettings: () => {
       const current = settings();
       return { agent: current.agent, mcp: current.mcp };
     },
     onStateChanged: (state) => broadcast('agent:state', state),
   });
+  await aiAgent.initialize();
   return {
     version: app.getVersion(),
     library,

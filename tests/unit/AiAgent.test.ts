@@ -12,6 +12,19 @@ import {
   matchSlashCommands,
   parseAgentSlashCommand,
 } from '../../src/core/ai/agentCommands';
+import {
+  extractMentionQuery,
+  formatMentionBlock,
+  searchMentionCandidates,
+} from '../../src/core/ai/agentMentions';
+import {
+  calculateTurnCost,
+  calibrateBreakdown,
+  estimateTextTokens,
+  formatCompactTokens,
+  formatUsd,
+  resolveModelSpec,
+} from '../../src/core/ai/agentMetrics';
 import { buildAgentSystemPrompt, DEFAULT_AGENT_SYSTEM_PROMPT } from '../../src/core/ai/agentPrompt';
 import {
   buildVertexGenerateUrl,
@@ -655,5 +668,379 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     expect(report).toContain('4턴');
     expect(report).toContain('압축 1회');
     expect(report).toContain('로컬');
+  });
+
+  it('estimates tokens, calibrates breakdown, calculates USD costs & cache savings, and resolves @mentions', () => {
+    expect(estimateTextTokens('1girl, silver hair, blue eyes')).toBeGreaterThan(4);
+    expect(estimateTextTokens('은발에 푸른 눈을 가진 소녀')).toBeGreaterThan(6);
+    expect(formatUsd(0)).toBe('$0.00');
+    expect(formatUsd(0.0042)).toBe('$0.0042');
+    expect(formatUsd(0.145)).toBe('$0.145');
+    expect(formatUsd(2.5)).toBe('$2.50');
+    expect(formatCompactTokens(24_500)).toBe('24.5K');
+    expect(formatCompactTokens(1_048_576)).toBe('1.05M');
+
+    const cal = calibrateBreakdown(
+      {
+        system: 100,
+        tools: 300,
+        user: 100,
+        attachments: 0,
+        assistant: 0,
+        toolResults: 0,
+        images: 0,
+      },
+      1000,
+    );
+    expect(cal.calibrated).toBe(true);
+    expect(cal.system + cal.tools + cal.user).toBe(1000);
+
+    const claudeSpec = resolveModelSpec({
+      provider: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+      model: 'claude-sonnet-5-6',
+    });
+    expect(claudeSpec.contextWindow).toBe(200_000);
+    const claudeCost = calculateTurnCost(
+      {
+        inputTokens: 100_000,
+        outputTokens: 2_000,
+        uncachedInputTokens: 10_000,
+        cacheReadTokens: 80_000,
+        cacheWriteTokens: 10_000,
+      },
+      claudeSpec,
+    );
+    // 10k*3 + 80k*0.3 + 10k*3.75 + 2k*15 = (30k + 24k + 37.5k + 30k) / 1M = 0.1215
+    expect(claudeCost.costUsd).toBeCloseTo(0.1215, 5);
+    // 80k * (3 - 0.3) / 1M = 0.216
+    expect(claudeCost.cacheSavingsUsd).toBeCloseTo(0.216, 5);
+    expect(claudeCost.source).toBe('catalog');
+
+    const customSpec = resolveModelSpec({
+      provider: 'openai-compat',
+      baseUrl: 'https://custom.example.com/v1',
+      model: 'my-model',
+      customPricing: { 'my-model': { inputPerMillion: 2, outputPerMillion: 8 } },
+    });
+    expect(customSpec.pricingSource).toBe('custom');
+    const exactCost = calculateTurnCost(
+      { inputTokens: 10_000, outputTokens: 1_000 },
+      customSpec,
+      0.0123,
+    );
+    expect(exactCost.costUsd).toBe(0.0123);
+    expect(exactCost.source).toBe('exact');
+
+    const localSpec = resolveModelSpec({
+      provider: 'openai-compat',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'qwen3.5:9b',
+    });
+    expect(localSpec.isLocal).toBe(true);
+    expect(calculateTurnCost({ inputTokens: 50_000, outputTokens: 500 }, localSpec).costUsd).toBe(
+      0,
+    );
+
+    // @mentions
+    expect(extractMentionQuery('안녕 @리나', 6)).toEqual({ start: 3, end: 6, query: '리나' });
+    expect(extractMentionQuery('test@email.com', 14)).toBeNull();
+    const { getLibrary } = createFakeTools();
+    const lib = getLibrary();
+    const found = searchMentionCandidates(lib, '리나');
+    expect(found.some((item) => item.kind === 'project' && item.label === '리나 작업')).toBe(true);
+    const block = formatMentionBlock(lib, [found[0]]);
+    expect(block).toContain('<mentioned_item');
+    expect(block).toContain('리나 작업');
+  });
+
+  it('activates Anthropic cache_control breakpoints, avoids double-counting cache tokens, and tracks OpenRouter/Gemini caching', async () => {
+    const { tools } = createFakeTools();
+    let anthropicBody: Record<string, unknown> = {};
+
+    const mockAnthropic = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      anthropicBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          content: [{ type: 'text', text: '캐시 확인 응답입니다.' }],
+          usage: {
+            input_tokens: 500,
+            cache_creation_input_tokens: 1_500,
+            cache_read_input_tokens: 8_000,
+            output_tokens: 200,
+          },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => 'sk-ant-key' },
+      getSettings: () => ({
+        agent: {
+          ...DEFAULT_AGENT_SETTINGS,
+          provider: 'anthropic',
+          model: 'claude-sonnet-5-6',
+          enablePromptCaching: true,
+          costAlertUsd: 0.01,
+        },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: mockAnthropic,
+    });
+
+    const state = await agent.sendMessage({ text: '캐시 테스트' });
+    expect(Array.isArray(anthropicBody.system)).toBe(true);
+    const sysArr = anthropicBody.system as Array<{ cache_control?: { type: string } }>;
+    expect(sysArr[0].cache_control).toEqual({ type: 'ephemeral' });
+    const toolsArr = anthropicBody.tools as Array<{ cache_control?: { type: string } }>;
+    expect(toolsArr.at(-1)?.cache_control).toEqual({ type: 'ephemeral' });
+
+    // 총 입력 = 500 + 1500 + 8000 = 10000 (이중 집계 없음)
+    expect(state.totalUsage.inputTokens).toBe(10_000);
+    expect(state.totalUsage.cacheReadTokens).toBe(8_000);
+    expect(state.totalUsage.cacheWriteTokens).toBe(1_500);
+    expect(state.metrics?.currentContextTokens).toBe(10_000);
+    expect(state.metrics?.cache.status).toBe('hit');
+    expect(state.metrics?.cache.lastHitRate).toBeCloseTo(0.8, 3);
+    expect(state.metrics?.cost.totalUsd).toBeGreaterThan(0.01);
+    expect(state.metrics?.cost.alertExceeded).toBe(true);
+
+    // Gemini cachedContentTokenCount + thoughtsTokenCount + inputTokenLimit
+    const mockGemini = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes('/models?')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: 'models/gemini-3.8-flash',
+                displayName: 'Gemini 3.8 Flash',
+                inputTokenLimit: 1_048_576,
+                supportedGenerationMethods: ['generateContent'],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '제미나이 응답' }] } }],
+          usageMetadata: {
+            promptTokenCount: 10_000,
+            cachedContentTokenCount: 7_000,
+            candidatesTokenCount: 150,
+            thoughtsTokenCount: 350,
+          },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const geminiAgent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => 'gemini-key' },
+      getSettings: () => ({
+        agent: { ...DEFAULT_AGENT_SETTINGS, provider: 'gemini', model: 'gemini-3.8-flash' },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: mockGemini,
+    });
+    const listRes = await geminiAgent.listModels();
+    expect(listRes.models[0]?.contextWindow).toBe(1_048_576);
+    const gState = await geminiAgent.sendMessage({ text: '테스트' });
+    expect(gState.totalUsage.inputTokens).toBe(10_000);
+    expect(gState.totalUsage.outputTokens).toBe(500);
+    expect(gState.totalUsage.reasoningTokens).toBe(350);
+    expect(gState.metrics?.cache.lastHitRate).toBeCloseTo(0.7, 3);
+    expect(gState.metrics?.contextLimitSource).toBe('api');
+  });
+
+  it('supports editing user/assistant messages, regenerating, rewinding with library undo, forking, and disk session persistence', async () => {
+    const { tools, getLibrary } = createFakeTools();
+    const sessionsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nai-agent-sessions-'));
+    tempDirs.push(sessionsDir);
+
+    let replyIdx = 0;
+    const mockFetch = vi.fn(async () => {
+      replyIdx += 1;
+      if (replyIdx === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '캐릭터를 만들겠습니다.',
+                  tool_calls: [
+                    {
+                      id: 'tc-1',
+                      type: 'function',
+                      function: {
+                        name: 'upsert_character',
+                        arguments: JSON.stringify({
+                          name: '유나',
+                          promptSets: [
+                            { name: '기본', positive: '1girl, blue hair', negative: '' },
+                          ],
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 200, completion_tokens: 30 },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: `응답 #${replyIdx}` } }],
+          usage: { prompt_tokens: 250, completion_tokens: 25 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const makeAgent = () => {
+      const service = new AiAgentService({
+        tools,
+        vault: { readProviderKey: async () => undefined },
+        sessionsDir,
+        getSettings: () => ({
+          agent: {
+            ...DEFAULT_AGENT_SETTINGS,
+            provider: 'openai-compat',
+            baseUrl: 'http://127.0.0.1:11434/v1',
+            model: 'qwen3.5:9b',
+            autoApproveRead: true,
+            allowWrite: true,
+          },
+          mcp: DEFAULT_MCP_SETTINGS,
+        }),
+        fetchImpl: mockFetch,
+        onStateChanged: (state) => {
+          if (state.pendingApproval) {
+            queueMicrotask(() => service.resolveApproval(state.pendingApproval!.stepId, true));
+          }
+        },
+      });
+      return service;
+    };
+
+    const agent = makeAgent();
+    await agent.initialize();
+
+    const s1 = await agent.sendMessage({ text: '유나 캐릭터 추가해 줘' });
+    expect(getLibrary().characters.some((c) => c.name === '유나')).toBe(true);
+    const firstUserMsg = s1.messages[0];
+    const lastAssistantMsg = s1.messages.at(-1)!;
+    expect(lastAssistantMsg.text).toBe('응답 #2');
+
+    // AI 응답 무과금 직접 수정 (RisuAI 방식)
+    const afterDirectEdit = await agent.editAssistantMessage({
+      messageId: lastAssistantMsg.id,
+      text: '직접 수정한 응답입니다.',
+    });
+    expect(afterDirectEdit.messages.at(-1)?.text).toBe('직접 수정한 응답입니다.');
+    expect(afterDirectEdit.messages.at(-1)?.edited).toBe(true);
+    expect(replyIdx).toBe(2); // API 재호출 없음
+
+    // 분기(Fork)
+    const forked = await agent.forkFrom({ messageId: lastAssistantMsg.id });
+    expect(forked.sessions.length).toBe(2);
+    expect(forked.state.sessionTitle).toContain('(분기)');
+    const origSession = forked.sessions.find((s) => !s.active)!;
+
+    // 원본 세션으로 전환 후 Markdown 내보내기 및 이름 바꾸기
+    const switched = await agent.switchSession(origSession.id);
+    expect(switched.messages.at(-1)?.text).toBe('직접 수정한 응답입니다.');
+    expect(agent.exportMarkdown()).toContain('직접 수정한 응답입니다.');
+    const renamed = await agent.renameSession(origSession.id, '유나 캐릭터 설계');
+    expect(renamed.find((s) => s.id === origSession.id)?.title).toBe('유나 캐릭터 설계');
+
+    // 앱 재시작 시뮬레이션: 새 인스턴스가 디스크에서 마지막 활성 세션을 자동 복원
+    const restoredAgent = makeAgent();
+    await restoredAgent.initialize();
+    expect(restoredAgent.getState().sessionTitle).toBe('유나 캐릭터 설계');
+    expect(restoredAgent.getState().messages.length).toBe(s1.messages.length);
+
+    // 사용자 메시지 수정 + 라이브러리 변경 실행 취소
+    const edited = await restoredAgent.editUserMessage({
+      messageId: firstUserMsg.id,
+      text: '유나 말고 세라로 만들어 줘',
+      undoActivities: true,
+    });
+    expect(getLibrary().characters.some((c) => c.name === '유나')).toBe(false);
+    expect(edited.messages[0].text).toBe('유나 말고 세라로 만들어 줘');
+    expect(edited.messages[0].edited).toBe(true);
+    expect(edited.messages.at(-1)?.text).toBe('응답 #3');
+
+    // 재생성
+    const regen = await restoredAgent.regenerate({ messageId: edited.messages.at(-1)!.id });
+    expect(regen.messages.at(-1)?.text).toBe('응답 #4');
+
+    // 되돌리기
+    const rewound = await restoredAgent.rewindTo({
+      messageId: edited.messages[0].id,
+      includeTarget: false,
+    });
+    expect(rewound.messages.length).toBe(1);
+
+    // 세션 삭제
+    const deleted = await restoredAgent.deleteSession(forked.state.sessionId!);
+    expect(deleted.sessions.length).toBe(1);
+  });
+
+  it('auto-compacts conversation before sending when maxContextTokens threshold is exceeded', async () => {
+    const { tools } = createFakeTools();
+    let callNum = 0;
+    const requestBodies: Array<Record<string, unknown>> = [];
+
+    const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      requestBodies.push(body);
+      callNum += 1;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            { message: { content: callNum === 3 ? '자동 압축 요약본' : `답변 ${callNum}` } },
+          ],
+          usage: { prompt_tokens: 9_000, completion_tokens: 20 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => undefined },
+      getSettings: () => ({
+        agent: {
+          ...DEFAULT_AGENT_SETTINGS,
+          provider: 'openai-compat',
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          model: 'qwen3.5:9b',
+          maxContextTokens: 10_000,
+          autoCompact: true,
+          autoCompactPercent: 80,
+        },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: mockFetch,
+    });
+
+    await agent.sendMessage({ text: '첫 질문' });
+    await agent.sendMessage({ text: '두 번째 질문' });
+    // 이제 conversationTurns === 4 이고 직전 prompt_tokens = 9000 / 10000 (90% >= 80%)
+    const third = await agent.sendMessage({ text: '세 번째 질문' });
+    expect(third.compactedCount).toBe(1);
+    expect(
+      third.messages.some((m) => m.role === 'system' && m.text.includes('자동 압축했습니다')),
+    ).toBe(true);
+    // 3번째 호출(자동 압축)에는 tools가 없어야 한다.
+    expect(requestBodies[2].tools).toBeUndefined();
   });
 });

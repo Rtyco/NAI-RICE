@@ -122,6 +122,12 @@ const risuPackScenesSchema = z.object({
   setFirstAsPortrait: z.boolean().optional(),
 });
 
+const agentMentionRefSchema = z.object({
+  kind: z.enum(['project', 'character', 'emotionSet', 'pieceSet', 'folderBrief']),
+  id: z.string().min(1),
+  label: z.string().min(1),
+});
+
 const agentProviderSchema = z.enum(['openai-compat', 'gemini', 'vertex', 'anthropic']);
 const agentSendSchema = z.object({
   text: z.string(),
@@ -157,6 +163,36 @@ const agentSendSchema = z.object({
       ),
     })
     .optional(),
+  mentions: z.array(agentMentionRefSchema).max(20).optional(),
+  mentionContext: z.string().max(40_000).optional(),
+});
+
+const agentEditUserSchema = z.object({
+  messageId: z.string().min(1),
+  text: z.string().min(1),
+  undoActivities: z.boolean().optional(),
+});
+
+const agentEditAssistantSchema = z.object({
+  messageId: z.string().min(1),
+  text: z.string(),
+});
+
+const agentRegenerateSchema = z
+  .object({
+    messageId: z.string().min(1).optional(),
+    undoActivities: z.boolean().optional(),
+  })
+  .optional();
+
+const agentRewindSchema = z.object({
+  messageId: z.string().min(1),
+  includeTarget: z.boolean().optional(),
+  undoActivities: z.boolean().optional(),
+});
+
+const agentForkSchema = z.object({
+  messageId: z.string().min(1),
 });
 
 const mcpClientSchema = z.enum([
@@ -203,7 +239,10 @@ export function registerIpc(services: AppServices): void {
     const lockNotice = services.workspaceLock.notice;
     return lockNotice ? { ...snapshot, notices: [...snapshot.notices, lockNotice] } : snapshot;
   });
-  ipcMain.handle('library:save', (_event, data: LibraryData) => library.save(data));
+  ipcMain.handle('library:save', async (_event, data: LibraryData) => {
+    await library.save(data);
+    aiAgent.refreshMetrics();
+  });
   ipcMain.handle('reference:save-images', (_event, request: ReferenceImageSave) =>
     library.saveReferenceImages(request.referenceId, request),
   );
@@ -504,6 +543,32 @@ export function registerIpc(services: AppServices): void {
   ipcMain.handle('agent:send', (_event, request: unknown) =>
     aiAgent.sendMessage(agentSendSchema.parse(request)),
   );
+  ipcMain.handle('agent:edit-user', (_event, input: unknown) =>
+    aiAgent.editUserMessage(agentEditUserSchema.parse(input)),
+  );
+  ipcMain.handle('agent:edit-assistant', (_event, input: unknown) =>
+    aiAgent.editAssistantMessage(agentEditAssistantSchema.parse(input)),
+  );
+  ipcMain.handle('agent:regenerate', (_event, input?: unknown) =>
+    aiAgent.regenerate(agentRegenerateSchema.parse(input)),
+  );
+  ipcMain.handle('agent:rewind', (_event, input: unknown) =>
+    aiAgent.rewindTo(agentRewindSchema.parse(input)),
+  );
+  ipcMain.handle('agent:fork', (_event, input: unknown) =>
+    aiAgent.forkFrom(agentForkSchema.parse(input)),
+  );
+  ipcMain.handle('agent:list-sessions', () => aiAgent.listSessions());
+  ipcMain.handle('agent:switch-session', (_event, id: unknown) =>
+    aiAgent.switchSession(z.string().min(1).parse(id)),
+  );
+  ipcMain.handle('agent:rename-session', (_event, id: unknown, title: unknown) =>
+    aiAgent.renameSession(z.string().min(1).parse(id), z.string().min(1).max(80).parse(title)),
+  );
+  ipcMain.handle('agent:delete-session', (_event, id: unknown) =>
+    aiAgent.deleteSession(z.string().min(1).parse(id)),
+  );
+  ipcMain.handle('agent:export-markdown', () => aiAgent.exportMarkdown());
   ipcMain.handle('agent:compact', (_event, focus?: unknown) =>
     aiAgent.compact(z.string().max(1000).optional().parse(focus)),
   );

@@ -5,20 +5,23 @@ import {
   formatStyleSummary,
   parseAgentSlashCommand,
 } from '../core/ai/agentCommands';
+import { formatMentionBlock } from '../core/ai/agentMentions';
 import { promptStyleOption } from '../core/ai/agentPrompt';
 import { catalogModelsFor } from '../core/ai/agentSecurity';
 import type {
   AgentContextSummary,
   AgentKeyStatus,
+  AgentMentionRef,
   AgentMessage,
   AgentModelOption,
   AgentProviderKind,
   AgentSessionState,
+  AgentSessionSummary,
   RisuCardAttachment,
 } from '../core/ai/types';
 import { parseRisuCardBytes } from '../core/importers/RisuCard';
 import { addAidFromImage } from './aidImport';
-import { agentApi, queueApi } from './desktop';
+import { agentApi, fileApi, queueApi } from './desktop';
 import { setAgentDrawerOpen, useLayout } from './layout';
 import { openMcpExportFolder, undoMcpActivity } from './mcpStore';
 import { confirmRisuCardAiWarning } from './risuWarning';
@@ -44,10 +47,12 @@ const INITIAL_KEY_STATUS: AgentKeyStatus = {
 
 export type AgentStoreState = {
   session: AgentSessionState;
+  sessions: AgentSessionSummary[];
   /** `/help`, `/context` 등 API를 호출하지 않는 로컬 명령어 결과 */
   localMessages: AgentMessage[];
   keyStatus: AgentKeyStatus;
   attachedCard?: RisuCardAttachment;
+  attachedMentions: AgentMentionRef[];
   fetchedModels: AgentModelOption[];
   fetchedModelsKey: string;
   fetchingModels: boolean;
@@ -57,8 +62,10 @@ export type AgentStoreState = {
 
 export const useAgentStore = create<AgentStoreState>(() => ({
   session: INITIAL_SESSION,
+  sessions: [],
   localMessages: [],
   keyStatus: INITIAL_KEY_STATUS,
+  attachedMentions: [],
   fetchedModels: [],
   fetchedModelsKey: '',
   fetchingModels: false,
@@ -74,11 +81,12 @@ export async function initializeAgent(): Promise<void> {
   if (agentInitialized) return;
   agentInitialized = true;
   try {
-    const [session, keyStatus] = await Promise.all([
+    const [session, keyStatus, sessions] = await Promise.all([
       agentApi().agentState(),
       agentApi().agentKeyStatus(),
+      agentApi().agentListSessions(),
     ]);
-    set({ session, keyStatus });
+    set({ session, keyStatus, sessions });
   } catch {
     // 초기화 실패는 무시하고 설정에서 다시 확인한다.
   }
@@ -86,6 +94,14 @@ export async function initializeAgent(): Promise<void> {
 
 export function subscribeAgent(): () => void {
   return agentApi().onAgentState((session) => set({ session }));
+}
+
+export async function refreshAgentSessions(): Promise<void> {
+  try {
+    set({ sessions: await agentApi().agentListSessions() });
+  } catch {
+    // 무시
+  }
 }
 
 export async function refreshAgentKeyStatus(): Promise<void> {
@@ -187,6 +203,23 @@ export function detachRisuCard(): void {
   set({ attachedCard: undefined });
 }
 
+export function addAttachedMention(ref: AgentMentionRef): void {
+  set((state) => {
+    if (state.attachedMentions.some((item) => item.kind === ref.kind && item.id === ref.id)) {
+      return state;
+    }
+    return { attachedMentions: [...state.attachedMentions, ref].slice(0, 12) };
+  });
+}
+
+export function removeAttachedMention(kind: AgentMentionRef['kind'], id: string): void {
+  set((state) => ({
+    attachedMentions: state.attachedMentions.filter(
+      (item) => !(item.kind === kind && item.id === id),
+    ),
+  }));
+}
+
 export async function addAttachedPortraitAsReference(): Promise<void> {
   const card = get().attachedCard;
   if (!card?.portrait) return;
@@ -254,6 +287,7 @@ export async function compactAgent(focus?: string): Promise<boolean> {
   try {
     const session = await agentApi().agentCompact(focus);
     set({ session });
+    void refreshAgentSessions();
     return true;
   } catch (error) {
     toast(errorMessage(error), 'error');
@@ -353,20 +387,149 @@ export async function runAgentSlashCommand(
 
 export async function sendAgentMessage(text: string): Promise<boolean> {
   const card = get().attachedCard;
+  const mentions = get().attachedMentions;
+  const library = useStore.getState().library;
+  const mentionContext =
+    library && mentions.length > 0 ? formatMentionBlock(library, mentions) : undefined;
   const context = collectAgentContext();
   if (card) set({ attachedCard: undefined });
+  if (mentions.length) set({ attachedMentions: [] });
   try {
     const session = await agentApi().agentSend({
       text,
       context,
       ...(card ? { card } : {}),
+      ...(mentions.length ? { mentions } : {}),
+      ...(mentionContext ? { mentionContext } : {}),
     });
     set({ session });
+    void refreshAgentSessions();
     return true;
   } catch (error) {
     if (card) set({ attachedCard: card });
+    if (mentions.length) set({ attachedMentions: mentions });
     toast(errorMessage(error), 'error');
     return false;
+  }
+}
+
+export async function editAgentUserMessage(
+  messageId: string,
+  text: string,
+  undoActivities = false,
+): Promise<boolean> {
+  try {
+    const session = await agentApi().agentEditUser({ messageId, text, undoActivities });
+    set({ session });
+    void refreshAgentSessions();
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function editAgentAssistantMessage(messageId: string, text: string): Promise<boolean> {
+  try {
+    const session = await agentApi().agentEditAssistant({ messageId, text });
+    set({ session });
+    toast('응답 내용을 수정했습니다.');
+    void refreshAgentSessions();
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function regenerateAgentMessage(
+  messageId?: string,
+  undoActivities = false,
+): Promise<boolean> {
+  try {
+    const session = await agentApi().agentRegenerate({ messageId, undoActivities });
+    set({ session });
+    void refreshAgentSessions();
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function rewindAgentToMessage(
+  messageId: string,
+  includeTarget = false,
+  undoActivities = false,
+): Promise<boolean> {
+  try {
+    const session = await agentApi().agentRewind({ messageId, includeTarget, undoActivities });
+    set({ session });
+    toast('선택한 지점으로 대화를 되돌렸습니다.');
+    void refreshAgentSessions();
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function forkAgentFromMessage(messageId: string): Promise<boolean> {
+  try {
+    const result = await agentApi().agentFork({ messageId });
+    set({ session: result.state, sessions: result.sessions, localMessages: [] });
+    toast('선택한 지점에서 새 대화로 분기했습니다.');
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function switchAgentSession(id: string): Promise<boolean> {
+  try {
+    const session = await agentApi().agentSwitchSession(id);
+    set({ session, localMessages: [], attachedCard: undefined, attachedMentions: [] });
+    void refreshAgentSessions();
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function renameAgentSession(id: string, title: string): Promise<boolean> {
+  try {
+    const sessions = await agentApi().agentRenameSession(id, title);
+    set({ sessions });
+    toast('대화 이름을 바꿨습니다.');
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function deleteAgentSession(id: string): Promise<boolean> {
+  try {
+    const result = await agentApi().agentDeleteSession(id);
+    set({ session: result.state, sessions: result.sessions, localMessages: [] });
+    toast('대화를 삭제했습니다.');
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function exportAgentMarkdown(): Promise<void> {
+  try {
+    const markdown = await agentApi().agentExportMarkdown();
+    const rawTitle = (get().session.sessionTitle || 'ai-agent-chat').replace(/[\\/:*?"<>|]/g, '_');
+    const saved = await fileApi().saveTextFile(markdown, `${rawTitle}.md`, '대화 내보내기');
+    if (saved) toast('대화를 Markdown 파일로 내보냈습니다.');
+  } catch (error) {
+    toast(errorMessage(error), 'error');
   }
 }
 
@@ -390,7 +553,8 @@ export async function stopAgent(): Promise<void> {
 export async function resetAgent(): Promise<void> {
   try {
     const session = await agentApi().agentReset();
-    set({ session, localMessages: [], attachedCard: undefined });
+    set({ session, localMessages: [], attachedCard: undefined, attachedMentions: [] });
+    void refreshAgentSessions();
   } catch (error) {
     toast(errorMessage(error), 'error');
   }
