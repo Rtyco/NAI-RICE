@@ -1,6 +1,7 @@
 import type {
   AgentContextSummary,
   AgentKeyStatus,
+  AgentModelListResult,
   AgentProviderKind,
   AgentSessionState,
   McpActivityEntry,
@@ -552,7 +553,11 @@ export type AgentSendRequest = {
 export type AgentApi = {
   agentKeyStatus: () => Promise<AgentKeyStatus>;
   agentSaveKey: (provider: AgentProviderKind, key: string) => Promise<AgentKeyStatus>;
+  agentImportVertexJson: (
+    jsonText: string,
+  ) => Promise<{ keyStatus: AgentKeyStatus; projectId: string; clientEmail: string }>;
   agentClearKey: (provider: AgentProviderKind) => Promise<AgentKeyStatus>;
+  agentListModels: () => Promise<AgentModelListResult>;
   agentTestConnection: () => Promise<{ ok: boolean; message: string }>;
   agentState: () => Promise<AgentSessionState>;
   agentSend: (request: AgentSendRequest) => Promise<AgentSessionState>;

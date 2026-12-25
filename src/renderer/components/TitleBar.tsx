@@ -43,6 +43,7 @@ function locationOf({ library, view, detailEmotionId }: StoreState): string {
 const MCP_TAB_LABELS = {
   console: '활동 콘솔',
   connect: '연결 · 권한',
+  agent: 'AI 에이전트',
   tools: '도구 테스트',
 } as const;
 

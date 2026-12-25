@@ -2,6 +2,7 @@ import { BrowserWindow, clipboard, ClipboardItem, ipcMain, shell } from 'electro
 import path from 'node:path';
 import { z } from 'zod';
 import type { Library as LibraryData, Reference, Vibe } from '../src/core/domain/types';
+import { parseVertexServiceAccountJson } from '../src/core/ai/agentSecurity';
 import {
   exportQualitySchema,
   exportRequestSchema,
@@ -77,7 +78,7 @@ export type AppServices = {
   mcpClients: McpClientInstaller;
 };
 
-const agentProviderSchema = z.enum(['openai-compat', 'gemini', 'anthropic']);
+const agentProviderSchema = z.enum(['openai-compat', 'gemini', 'vertex', 'anthropic']);
 const agentSendSchema = z.object({
   text: z.string(),
   context: z
@@ -435,12 +436,24 @@ export function registerIpc(services: AppServices): void {
   });
 
   ipcMain.handle('agent:key-status', () => aiVault.getProviderKeyStatus());
-  ipcMain.handle('agent:save-key', (_event, provider: unknown, key: unknown) =>
-    aiVault.setProviderKey(agentProviderSchema.parse(provider), z.string().parse(key)),
-  );
-  ipcMain.handle('agent:clear-key', (_event, provider: unknown) =>
-    aiVault.clearProviderKey(agentProviderSchema.parse(provider)),
-  );
+  ipcMain.handle('agent:save-key', async (_event, provider: unknown, key: unknown) => {
+    const parsedProvider = agentProviderSchema.parse(provider);
+    if (parsedProvider === 'vertex') aiAgent.clearVertexTokenCache();
+    return aiVault.setProviderKey(parsedProvider, z.string().parse(key));
+  });
+  ipcMain.handle('agent:import-vertex-json', async (_event, jsonText: unknown) => {
+    const raw = z.string().min(2).parse(jsonText);
+    const parsed = parseVertexServiceAccountJson(raw);
+    aiAgent.clearVertexTokenCache();
+    const keyStatus = await aiVault.setProviderKey('vertex', raw.trim());
+    return { keyStatus, projectId: parsed.projectId, clientEmail: parsed.clientEmail };
+  });
+  ipcMain.handle('agent:clear-key', async (_event, provider: unknown) => {
+    const parsedProvider = agentProviderSchema.parse(provider);
+    if (parsedProvider === 'vertex') aiAgent.clearVertexTokenCache();
+    return aiVault.clearProviderKey(parsedProvider);
+  });
+  ipcMain.handle('agent:list-models', () => aiAgent.listModels());
   ipcMain.handle('agent:test-connection', () => aiAgent.testConnection());
   ipcMain.handle('agent:state', () => aiAgent.getState());
   ipcMain.handle('agent:send', (_event, request: unknown) =>

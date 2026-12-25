@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,7 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiAgentService } from '../../electron/services/AiAgent';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
 import { AiTools } from '../../electron/services/AiTools';
-import { requiresApiKey, validateAgentEndpointUrl } from '../../src/core/ai/agentSecurity';
+import {
+  buildVertexGenerateUrl,
+  parseVertexServiceAccountJson,
+  requiresApiKey,
+  validateAgentEndpointUrl,
+} from '../../src/core/ai/agentSecurity';
 import {
   DEFAULT_AGENT_SETTINGS,
   DEFAULT_MCP_SETTINGS,
@@ -90,6 +96,46 @@ describe('agentSecurity', () => {
     const gemini = validateAgentEndpointUrl('gemini', '');
     expect(gemini.ok && gemini.trust).toBe('cloud-caution');
     expect(requiresApiKey('gemini', '')).toBe(true);
+
+    const vertex = validateAgentEndpointUrl('vertex', '');
+    expect(vertex.ok && vertex.trust).toBe('cloud-paid');
+  });
+
+  it('validates Vertex service account JSON, blocks non-Google token_uri, and builds global/regional URLs', () => {
+    const valid = parseVertexServiceAccountJson(
+      JSON.stringify({
+        type: 'service_account',
+        project_id: 'my-gcp-proj',
+        client_email: 'bot@my-gcp-proj.iam.gserviceaccount.com',
+        private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',
+      }),
+    );
+    expect(valid.projectId).toBe('my-gcp-proj');
+    expect(valid.tokenUri).toBe('https://oauth2.googleapis.com/token');
+
+    expect(() =>
+      parseVertexServiceAccountJson(
+        JSON.stringify({
+          type: 'service_account',
+          project_id: 'p',
+          client_email: 'a@b.com',
+          private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----',
+          token_uri: 'https://evil.example.com/token',
+        }),
+      ),
+    ).toThrow('googleapis.com');
+
+    expect(buildVertexGenerateUrl('my-proj', 'global', 'gemini-4-neon', 'service-account')).toBe(
+      'https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global/publishers/google/models/gemini-4-neon:generateContent',
+    );
+    expect(
+      buildVertexGenerateUrl('my-proj', 'asia-northeast3', 'gemini-3.8-flash', 'service-account'),
+    ).toBe(
+      'https://asia-northeast3-aiplatform.googleapis.com/v1/projects/my-proj/locations/asia-northeast3/publishers/google/models/gemini-3.8-flash:generateContent',
+    );
+    expect(buildVertexGenerateUrl('', 'global', 'gemini-4-neon', 'api-key')).toBe(
+      'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:generateContent',
+    );
   });
 });
 
@@ -317,5 +363,106 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       .find((s) => s.tool === 'create_project');
     expect(rejected?.status).toBe('rejected');
     expect(state.messages.at(-1)?.text).toBe('알겠습니다. 생성하지 않겠습니다.');
+  });
+
+  it('signs RS256 JWT from Vertex service account JSON, caches OAuth token, and lists live models', async () => {
+    const { tools } = createFakeTools();
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const saJson = JSON.stringify({
+      type: 'service_account',
+      project_id: 'vertex-demo',
+      client_email: 'agent@vertex-demo.iam.gserviceaccount.com',
+      private_key: privateKey,
+      token_uri: 'https://oauth2.googleapis.com/token',
+    });
+
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nai-vertex-vault-'));
+    tempDirs.push(dir);
+    const cipher = {
+      isEncryptionAvailable: () => true,
+      encryptString: (plain: string) => Buffer.from(plain, 'utf8'),
+      decryptString: (buf: Buffer) => buf.toString('utf8'),
+    };
+    const vault = new AiKeyVault(dir, cipher);
+    const status = await vault.setProviderKey('vertex', saJson);
+    expect(status.vertexAccount).toEqual({
+      projectId: 'vertex-demo',
+      clientEmail: 'agent@vertex-demo.iam.gserviceaccount.com',
+    });
+
+    let tokenCalls = 0;
+    const urls: string[] = [];
+    const mockFetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(url);
+      urls.push(u);
+      if (u === 'https://oauth2.googleapis.com/token') {
+        tokenCalls += 1;
+        expect(String(init?.body)).toContain('jwt-bearer');
+        return new Response(
+          JSON.stringify({ access_token: 'ya29.fake-vertex-token', expires_in: 3600 }),
+          { status: 200 },
+        );
+      }
+      if (u.includes(':generateContent')) {
+        expect((init?.headers as Record<string, string>).Authorization).toBe(
+          'Bearer ya29.fake-vertex-token',
+        );
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Vertex 응답입니다.' }] } }],
+            usageMetadata: { promptTokenCount: 25, candidatesTokenCount: 8 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (u.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'qwen3.8:27b' }, { id: 'gemma4:12b' }] }),
+          { status: 200 },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    let currentAgent: AgentSettings = {
+      ...DEFAULT_AGENT_SETTINGS,
+      provider: 'vertex',
+      model: 'gemini-4-neon',
+      vertexAuthMode: 'service-account',
+      vertexProject: 'vertex-demo',
+      vertexLocation: 'global',
+    };
+
+    const agent = new AiAgentService({
+      tools,
+      vault,
+      getSettings: () => ({ agent: currentAgent, mcp: DEFAULT_MCP_SETTINGS }),
+      fetchImpl: mockFetch,
+    });
+
+    const first = await agent.sendMessage({ text: '첫 요청' });
+    const second = await agent.sendMessage({ text: '두 번째 요청' });
+    expect(first.messages.at(-1)?.text).toBe('Vertex 응답입니다.');
+    expect(second.messages.at(-1)?.text).toBe('Vertex 응답입니다.');
+    // OAuth2 토큰은 1번만 발급하고 재사용한다.
+    expect(tokenCalls).toBe(1);
+    expect(urls).toContain(
+      'https://aiplatform.googleapis.com/v1/projects/vertex-demo/locations/global/publishers/google/models/gemini-4-neon:generateContent',
+    );
+
+    // Live model fetch on local Ollama endpoint
+    currentAgent = {
+      ...DEFAULT_AGENT_SETTINGS,
+      provider: 'openai-compat',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'qwen3.5:9b',
+    };
+    const listed = await agent.listModels();
+    expect(listed.ok).toBe(true);
+    expect(listed.models.map((m) => m.id)).toEqual(['qwen3.8:27b', 'gemma4:12b']);
   });
 });

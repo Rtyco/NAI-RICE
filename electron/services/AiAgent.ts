@@ -1,8 +1,17 @@
-import { randomUUID } from 'node:crypto';
-import { requiresApiKey, validateAgentEndpointUrl } from '../../src/core/ai/agentSecurity';
+import { createSign, randomUUID } from 'node:crypto';
+import {
+  buildVertexGenerateUrl,
+  catalogModelsFor,
+  parseVertexServiceAccountJson,
+  requiresApiKey,
+  validateAgentEndpointUrl,
+  type VertexServiceAccount,
+} from '../../src/core/ai/agentSecurity';
 import type {
   AgentContextSummary,
   AgentMessage,
+  AgentModelListResult,
+  AgentModelOption,
   AgentSessionState,
   AgentSettings,
   AgentTokenUsage,
@@ -149,6 +158,34 @@ async function readErrorBody(response: Response): Promise<string> {
   }
 }
 
+function toBase64Url(input: string | Buffer): string {
+  return Buffer.from(input)
+    .toString('base64')
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
+}
+
+function signServiceAccountJwt(account: VertexServiceAccount): string {
+  const now = Math.floor(Date.now() / 1000);
+  const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = toBase64Url(
+    JSON.stringify({
+      iss: account.clientEmail,
+      scope: 'https://www.googleapis.com/auth/cloud-platform',
+      aud: account.tokenUri,
+      iat: now,
+      exp: now + 3600,
+    }),
+  );
+  const unsigned = `${header}.${claim}`;
+  const signer = createSign('RSA-SHA256');
+  signer.update(unsigned);
+  signer.end();
+  const signature = toBase64Url(signer.sign(account.privateKey));
+  return `${unsigned}.${signature}`;
+}
+
 export class AiAgentService {
   private readonly fetchImpl: FetchLike;
   private conversation: InternalTurn[] = [];
@@ -164,9 +201,18 @@ export class AiAgentService {
     stepId: string;
     resolve: (approved: boolean) => void;
   };
+  private vertexTokenCache?: {
+    clientEmail: string;
+    accessToken: string;
+    expiresAt: number;
+  };
 
   constructor(private readonly deps: AiAgentDeps) {
     this.fetchImpl = deps.fetchImpl ?? fetch;
+  }
+
+  clearVertexTokenCache(): void {
+    this.vertexTokenCache = undefined;
   }
 
   getState(): AgentSessionState {
@@ -239,6 +285,225 @@ export class AiAgentService {
     };
   }
 
+  private async resolveVertexRequest(
+    agent: AgentSettings,
+    storedSecret: string,
+    signal: AbortSignal,
+  ): Promise<{ url: string; headers: Record<string, string> }> {
+    const model = agent.model.trim();
+    if (agent.vertexAuthMode === 'api-key') {
+      if (storedSecret.trim().startsWith('{')) {
+        throw new Error(
+          '현재 인증 방식이 API 키로 설정되어 있습니다. 서비스 계정 JSON 방식을 선택하거나 API 키를 저장하십시오.',
+        );
+      }
+      return {
+        url: buildVertexGenerateUrl(agent.vertexProject, agent.vertexLocation, model, 'api-key'),
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': storedSecret,
+        },
+      };
+    }
+
+    const account = parseVertexServiceAccountJson(storedSecret);
+    const projectId = agent.vertexProject.trim() || account.projectId;
+    const url = buildVertexGenerateUrl(projectId, agent.vertexLocation, model, 'service-account');
+    const accessToken = await this.getVertexAccessToken(account, signal);
+    return {
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    };
+  }
+
+  private async getVertexAccessToken(
+    account: VertexServiceAccount,
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (
+      this.vertexTokenCache &&
+      this.vertexTokenCache.clientEmail === account.clientEmail &&
+      Date.now() < this.vertexTokenCache.expiresAt
+    ) {
+      return this.vertexTokenCache.accessToken;
+    }
+    const assertion = signServiceAccountJwt(account);
+    const body = new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    });
+    const res = await this.fetchImpl(account.tokenUri, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      redirect: 'error',
+      signal,
+    });
+    if (!res.ok) {
+      const detail = await readErrorBody(res);
+      throw new Error(
+        `Vertex AI 서비스 계정 토큰 발급 실패 (HTTP ${res.status}): ${detail || res.statusText}`,
+      );
+    }
+    const payload = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!payload.access_token) {
+      throw new Error('Vertex AI OAuth2 응답에 access_token이 없습니다.');
+    }
+    const ttlSec = Math.max(120, Math.min(3500, (payload.expires_in ?? 3600) - 300));
+    this.vertexTokenCache = {
+      clientEmail: account.clientEmail,
+      accessToken: payload.access_token,
+      expiresAt: Date.now() + ttlSec * 1000,
+    };
+    return payload.access_token;
+  }
+
+  async listModels(): Promise<AgentModelListResult> {
+    const { agent } = this.deps.getSettings();
+    const fallback = catalogModelsFor(agent.provider, agent.baseUrl);
+    const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
+    if (!endpoint.ok) return { ok: false, models: fallback, message: endpoint.error };
+
+    if (agent.provider === 'vertex') {
+      return {
+        ok: true,
+        models: fallback,
+        message: `Vertex AI 추천 모델 ${fallback.length}개를 표시합니다. 다른 모델 ID도 직접 입력할 수 있습니다.`,
+      };
+    }
+
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
+      return {
+        ok: false,
+        models: fallback,
+        message: 'API 키를 먼저 저장하면 서버에서 최신 모델 목록을 불러올 수 있습니다.',
+      };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TEST_TIMEOUT_MS);
+    try {
+      if (agent.provider === 'openai-compat') {
+        const headers: Record<string, string> = {};
+        if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+        const res = await this.fetchImpl(`${endpoint.url}/models`, {
+          method: 'GET',
+          headers,
+          redirect: 'error',
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          const detail = await readErrorBody(res);
+          return {
+            ok: false,
+            models: fallback,
+            message: `모델 목록 조회 실패 (HTTP ${res.status}): ${detail || res.statusText}`,
+          };
+        }
+        const payload = (await res.json()) as {
+          data?: Array<{ id?: string; name?: string }>;
+          models?: Array<{ id?: string; name?: string }>;
+        };
+        const rawList = payload.data ?? payload.models ?? [];
+        const models: AgentModelOption[] = rawList
+          .map((item) => {
+            const id = (item.id ?? item.name ?? '').trim();
+            return id
+              ? { id, label: item.name && item.name !== id ? `${item.name} (${id})` : id }
+              : null;
+          })
+          .filter((item): item is AgentModelOption => Boolean(item))
+          .slice(0, 200);
+        return {
+          ok: true,
+          models: models.length ? models : fallback,
+          message: models.length
+            ? `서버에서 모델 ${models.length}개를 불러왔습니다.`
+            : '서버에 등록된 모델이 없어 기본 추천 목록을 표시합니다.',
+        };
+      }
+
+      if (agent.provider === 'gemini') {
+        const res = await this.fetchImpl(`${endpoint.url}/models?pageSize=100`, {
+          method: 'GET',
+          headers: { 'x-goog-api-key': apiKey! },
+          redirect: 'error',
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          const detail = await readErrorBody(res);
+          return {
+            ok: false,
+            models: fallback,
+            message: `Gemini 모델 목록 조회 실패 (HTTP ${res.status}): ${detail || res.statusText}`,
+          };
+        }
+        const payload = (await res.json()) as {
+          models?: Array<{
+            name?: string;
+            displayName?: string;
+            supportedGenerationMethods?: string[];
+          }>;
+        };
+        const models: AgentModelOption[] = (payload.models ?? [])
+          .filter((item) => item.supportedGenerationMethods?.includes('generateContent'))
+          .map((item) => {
+            const id = (item.name ?? '').replace(/^models\//, '').trim();
+            return id ? { id, label: item.displayName || id } : null;
+          })
+          .filter((item): item is AgentModelOption => Boolean(item))
+          .slice(0, 100);
+        return {
+          ok: true,
+          models: models.length ? models : fallback,
+          message: `Gemini API에서 모델 ${models.length}개를 불러왔습니다.`,
+        };
+      }
+
+      const res = await this.fetchImpl(`${endpoint.url}/models?limit=100`, {
+        method: 'GET',
+        headers: {
+          'x-api-key': apiKey!,
+          'anthropic-version': '2023-06-01',
+        },
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const detail = await readErrorBody(res);
+        return {
+          ok: false,
+          models: fallback,
+          message: `Anthropic 모델 목록 조회 실패 (HTTP ${res.status}): ${detail || res.statusText}`,
+        };
+      }
+      const payload = (await res.json()) as {
+        data?: Array<{ id?: string; display_name?: string }>;
+      };
+      const models: AgentModelOption[] = (payload.data ?? [])
+        .map((item) => {
+          const id = (item.id ?? '').trim();
+          return id ? { id, label: item.display_name || id } : null;
+        })
+        .filter((item): item is AgentModelOption => Boolean(item))
+        .slice(0, 100);
+      return {
+        ok: true,
+        models: models.length ? models : fallback,
+        message: `Anthropic API에서 모델 ${models.length}개를 불러왔습니다.`,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { ok: false, models: fallback, message: `모델 목록을 불러오지 못했습니다: ${msg}` };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async testConnection(): Promise<{ ok: boolean; message: string }> {
     const { agent } = this.deps.getSettings();
     const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
@@ -249,7 +514,13 @@ export class AiAgentService {
 
     const apiKey = await this.deps.vault.readProviderKey(agent.provider);
     if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
-      return { ok: false, message: '선택한 API의 키가 저장되어 있지 않습니다.' };
+      return {
+        ok: false,
+        message:
+          agent.provider === 'vertex' && agent.vertexAuthMode === 'service-account'
+            ? 'Vertex AI 서비스 계정 JSON을 먼저 불러와 저장하십시오.'
+            : '선택한 API의 키가 저장되어 있지 않습니다.',
+      };
     }
 
     const controller = new AbortController();
@@ -296,6 +567,31 @@ export class AiAgentService {
           return { ok: true, message: `Google Gemini API 연결을 확인했습니다 (${model}).` };
         const err = await readErrorBody(res);
         return { ok: false, message: `연결 실패 (HTTP ${res.status}): ${err || res.statusText}` };
+      }
+
+      if (agent.provider === 'vertex') {
+        const req = await this.resolveVertexRequest(agent, apiKey!, controller.signal);
+        const res = await this.fetchImpl(req.url, {
+          method: 'POST',
+          headers: req.headers,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
+            generationConfig: { maxOutputTokens: 8 },
+          }),
+          redirect: 'error',
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          return {
+            ok: true,
+            message: `Google Vertex AI 연결을 확인했습니다 (${model} · ${agent.vertexLocation || 'global'}).`,
+          };
+        }
+        const err = await readErrorBody(res);
+        return {
+          ok: false,
+          message: `Vertex AI 연결 실패 (HTTP ${res.status}): ${err || res.statusText}`,
+        };
       }
 
       const res = await this.fetchImpl(`${endpoint.url}/messages`, {
@@ -585,10 +881,20 @@ export class AiAgentService {
 
     try {
       if (agent.provider === 'gemini') {
-        return await this.callGemini(
-          agent.model.trim(),
-          endpointUrl,
-          apiKey!,
+        return await this.callGeminiEndpoint(
+          `${endpointUrl}/models/${encodeURIComponent(agent.model.trim())}:generateContent`,
+          { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey! },
+          'Gemini API',
+          tools,
+          controller.signal,
+        );
+      }
+      if (agent.provider === 'vertex') {
+        const req = await this.resolveVertexRequest(agent, apiKey!, controller.signal);
+        return await this.callGeminiEndpoint(
+          req.url,
+          req.headers,
+          'Vertex AI',
           tools,
           controller.signal,
         );
@@ -719,10 +1025,10 @@ export class AiAgentService {
     };
   }
 
-  private async callGemini(
-    model: string,
-    endpointUrl: string,
-    apiKey: string,
+  private async callGeminiEndpoint(
+    url: string,
+    headers: Record<string, string>,
+    label: string,
     tools: McpToolDefinition[],
     signal: AbortSignal,
   ): Promise<ProviderResponse> {
@@ -764,36 +1070,28 @@ export class AiAgentService {
       }
     }
 
-    const response = await this.fetchImpl(
-      `${endpointUrl}/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents,
-          tools: [
-            {
-              functionDeclarations: tools.map((tool) => ({
-                name: tool.name,
-                description: tool.description,
-                parameters: sanitizeGeminiSchema(tool.inputSchema),
-              })),
-            },
-          ],
-        }),
-        redirect: 'error',
-        signal,
-      },
-    );
+    const response = await this.fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents,
+        tools: [
+          {
+            functionDeclarations: tools.map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              parameters: sanitizeGeminiSchema(tool.inputSchema),
+            })),
+          },
+        ],
+      }),
+      redirect: 'error',
+      signal,
+    });
     if (!response.ok) {
       const detail = await readErrorBody(response);
-      throw new Error(
-        `Gemini API 오류 (HTTP ${response.status}): ${detail || response.statusText}`,
-      );
+      throw new Error(`${label} 오류 (HTTP ${response.status}): ${detail || response.statusText}`);
     }
 
     const payload = (await response.json()) as {

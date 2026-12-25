@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type {
   AgentContextSummary,
   AgentKeyStatus,
+  AgentModelOption,
   AgentProviderKind,
   AgentSessionState,
   RisuCardAttachment,
@@ -22,8 +23,8 @@ const INITIAL_SESSION: AgentSessionState = {
 };
 
 const INITIAL_KEY_STATUS: AgentKeyStatus = {
-  stored: { 'openai-compat': false, gemini: false, anthropic: false },
-  previews: { 'openai-compat': '', gemini: '', anthropic: '' },
+  stored: { 'openai-compat': false, gemini: false, vertex: false, anthropic: false },
+  previews: { 'openai-compat': '', gemini: '', vertex: '', anthropic: '' },
   secureStorageAvailable: true,
 };
 
@@ -31,6 +32,9 @@ export type AgentStoreState = {
   session: AgentSessionState;
   keyStatus: AgentKeyStatus;
   attachedCard?: RisuCardAttachment;
+  fetchedModels: AgentModelOption[];
+  fetchedModelsKey: string;
+  fetchingModels: boolean;
   testing: boolean;
   testResult?: { ok: boolean; message: string };
 };
@@ -38,6 +42,9 @@ export type AgentStoreState = {
 export const useAgentStore = create<AgentStoreState>(() => ({
   session: INITIAL_SESSION,
   keyStatus: INITIAL_KEY_STATUS,
+  fetchedModels: [],
+  fetchedModelsKey: '',
+  fetchingModels: false,
   testing: false,
 }));
 
@@ -84,13 +91,43 @@ export async function saveAgentKey(provider: AgentProviderKind, key: string): Pr
   }
 }
 
+export async function importVertexServiceAccountJson(
+  jsonText: string,
+): Promise<{ projectId: string; clientEmail: string } | null> {
+  try {
+    const result = await agentApi().agentImportVertexJson(jsonText);
+    set({ keyStatus: result.keyStatus, testResult: undefined });
+    toast(`Vertex AI 서비스 계정(${result.clientEmail})을 보안 저장소에 저장했습니다.`);
+    return { projectId: result.projectId, clientEmail: result.clientEmail };
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return null;
+  }
+}
+
 export async function clearAgentKey(provider: AgentProviderKind): Promise<void> {
   try {
     const keyStatus = await agentApi().agentClearKey(provider);
     set({ keyStatus, testResult: undefined });
-    toast('저장된 API 키를 삭제했습니다.');
+    toast('저장된 인증 정보를 삭제했습니다.');
   } catch (error) {
     toast(errorMessage(error), 'error');
+  }
+}
+
+export async function fetchAgentModels(cacheKey: string): Promise<void> {
+  set({ fetchingModels: true });
+  try {
+    const result = await agentApi().agentListModels();
+    set({
+      fetchedModels: result.models,
+      fetchedModelsKey: cacheKey,
+    });
+    if (result.message) toast(result.message, result.ok ? 'info' : 'error');
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  } finally {
+    set({ fetchingModels: false });
   }
 }
 

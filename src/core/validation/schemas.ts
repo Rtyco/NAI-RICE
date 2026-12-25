@@ -514,11 +514,23 @@ export const mcpSettingsSchema = z.object({
 
 export const agentSettingsSchema = z.object({
   provider: z
-    .enum(['openai-compat', 'gemini', 'anthropic'])
+    .enum(['openai-compat', 'gemini', 'vertex', 'anthropic'])
     .catch(DEFAULT_AGENT_SETTINGS.provider)
     .default(DEFAULT_AGENT_SETTINGS.provider),
   baseUrl: z.string().catch(DEFAULT_AGENT_SETTINGS.baseUrl).default(DEFAULT_AGENT_SETTINGS.baseUrl),
   model: z.string().catch(DEFAULT_AGENT_SETTINGS.model).default(DEFAULT_AGENT_SETTINGS.model),
+  vertexAuthMode: z
+    .enum(['service-account', 'api-key'])
+    .catch(DEFAULT_AGENT_SETTINGS.vertexAuthMode)
+    .default(DEFAULT_AGENT_SETTINGS.vertexAuthMode),
+  vertexProject: z
+    .string()
+    .catch(DEFAULT_AGENT_SETTINGS.vertexProject)
+    .default(DEFAULT_AGENT_SETTINGS.vertexProject),
+  vertexLocation: z
+    .string()
+    .catch(DEFAULT_AGENT_SETTINGS.vertexLocation)
+    .default(DEFAULT_AGENT_SETTINGS.vertexLocation),
   autoApproveRead: z
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.autoApproveRead)

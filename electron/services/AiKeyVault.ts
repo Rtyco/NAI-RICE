@@ -2,13 +2,14 @@ import { safeStorage } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { parseVertexServiceAccountJson } from '../../src/core/ai/agentSecurity';
 import { maskMcpToken } from '../../src/core/ai/mcpConfig';
 import type { AgentKeyStatus, AgentProviderKind } from '../../src/core/ai/types';
 import { atomicWrite } from './fsUtils';
 
 type Cipher = Pick<typeof safeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>;
 
-const AGENT_PROVIDERS: AgentProviderKind[] = ['openai-compat', 'gemini', 'anthropic'];
+const AGENT_PROVIDERS: AgentProviderKind[] = ['openai-compat', 'gemini', 'vertex', 'anthropic'];
 
 /** 모든 토큰·API 키는 운영체제 보안 저장소로 암호화한 base64 */
 type AiVaultFile = {
@@ -143,18 +144,36 @@ export class AiKeyVault {
     const stored: Record<AgentProviderKind, boolean> = {
       'openai-compat': false,
       gemini: false,
+      vertex: false,
       anthropic: false,
     };
     const previews: Record<AgentProviderKind, string> = {
       'openai-compat': '',
       gemini: '',
+      vertex: '',
       anthropic: '',
     };
+    let vertexAccount: AgentKeyStatus['vertexAccount'];
     for (const provider of AGENT_PROVIDERS) {
       const key = await this.readProviderKey(provider);
       stored[provider] = Boolean(key);
+      if (provider === 'vertex' && key && key.trim().startsWith('{')) {
+        try {
+          const parsed = parseVertexServiceAccountJson(key);
+          vertexAccount = { projectId: parsed.projectId, clientEmail: parsed.clientEmail };
+          previews[provider] = parsed.clientEmail;
+          continue;
+        } catch {
+          // JSON 형식이 아니면 일반 API 키로 마스킹한다.
+        }
+      }
       previews[provider] = key ? maskMcpToken(key) : '';
     }
-    return { stored, previews, secureStorageAvailable };
+    return {
+      stored,
+      previews,
+      ...(vertexAccount ? { vertexAccount } : {}),
+      secureStorageAvailable,
+    };
   }
 }

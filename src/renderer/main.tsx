@@ -179,12 +179,14 @@ function createPreviewApi(): DesktopApi {
     onMcpLibraryChanged: none,
 
     agentKeyStatus: async () => ({
-      stored: { 'openai-compat': false, gemini: false, anthropic: false },
-      previews: { 'openai-compat': '', gemini: '', anthropic: '' },
+      stored: { 'openai-compat': false, gemini: false, vertex: false, anthropic: false },
+      previews: { 'openai-compat': '', gemini: '', vertex: '', anthropic: '' },
       secureStorageAvailable: true,
     }),
     agentSaveKey: unsupported,
+    agentImportVertexJson: unsupported,
     agentClearKey: unsupported,
+    agentListModels: async () => ({ ok: false, models: [], message: '미리 보기 모드' }),
     agentTestConnection: async () => ({ ok: false, message: '미리 보기 모드' }),
     agentState: async () => ({
       messages: [],

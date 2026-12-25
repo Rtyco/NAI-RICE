@@ -15,6 +15,7 @@ import {
   refreshMcpClients,
   regenerateMcpToken,
   selectMcpClient,
+  setMcpTab,
   startMcpServer,
   stopMcpServer,
   useMcpStore,
@@ -235,6 +236,11 @@ export function McpConnectPermissions() {
         <Card
           title="권한 · 비용 안전장치"
           subtitle="외부 AI 에이전트가 실행할 수 있는 범위와 Anlas 보호 정책을 제어합니다."
+          actions={
+            <button type="button" className="link-button" onClick={() => setMcpTab('agent')}>
+              내장 AI 에이전트 설정 →
+            </button>
+          }
         >
           <div className="mcp-guardrail-list">
             <div className={`mcp-guardrail-row ${mcp.freeOnly ? '' : 'warn'}`}>

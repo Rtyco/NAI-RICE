@@ -561,12 +561,14 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     onMcpLibraryChanged: noopUnsub,
 
     agentKeyStatus: async () => ({
-      stored: { 'openai-compat': false, gemini: false, anthropic: false },
-      previews: { 'openai-compat': '', gemini: '', anthropic: '' },
+      stored: { 'openai-compat': false, gemini: false, vertex: false, anthropic: false },
+      previews: { 'openai-compat': '', gemini: '', vertex: '', anthropic: '' },
       secureStorageAvailable: false,
     }),
     agentSaveKey: () => unsupported('AI 에이전트'),
+    agentImportVertexJson: () => unsupported('AI 에이전트'),
     agentClearKey: () => unsupported('AI 에이전트'),
+    agentListModels: () => unsupported('AI 에이전트'),
     agentTestConnection: () => unsupported('AI 에이전트'),
     agentState: async () => ({
       messages: [],

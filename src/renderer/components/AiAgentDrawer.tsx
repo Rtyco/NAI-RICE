@@ -20,6 +20,7 @@ import {
   useAgentStore,
 } from '../agentStore';
 import { setAgentDrawerOpen, useLayout, workspaceModeOf } from '../layout';
+import { openMcpAgentSettings } from '../mcpStore';
 import { setSettingsOpen, useStore } from '../store';
 import { patchSettings } from '../views/settings/patchSettings';
 import { Modal } from './Dialogs';
@@ -304,14 +305,24 @@ export function AiAgentDrawer() {
   const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
   const needsKey = requiresApiKey(agent.provider, agent.baseUrl);
   const hasKey = keyStatus.stored[agent.provider];
-  const ready = endpoint.ok && Boolean(agent.model.trim()) && (!needsKey || hasKey);
+  const ready =
+    endpoint.ok &&
+    Boolean(agent.model.trim()) &&
+    (!needsKey || hasKey) &&
+    (agent.provider !== 'vertex' ||
+      agent.vertexAuthMode === 'api-key' ||
+      Boolean(agent.vertexProject.trim() || keyStatus.vertexAccount?.projectId));
 
   const trustBadge = !endpoint.ok
     ? { label: 'URL 오류', cls: 'warn', title: endpoint.error }
     : endpoint.trust === 'local'
       ? { label: '로컬 · 학습 없음', cls: 'safe', title: endpoint.notice }
       : endpoint.trust === 'cloud-paid'
-        ? { label: '유료 API', cls: '', title: endpoint.notice }
+        ? {
+            label: agent.provider === 'vertex' ? 'Vertex · 학습 제외' : '유료 API',
+            cls: 'safe',
+            title: endpoint.notice,
+          }
         : { label: '무료·라우터 주의', cls: 'warn', title: endpoint.notice };
 
   const patchAgent = (patch: Partial<typeof agent>) =>
@@ -392,8 +403,8 @@ export function AiAgentDrawer() {
         <button
           type="button"
           className="icon-button"
-          title="AI 에이전트 설정"
-          onClick={() => setSettingsOpen(true, 'agent')}
+          title="AI 에이전트 설정 (큰 화면)"
+          onClick={() => void openMcpAgentSettings()}
         >
           <Icon name="settings" size={14} />
         </button>
@@ -411,8 +422,8 @@ export function AiAgentDrawer() {
         <button
           type="button"
           className="ai-model-chip"
-          title="모델 · API 설정 열기"
-          onClick={() => setSettingsOpen(true, 'agent')}
+          title="모델 · API 설정 열기 (큰 화면)"
+          onClick={() => void openMcpAgentSettings()}
         >
           <span>{agent.model || '모델 미지정'}</span>
         </button>
@@ -488,18 +499,23 @@ export function AiAgentDrawer() {
           <div className="ai-drawer-empty">
             {!ready ? (
               <div className="ai-setup-card">
-                <b>API 키 또는 로컬 AI를 연결하십시오</b>
+                <b>API 키 · Vertex AI JSON 또는 로컬 AI를 연결하십시오</b>
                 <p>
-                  Ollama·LM Studio(로컬, 학습 없음) 또는 OpenAI·Gemini·Anthropic 정식 API 키를
-                  설정하면 바로 에이전트 대화를 시작할 수 있습니다.
+                  Ollama·LM Studio(로컬), Google Vertex AI 서비스 계정 JSON, 또는
+                  OpenAI·Gemini·Anthropic API 키를 설정하면 바로 대화를 시작할 수 있습니다.
                 </p>
-                <button
-                  type="button"
-                  className="accent"
-                  onClick={() => setSettingsOpen(true, 'agent')}
-                >
-                  AI 에이전트 설정 열기
-                </button>
+                <div className="agent-step-actions">
+                  <button
+                    type="button"
+                    className="accent"
+                    onClick={() => void openMcpAgentSettings()}
+                  >
+                    큰 화면에서 설정
+                  </button>
+                  <button type="button" onClick={() => setSettingsOpen(true, 'agent')}>
+                    설정 창 열기
+                  </button>
+                </div>
               </div>
             ) : (
               <>

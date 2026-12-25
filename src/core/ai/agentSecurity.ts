@@ -1,6 +1,14 @@
-import type { AgentProviderKind, AgentTrustLevel } from './types';
+import {
+  AGENT_MODEL_CATALOG,
+  type AgentModelOption,
+  type AgentProviderKind,
+  type AgentTrustLevel,
+  type VertexAuthMode,
+} from './types';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const DEFAULT_GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
+const LOCATION_RE = /^[a-z0-9-]+$/;
 
 export function isLoopbackHost(hostname: string): boolean {
   const clean = hostname.trim().toLowerCase();
@@ -32,6 +40,16 @@ export function validateAgentEndpointUrl(
       trust: 'cloud-caution',
       notice:
         'Google Gemini API: 유료 결제 계정·Vertex AI는 학습에서 제외되지만, AI Studio 무료 티어는 모델 개선·검토에 쓰일 수 있습니다.',
+    };
+  }
+  if (provider === 'vertex') {
+    return {
+      ok: true,
+      url: 'https://aiplatform.googleapis.com/v1',
+      isLocal: false,
+      trust: 'cloud-paid',
+      notice:
+        'Google Vertex AI: Google Cloud 기업용 약관에 따라 고객 데이터는 모델 학습에서 제외됩니다. 단, Google Cloud 서비스·콘텐츠 정책은 적용됩니다.',
     };
   }
   if (provider === 'anthropic') {
@@ -116,4 +134,103 @@ export function requiresApiKey(provider: AgentProviderKind, baseUrl: string): bo
   if (provider !== 'openai-compat') return true;
   const check = validateAgentEndpointUrl(provider, baseUrl);
   return check.ok ? !check.isLocal : true;
+}
+
+export type VertexServiceAccount = {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
+  tokenUri: string;
+};
+
+/** 서비스 계정 JSON을 검증하고 SSRF 방지를 위해 token_uri를 Google 도메인으로 제한한다. */
+export function parseVertexServiceAccountJson(raw: string): VertexServiceAccount {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error('올바른 JSON 파일 형식이 아닙니다.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('서비스 계정 JSON 최상위가 객체가 아닙니다.');
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.type !== undefined && obj.type !== 'service_account') {
+    throw new Error('Google Cloud 서비스 계정(service_account) JSON 파일이 아닙니다.');
+  }
+  const projectId = typeof obj.project_id === 'string' ? obj.project_id.trim() : '';
+  const clientEmail = typeof obj.client_email === 'string' ? obj.client_email.trim() : '';
+  const privateKey = typeof obj.private_key === 'string' ? obj.private_key.trim() : '';
+  const tokenUri =
+    typeof obj.token_uri === 'string' && obj.token_uri.trim()
+      ? obj.token_uri.trim()
+      : DEFAULT_GOOGLE_TOKEN_URI;
+
+  if (!projectId) throw new Error('서비스 계정 JSON에 project_id가 없습니다.');
+  if (!clientEmail || !clientEmail.includes('@')) {
+    throw new Error('서비스 계정 JSON에 올바른 client_email이 없습니다.');
+  }
+  if (!privateKey.includes('BEGIN') || !privateKey.includes('PRIVATE KEY')) {
+    throw new Error('서비스 계정 JSON에 RSA 개인 키(private_key)가 없습니다.');
+  }
+
+  let parsedUri: URL;
+  try {
+    parsedUri = new URL(tokenUri);
+  } catch {
+    throw new Error('서비스 계정 JSON의 token_uri 형식이 올바르지 않습니다.');
+  }
+  const host = parsedUri.hostname.toLowerCase();
+  if (
+    parsedUri.protocol !== 'https:' ||
+    (host !== 'oauth2.googleapis.com' && !host.endsWith('.googleapis.com'))
+  ) {
+    throw new Error('보안을 위해 Google 공식 token_uri(googleapis.com)만 허용합니다.');
+  }
+
+  return { projectId, clientEmail, privateKey, tokenUri };
+}
+
+export function buildVertexGenerateUrl(
+  projectId: string,
+  location: string,
+  model: string,
+  authMode: VertexAuthMode,
+): string {
+  const cleanModel = encodeURIComponent(model.trim());
+  if (authMode === 'api-key') {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${cleanModel}:generateContent`;
+  }
+  const cleanProject = projectId.trim();
+  if (!cleanProject) {
+    throw new Error(
+      'Vertex AI 프로젝트 ID가 비어 있습니다. 서비스 계정 JSON을 불러오거나 직접 입력하십시오.',
+    );
+  }
+  const cleanLocation = location.trim().toLowerCase() || 'global';
+  if (!LOCATION_RE.test(cleanLocation)) {
+    throw new Error(
+      'Vertex AI 리전 형식이 올바르지 않습니다. 예: global, us-central1, asia-northeast3',
+    );
+  }
+  const host =
+    cleanLocation === 'global'
+      ? 'aiplatform.googleapis.com'
+      : `${cleanLocation}-aiplatform.googleapis.com`;
+  return `https://${host}/v1/projects/${encodeURIComponent(cleanProject)}/locations/${encodeURIComponent(cleanLocation)}/publishers/google/models/${cleanModel}:generateContent`;
+}
+
+export function presetKeyFor(provider: AgentProviderKind, baseUrl: string): string {
+  if (provider !== 'openai-compat') return provider;
+  const clean = baseUrl.trim().toLowerCase();
+  if (clean.includes('11434')) return 'ollama';
+  if (clean.includes('1234')) return 'lmstudio';
+  if (clean.includes('api.openai.com')) return 'openai';
+  if (clean.includes('openrouter.ai')) return 'openrouter';
+  if (clean.includes('deepseek.com')) return 'deepseek';
+  return 'openai';
+}
+
+export function catalogModelsFor(provider: AgentProviderKind, baseUrl: string): AgentModelOption[] {
+  return AGENT_MODEL_CATALOG[presetKeyFor(provider, baseUrl)] ?? [];
 }

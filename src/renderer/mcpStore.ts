@@ -24,7 +24,7 @@ import {
   useStore,
 } from './store';
 
-export type McpConsoleTab = 'console' | 'connect' | 'tools';
+export type McpConsoleTab = 'console' | 'connect' | 'agent' | 'tools';
 
 const MCP_CLIENT_KEY = 'mcp-client-kind';
 
@@ -172,6 +172,11 @@ export function openMcpToolPlayground(toolName?: string): void {
     activeTab: 'tools',
     selectedToolName: toolName ?? state.selectedToolName ?? state.tools[0]?.name,
   }));
+}
+
+export async function openMcpAgentSettings(): Promise<void> {
+  setWorkspaceMode('mcp');
+  set({ activeTab: 'agent' });
 }
 
 export function selectMcpClient(client: McpClientKind): void {

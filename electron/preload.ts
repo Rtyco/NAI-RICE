@@ -167,7 +167,9 @@ const api: DesktopApi = {
 
   agentKeyStatus: () => ipcRenderer.invoke('agent:key-status'),
   agentSaveKey: (provider, key) => ipcRenderer.invoke('agent:save-key', provider, key),
+  agentImportVertexJson: (jsonText) => ipcRenderer.invoke('agent:import-vertex-json', jsonText),
   agentClearKey: (provider) => ipcRenderer.invoke('agent:clear-key', provider),
+  agentListModels: () => ipcRenderer.invoke('agent:list-models'),
   agentTestConnection: () => ipcRenderer.invoke('agent:test-connection'),
   agentState: () => ipcRenderer.invoke('agent:state'),
   agentSend: (request) => ipcRenderer.invoke('agent:send', request),

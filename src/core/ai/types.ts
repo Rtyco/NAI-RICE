@@ -1,4 +1,6 @@
-export type AgentProviderKind = 'openai-compat' | 'gemini' | 'anthropic';
+export type AgentProviderKind = 'openai-compat' | 'gemini' | 'vertex' | 'anthropic';
+
+export type VertexAuthMode = 'service-account' | 'api-key';
 
 export type AgentTrustLevel = 'local' | 'cloud-paid' | 'cloud-caution';
 
@@ -7,6 +9,12 @@ export type AgentSettings = {
   /** OpenAI 호환 엔드포인트 (로컬 주소 외에는 https://만 허용) */
   baseUrl: string;
   model: string;
+  /** Vertex AI 인증 방식 (서비스 계정 JSON 또는 Express API 키) */
+  vertexAuthMode: VertexAuthMode;
+  /** Google Cloud 프로젝트 ID (서비스 계정 JSON 불러오기 시 자동 입력) */
+  vertexProject: string;
+  /** Vertex AI 리전 (기본 global) */
+  vertexLocation: string;
   /** 읽기 전용 도구 자동 승인 */
   autoApproveRead: boolean;
   /** 라이브러리 쓰기 도구 허용 (외부 MCP와 별도 제어) */
@@ -26,7 +34,10 @@ export type AgentSettings = {
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   provider: 'openai-compat',
   baseUrl: 'http://127.0.0.1:11434/v1',
-  model: 'qwen2.5:14b',
+  model: 'qwen3.5:9b',
+  vertexAuthMode: 'service-account',
+  vertexProject: '',
+  vertexLocation: 'global',
   autoApproveRead: true,
   allowWrite: true,
   allowGenerate: true,
@@ -34,6 +45,20 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   allowImageTransfer: false,
   maxSteps: 10,
   includeContext: true,
+};
+
+export const VERTEX_LOCATIONS: Array<{ value: string; label: string }> = [
+  { value: 'global', label: 'global (글로벌 엔드포인트 · 권장)' },
+  { value: 'us-central1', label: 'us-central1 (아이오와)' },
+  { value: 'asia-northeast3', label: 'asia-northeast3 (서울)' },
+  { value: 'asia-northeast1', label: 'asia-northeast1 (도쿄)' },
+  { value: 'europe-west4', label: 'europe-west4 (네덜란드)' },
+];
+
+export type AgentModelOption = {
+  id: string;
+  label: string;
+  note?: string;
 };
 
 export const AGENT_ENDPOINT_PRESETS: Array<{
@@ -49,7 +74,7 @@ export const AGENT_ENDPOINT_PRESETS: Array<{
     label: 'Ollama (로컬)',
     provider: 'openai-compat',
     baseUrl: 'http://127.0.0.1:11434/v1',
-    defaultModel: 'qwen2.5:14b',
+    defaultModel: 'qwen3.5:9b',
     local: true,
   },
   {
@@ -57,7 +82,7 @@ export const AGENT_ENDPOINT_PRESETS: Array<{
     label: 'LM Studio (로컬)',
     provider: 'openai-compat',
     baseUrl: 'http://127.0.0.1:1234/v1',
-    defaultModel: 'local-model',
+    defaultModel: 'gemma4:12b',
     local: true,
   },
   {
@@ -65,42 +90,124 @@ export const AGENT_ENDPOINT_PRESETS: Array<{
     label: 'OpenAI API',
     provider: 'openai-compat',
     baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4.1-mini',
+    defaultModel: 'gpt-6.2-sol',
   },
   {
     id: 'openrouter',
     label: 'OpenRouter',
     provider: 'openai-compat',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'anthropic/claude-sonnet-4',
+    defaultModel: 'anthropic/claude-sonnet-latest',
   },
   {
     id: 'deepseek',
     label: 'DeepSeek API',
     provider: 'openai-compat',
     baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
+    defaultModel: 'deepseek-flash',
   },
   {
     id: 'gemini',
     label: 'Google Gemini API',
     provider: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.8-flash',
+  },
+  {
+    id: 'vertex',
+    label: 'Google Vertex AI',
+    provider: 'vertex',
+    baseUrl: 'https://aiplatform.googleapis.com/v1',
+    defaultModel: 'gemini-4-neon',
   },
   {
     id: 'anthropic',
-    label: 'Anthropic (Claude API)',
+    label: 'Anthropic (Claude)',
     provider: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
-    defaultModel: 'claude-sonnet-4-5',
+    defaultModel: 'claude-sonnet-5-6',
   },
 ];
+
+export const AGENT_MODEL_CATALOG: Record<string, AgentModelOption[]> = {
+  ollama: [
+    { id: 'qwen3.5:9b', label: 'Qwen 3.5 9B', note: '8GB VRAM · 안정적 도구 호출' },
+    { id: 'qwen3.8:27b', label: 'Qwen 3.8 27B', note: '24GB VRAM · 고성능 에이전트' },
+    { id: 'gemma4:12b', label: 'Gemma 4 12B', note: '16GB · 멀티모달·도구 호출' },
+    { id: 'gemma4:26b', label: 'Gemma 4 26B (MoE)', note: '24GB+ · 고급 추론' },
+    { id: 'llama4:scout', label: 'Llama 4 Scout', note: '긴 컨텍스트' },
+  ],
+  lmstudio: [
+    { id: 'gemma4:12b', label: 'Gemma 4 12B', note: '로컬 멀티모달' },
+    { id: 'qwen3.5:9b', label: 'Qwen 3.5 9B', note: '경량 도구 호출' },
+    { id: 'qwen3.8:27b', label: 'Qwen 3.8 27B', note: '고성능 로컬' },
+  ],
+  openai: [
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', note: '에이전트·일상 균형 권장' },
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', note: '최상위 추론·복잡한 작업' },
+    { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', note: '시각·고속 처리' },
+    { id: 'gpt-6-luna', label: 'GPT-6 Luna', note: '저비용·대량 작업' },
+    { id: 'gpt-5.4', label: 'GPT-5.4', note: '고컨텍스트 멀티모달' },
+    { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini', note: '경량·저지연' },
+  ],
+  openrouter: [
+    { id: 'anthropic/claude-sonnet-latest', label: 'Claude Sonnet (최신)', note: '자동 최신 별칭' },
+    { id: 'anthropic/claude-opus-latest', label: 'Claude Opus (최신)', note: '고난도 에이전트' },
+    { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol', note: '균형형' },
+    { id: 'google/gemini-helium-latest', label: 'Gemini Helium (최신)', note: '초고속 멀티모달' },
+    {
+      id: 'deepseek/deepseek-flash-latest',
+      label: 'DeepSeek Flash (최신)',
+      note: '가성비 도구 호출',
+    },
+  ],
+  deepseek: [
+    { id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash', note: '멀티모달·도구 호출 권장' },
+    { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', note: '고난도 심층 추론' },
+  ],
+  gemini: [
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', note: '최신 고속 에이전트 권장' },
+    { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', note: '균형형 멀티모달' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', note: '초저비용·고속' },
+    { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview', note: '프리뷰 고난도 추론' },
+    { id: 'gemini-3-pro-preview', label: 'Gemini 3 Pro Preview', note: '프리뷰' },
+    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', note: '이전 세대 안정판' },
+    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', note: '이전 세대 안정판' },
+    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', note: '이전 세대 경량' },
+  ],
+  vertex: [
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', note: '최신 고속 프런티어 권장' },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', note: '최상위 심층 추론' },
+    { id: 'gemini-helium', label: 'Gemini Helium', note: '초고속 에이전트' },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', note: '고효율 에이전트' },
+    { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', note: '균형형' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', note: '초저비용' },
+    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', note: 'SLA 안정판' },
+    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', note: 'SLA 안정판' },
+    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', note: 'SLA 경량' },
+  ],
+  anthropic: [
+    { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', note: '속도·지능 균형 권장' },
+    { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', note: '장기 에이전트·복잡 작업' },
+    { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', note: '고난도 심층 추론' },
+    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: '초고속·저비용' },
+  ],
+};
 
 export type AgentKeyStatus = {
   stored: Record<AgentProviderKind, boolean>;
   previews: Record<AgentProviderKind, string>;
+  vertexAccount?: {
+    projectId: string;
+    clientEmail: string;
+  };
   secureStorageAvailable: boolean;
+};
+
+export type AgentModelListResult = {
+  ok: boolean;
+  models: AgentModelOption[];
+  message?: string;
 };
 
 export type RisuLoreEntry = {

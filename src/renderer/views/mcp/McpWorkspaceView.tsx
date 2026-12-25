@@ -1,6 +1,7 @@
 import { Icon } from '../../components/Icon';
 import { setMcpTab, useMcpStore } from '../../mcpStore';
 import { useStore } from '../../store';
+import { AiAgentSettingsPanel } from '../settings/AiAgentTab';
 import { McpActivityConsole } from './McpActivityConsole';
 import { McpApprovalBanner } from './McpApprovalBanner';
 import { McpConnectPermissions } from './McpConnectPermissions';
@@ -52,6 +53,17 @@ export function McpWorkspaceView() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'agent'}
+          className={`mcp-editor-tab ${activeTab === 'agent' ? 'active' : ''}`}
+          onClick={() => setMcpTab('agent')}
+        >
+          <Icon name="agent" size={14} />
+          <span>AI 에이전트</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'tools'}
           className={`mcp-editor-tab ${activeTab === 'tools' ? 'active' : ''}`}
           onClick={() => setMcpTab('tools')}
@@ -67,6 +79,7 @@ export function McpWorkspaceView() {
       <div className="mcp-console-body">
         {activeTab === 'console' && <McpActivityConsole />}
         {activeTab === 'connect' && <McpConnectPermissions />}
+        {activeTab === 'agent' && <AiAgentSettingsPanel layout="wide" />}
         {activeTab === 'tools' && <McpToolsPlayground />}
       </div>
     </section>
