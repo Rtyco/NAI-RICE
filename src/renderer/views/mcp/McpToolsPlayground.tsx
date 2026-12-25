@@ -22,6 +22,7 @@ const LIBRARY_SECTIONS = [
   { value: 'characterReferences', label: '캐릭터 레퍼런스' },
   { value: 'vibes', label: '바이브' },
   { value: 'references', label: '인페인트' },
+  { value: 'folderBriefs', label: '시리즈 시트' },
 ];
 
 type ParamSpec = {

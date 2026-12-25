@@ -382,7 +382,7 @@ export function McpWorkspaceView() {
           >
             <Icon name="mcp" size={13} />
             <span>도구 테스트</span>
-            <span className="mcp-tab-count">{tools.length || 17}</span>
+            <span className="mcp-tab-count">{tools.length || 18}</span>
           </button>
         </div>
       )}

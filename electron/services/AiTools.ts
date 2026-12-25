@@ -13,6 +13,7 @@ import type {
 } from '../../src/core/ai/types';
 import type { RisuCardSummary, RisuEditableFields } from '../../src/core/risu/types';
 import type {
+  CharacterProfile,
   CharacterPromptSet,
   Emotion,
   ExportFormat,
@@ -45,6 +46,7 @@ import {
   resolveProject,
 } from '../../src/core/model/defaults';
 import { toGenerationSummary } from '../../src/core/model/generationSummary';
+import { cleanCharacterProfile, setFolderBrief } from '../../src/core/model/folders';
 import { autoLineFixOn } from '../../src/core/model/lineFix';
 import { projectRefineSettings } from '../../src/core/model/refine';
 import { sceneCombos } from '../../src/core/model/sceneCombos';
@@ -253,6 +255,7 @@ const listLibraryArgsSchema = z.object({
       'characterReferences',
       'vibes',
       'references',
+      'folderBriefs',
     ])
     .optional(),
   query: z.string().trim().min(1).optional(),
@@ -295,6 +298,16 @@ const updateProjectArgsSchema = z.object({
   excludedEmotionIds: z.array(z.string().min(1)).optional(),
 });
 
+const characterProfileInputSchema = z.object({
+  summary: z.string().max(1000).optional(),
+  appearance: z.string().max(4000).optional(),
+  personality: z.string().max(2000).optional(),
+  styleNotes: z.string().max(2000).optional(),
+  preferredPresetId: z.string().max(120).optional(),
+  preferredEmotionSetId: z.string().max(120).optional(),
+  sourceCardName: z.string().max(200).optional(),
+});
+
 const upsertCharacterArgsSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().trim().min(1),
@@ -309,7 +322,19 @@ const upsertCharacterArgsSchema = z.object({
         negative: z.string().default(''),
       }),
     )
-    .min(1),
+    .optional(),
+  profile: characterProfileInputSchema.nullable().optional(),
+});
+
+const upsertFolderBriefArgsSchema = z.object({
+  folder: z.string().trim().min(1).max(120),
+  summary: z.string().max(2000).optional(),
+  styleGuide: z.string().max(4000).optional(),
+  avoid: z.string().max(2000).optional(),
+  preferredPresetId: z.string().max(120).optional(),
+  preferredEmotionSetId: z.string().max(120).optional(),
+  sourceCardName: z.string().max(200).optional(),
+  clear: z.boolean().default(false),
 });
 
 const slotOptionInputSchema = z.object({
@@ -453,7 +478,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'get_project',
     description:
-      '특정 작업의 상세 구성(생성 설정, 캐릭터 프롬프트, 씬 목록·조합, 참고 설정, 누락 항목)을 조회합니다.',
+      '특정 작업의 상세 구성(생성 설정, 캐릭터 프롬프트·캐릭터 시트, 작업 폴더 시리즈 시트, 씬 목록·조합, 참고 설정, 누락 항목)을 조회합니다.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -467,7 +492,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'list_library',
     description:
-      '라이브러리 항목(presets, characters, emotionSets, pieceSets, characterReferences, vibes, references)의 요약을 조회합니다. section·query·folder·limit으로 필요한 항목만 좁혀 조회하십시오.',
+      '라이브러리 항목(presets, characters, emotionSets, pieceSets, characterReferences, vibes, references, folderBriefs)의 요약을 조회합니다. section·query·folder·limit으로 필요한 항목만 좁혀 조회하십시오.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -481,6 +506,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             'characterReferences',
             'vibes',
             'references',
+            'folderBriefs',
           ],
           description: '생략하면 모든 섹션 요약을 반환합니다.',
         },
@@ -571,10 +597,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   },
   {
     name: 'upsert_character',
-    description: '캐릭터와 의상/버전별 프롬프트 세트를 새로 만들거나 수정합니다.',
+    description:
+      '캐릭터와 의상/버전별 프롬프트 세트 및 캐릭터 시트(profile: 성격·외형 요약·연출 규칙·권장 프리셋/씬 모음)를 새로 만들거나 수정합니다.',
     inputSchema: {
       type: 'object',
-      required: ['name', 'promptSets'],
+      required: ['name'],
       properties: {
         id: { type: 'string' },
         name: { type: 'string' },
@@ -594,6 +621,41 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             },
           },
         },
+        profile: {
+          type: ['object', 'null'],
+          description: '로어북·카드 분석 결과와 권장 구성을 보관하는 캐릭터 시트 (null이면 삭제)',
+          properties: {
+            summary: { type: 'string' },
+            appearance: { type: 'string' },
+            personality: { type: 'string' },
+            styleNotes: { type: 'string' },
+            preferredPresetId: { type: 'string' },
+            preferredEmotionSetId: { type: 'string' },
+            sourceCardName: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: 'upsert_folder_brief',
+    description:
+      '작업 폴더(시리즈, 예: 라피스) 단위의 공통 시트(세계관·공통 화풍·금지 사항·권장 생성 설정/씬 모음)를 저장하거나 삭제합니다.',
+    inputSchema: {
+      type: 'object',
+      required: ['folder'],
+      properties: {
+        folder: { type: 'string', description: '작업 폴더 이름 (예: 라피스)' },
+        summary: { type: 'string', description: '시리즈·세계관 요약' },
+        styleGuide: { type: 'string', description: '공통 화풍·분위기·색감 규칙' },
+        avoid: { type: 'string', description: '공통 금지 요소·주의 사항' },
+        preferredPresetId: { type: 'string', description: '권장 생성 설정 ID' },
+        preferredEmotionSetId: { type: 'string', description: '권장 씬 모음 ID' },
+        sourceCardName: { type: 'string', description: '참고한 원본 Risu 카드 이름' },
+        clear: { type: 'boolean', default: false, description: 'true면 해당 폴더 시트 삭제' },
       },
       additionalProperties: false,
     },
@@ -1207,6 +1269,8 @@ export class AiTools {
         return this.updateProject(updateProjectArgsSchema.parse(rawArgs));
       case 'upsert_character':
         return this.upsertCharacter(upsertCharacterArgsSchema.parse(rawArgs));
+      case 'upsert_folder_brief':
+        return this.upsertFolderBrief(upsertFolderBriefArgsSchema.parse(rawArgs));
       case 'upsert_emotion_set':
         return this.upsertEmotionSet(upsertEmotionSetArgsSchema.parse(rawArgs));
       case 'upsert_piece_set':
@@ -1292,6 +1356,27 @@ export class AiTools {
       countsByScene.set(record.emotionId, (countsByScene.get(record.emotionId) ?? 0) + 1);
     }
     const excluded = new Set(project.excludedEmotionIds);
+    const rawFolderBrief = project.folder ? library.folderBriefs?.[project.folder] : undefined;
+    const folderBrief = rawFolderBrief
+      ? {
+          ...rawFolderBrief,
+          ...(rawFolderBrief.preferredPresetId
+            ? {
+                preferredPresetName:
+                  library.presets.find((item) => item.id === rawFolderBrief.preferredPresetId)
+                    ?.name ?? '',
+              }
+            : {}),
+          ...(rawFolderBrief.preferredEmotionSetId
+            ? {
+                preferredEmotionSetName:
+                  library.emotionSets.find(
+                    (item) => item.id === rawFolderBrief.preferredEmotionSetId,
+                  )?.name ?? '',
+              }
+            : {}),
+        }
+      : null;
     return {
       projectId: project.id,
       projectName: project.name,
@@ -1299,6 +1384,7 @@ export class AiTools {
         id: project.id,
         name: project.name,
         folder: project.folder,
+        ...(folderBrief ? { folderBrief } : {}),
         mode: project.mode,
         extraPrompt: project.extraPrompt ?? '',
         missing: resolved.missing,
@@ -1328,6 +1414,29 @@ export class AiTools {
           promptSetName: promptSet.name,
           positive: promptSet.positive,
           negative: promptSet.negative,
+          ...(character.profile
+            ? {
+                profile: {
+                  ...character.profile,
+                  ...(character.profile.preferredPresetId
+                    ? {
+                        preferredPresetName:
+                          library.presets.find(
+                            (item) => item.id === character.profile!.preferredPresetId,
+                          )?.name ?? '',
+                      }
+                    : {}),
+                  ...(character.profile.preferredEmotionSetId
+                    ? {
+                        preferredEmotionSetName:
+                          library.emotionSets.find(
+                            (item) => item.id === character.profile!.preferredEmotionSetId,
+                          )?.name ?? '',
+                      }
+                    : {}),
+                },
+              }
+            : {}),
         })),
         reference: resolved.reference
           ? {
@@ -1391,6 +1500,8 @@ export class AiTools {
           name: item.name,
           folder: item.folder,
           promptSets: item.promptSets.map((set) => ({ id: set.id, name: set.name })),
+          hasProfile: Boolean(item.profile),
+          ...(item.profile?.summary ? { summary: item.profile.summary } : {}),
         })),
       ),
       emotionSets: filterList(
@@ -1440,6 +1551,20 @@ export class AiTools {
           hasImage: Boolean(item.image),
         })),
       ),
+      folderBriefs: Object.entries(library.folderBriefs ?? {})
+        .filter(([folder, brief]) => {
+          if (folderFilter && folder.toLowerCase() !== folderFilter) return false;
+          if (!q) return true;
+          return `${folder} ${brief.summary ?? ''} ${brief.styleGuide ?? ''}`
+            .toLowerCase()
+            .includes(q);
+        })
+        .slice(0, args.limit)
+        .map(([folder, brief]) => ({
+          folder,
+          ...brief,
+          projectCount: library.projects.filter((project) => project.folder === folder).length,
+        })),
     };
     const data = args.section ? { [args.section]: all[args.section] } : all;
     return {
@@ -1669,41 +1794,61 @@ export class AiTools {
     const existing =
       (args.id && next.characters.find((item) => item.id === args.id)) ||
       next.characters.find((item) => item.name === args.name);
-    const incomingSets: CharacterPromptSet[] = args.promptSets.map((item) =>
+    const incomingSets: CharacterPromptSet[] | undefined = args.promptSets?.map((item) =>
       createPromptSet(item.name, {
         ...(item.id ? { id: item.id } : {}),
         positive: item.positive,
         negative: item.negative,
       }),
     );
+    if (!existing && !incomingSets?.length) {
+      throw new Error('새 캐릭터를 만들 때는 promptSets가 최소 1개 필요합니다.');
+    }
+
+    const mergeProfile = (current: CharacterProfile | undefined) => {
+      if (args.profile === undefined) return current;
+      if (args.profile === null) return undefined;
+      return cleanCharacterProfile({
+        ...(args.mode === 'replace' ? {} : current),
+        ...args.profile,
+        updatedAt: new Date().toISOString(),
+      });
+    };
 
     let characterId: string;
     let actionLabel: string;
     if (!existing) {
       const created = createCharacter(args.name, incomingSets);
       if (args.folder) created.folder = args.folder;
+      const profile = mergeProfile(undefined);
+      if (profile) created.profile = profile;
       next.characters.push(created);
       characterId = created.id;
       actionLabel = '추가했습니다';
     } else {
       existing.name = args.name;
       if (args.folder !== undefined) existing.folder = args.folder;
-      if (args.mode === 'replace') {
-        existing.promptSets = incomingSets;
-      } else {
-        for (const set of incomingSets) {
-          const match = existing.promptSets.find(
-            (item) => (set.id && item.id === set.id) || item.name === set.name,
-          );
-          if (match) {
-            match.name = set.name;
-            match.positive = set.positive;
-            match.negative = set.negative;
-          } else {
-            existing.promptSets.push(set);
+      if (incomingSets?.length) {
+        if (args.mode === 'replace') {
+          existing.promptSets = incomingSets;
+        } else {
+          for (const set of incomingSets) {
+            const match = existing.promptSets.find(
+              (item) => (set.id && item.id === set.id) || item.name === set.name,
+            );
+            if (match) {
+              match.name = set.name;
+              match.positive = set.positive;
+              match.negative = set.negative;
+            } else {
+              existing.promptSets.push(set);
+            }
           }
         }
       }
+      const nextProfile = mergeProfile(existing.profile);
+      if (nextProfile) existing.profile = nextProfile;
+      else delete existing.profile;
       characterId = existing.id;
       actionLabel = '수정했습니다';
     }
@@ -1716,8 +1861,53 @@ export class AiTools {
         characterId: saved.id,
         name: saved.name,
         promptSets: saved.promptSets.map((item) => ({ id: item.id, name: item.name })),
+        ...(saved.profile ? { profile: saved.profile } : {}),
       },
-      summary: `캐릭터 「${saved.name}」(프롬프트 세트 ${saved.promptSets.length}개)을(를) ${actionLabel}.`,
+      summary: `캐릭터 「${saved.name}」(프롬프트 세트 ${saved.promptSets.length}개${saved.profile ? ' · 시트 포함' : ''})을(를) ${actionLabel}.`,
+    };
+  }
+
+  private async upsertFolderBrief(args: z.infer<typeof upsertFolderBriefArgsSchema>) {
+    const before = structuredClone(await this.deps.library.readCurrent());
+    let next = structuredClone(before);
+    const folder = args.folder;
+    if (args.clear) {
+      next = setFolderBrief(next, folder, undefined);
+      await this.deps.library.save(next);
+      return {
+        beforeLibrary: before,
+        afterLibrary: next,
+        data: { folder, cleared: true },
+        summary: `폴더 「${folder}」 시리즈 시트를 비웠습니다.`,
+      };
+    }
+    const existing = next.folderBriefs?.[folder];
+    const merged = {
+      ...existing,
+      ...(args.summary !== undefined ? { summary: args.summary } : {}),
+      ...(args.styleGuide !== undefined ? { styleGuide: args.styleGuide } : {}),
+      ...(args.avoid !== undefined ? { avoid: args.avoid } : {}),
+      ...(args.preferredPresetId !== undefined
+        ? { preferredPresetId: args.preferredPresetId }
+        : {}),
+      ...(args.preferredEmotionSetId !== undefined
+        ? { preferredEmotionSetId: args.preferredEmotionSetId }
+        : {}),
+      ...(args.sourceCardName !== undefined ? { sourceCardName: args.sourceCardName } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    next = setFolderBrief(next, folder, merged);
+    await this.deps.library.save(next);
+    const saved = next.folderBriefs?.[folder];
+    return {
+      beforeLibrary: before,
+      afterLibrary: next,
+      data: {
+        folder,
+        brief: saved ?? null,
+        projectCount: next.projects.filter((project) => project.folder === folder).length,
+      },
+      summary: `폴더 「${folder}」 시리즈 시트를 저장했습니다.`,
     };
   }
 

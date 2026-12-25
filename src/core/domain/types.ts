@@ -93,11 +93,47 @@ export type CharacterPromptSet = {
   negative: string;
 };
 
+export type CharacterProfile = {
+  /** 한 줄 역할·성격 요약 */
+  summary?: string;
+  /** 외형·의상·소품 핵심 포인트 */
+  appearance?: string;
+  /** 성격·표정·연출 톤 */
+  personality?: string;
+  /** 금지 요소·주의 사항 */
+  styleNotes?: string;
+  /** 기본 권장 생성 설정 ID */
+  preferredPresetId?: string;
+  /** 기본 권장 씬 모음 ID */
+  preferredEmotionSetId?: string;
+  /** 참고한 원본 Risu 카드 이름 */
+  sourceCardName?: string;
+  updatedAt?: string;
+};
+
+export type FolderBrief = {
+  /** 시리즈·세계관 요약 */
+  summary?: string;
+  /** 공통 화풍·분위기·색감 규칙 */
+  styleGuide?: string;
+  /** 공통 금지 요소·주의 사항 */
+  avoid?: string;
+  /** 시리즈 기본 권장 생성 설정 ID */
+  preferredPresetId?: string;
+  /** 시리즈 기본 권장 씬 모음 ID */
+  preferredEmotionSetId?: string;
+  /** 참고한 원본 Risu 카드 이름 */
+  sourceCardName?: string;
+  updatedAt?: string;
+};
+
 export type Character = {
   id: string;
   name: string;
   folder?: FolderName;
   promptSets: CharacterPromptSet[];
+  /** 로어북·카드 분석 결과와 권장 구성을 보관하는 캐릭터 시트 */
+  profile?: CharacterProfile;
   createdAt: string;
 };
 
@@ -619,6 +655,8 @@ export type Library = {
   lastProjectId?: string;
   /** `목록/폴더 이름` → 색. 폴더는 항목의 `folder`로만 있어 색만 따로 둔다. */
   folderColors?: Record<string, FolderColor>;
+  /** 작업 폴더 이름(예: 라피스) → 시리즈 공통 시트 */
+  folderBriefs?: Record<string, FolderBrief>;
 };
 
 export type FolderColor =

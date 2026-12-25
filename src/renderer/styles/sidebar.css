@@ -200,8 +200,14 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-a33);
 }
+.list-folder-head-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .list-folder-toggle {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -210,6 +216,22 @@
   background: transparent;
   color: var(--accent-text);
   text-align: left;
+}
+.folder-brief-pill {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  margin-right: 4px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.folder-brief-pill:hover {
+  border-color: var(--accent);
 }
 .list-folder-toggle:hover:not(:disabled) {
   border-color: transparent;

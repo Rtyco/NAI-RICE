@@ -103,11 +103,41 @@ const promptSetSchema = z.object({
   negative: z.string(),
 });
 
+const optionalTrimmedString = z
+  .string()
+  .transform((value) => value.trim() || undefined)
+  .optional();
+
+export const characterProfileSchema = z
+  .object({
+    summary: optionalTrimmedString,
+    appearance: optionalTrimmedString,
+    personality: optionalTrimmedString,
+    styleNotes: optionalTrimmedString,
+    preferredPresetId: optionalTrimmedString,
+    preferredEmotionSetId: optionalTrimmedString,
+    sourceCardName: optionalTrimmedString,
+    updatedAt: z.string().optional(),
+  })
+  .optional()
+  .catch(undefined);
+
+export const folderBriefSchema = z.object({
+  summary: optionalTrimmedString,
+  styleGuide: optionalTrimmedString,
+  avoid: optionalTrimmedString,
+  preferredPresetId: optionalTrimmedString,
+  preferredEmotionSetId: optionalTrimmedString,
+  sourceCardName: optionalTrimmedString,
+  updatedAt: z.string().optional(),
+});
+
 export const characterSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   folder: folderSchema,
   promptSets: z.array(promptSetSchema).min(1),
+  profile: characterProfileSchema,
   createdAt: z.string(),
 });
 
@@ -774,6 +804,7 @@ export const librarySchema = z.object({
     )
     .optional()
     .catch(undefined),
+  folderBriefs: z.record(z.string(), folderBriefSchema).optional().catch(undefined),
 });
 
 export const generationKindSchema = z.enum(['inpaint', 'txt2img', 'img2img', 'augment']);

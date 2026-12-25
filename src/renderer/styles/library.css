@@ -117,6 +117,41 @@
   gap: 6px;
   margin-bottom: 6px;
 }
+.brief-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.brief-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.brief-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-0);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.brief-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.brief-footer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.brief-footer-row .field {
+  flex: 1;
+  min-width: 0;
+}
 .inline-name {
   width: 240px;
   font-weight: 650;

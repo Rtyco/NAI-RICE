@@ -1,4 +1,4 @@
-import type { FolderColor, Library } from '../domain/types';
+import type { CharacterProfile, FolderBrief, FolderColor, Library } from '../domain/types';
 import { moveItems, uniqueName } from './mutations';
 
 export type FolderCollection =
@@ -27,6 +27,61 @@ export const FOLDER_COLORS: FolderColor[] = [
 /** 접힘(화면 상태)과 색(`Library.folderColors`)이 같은 키를 쓴다. */
 export function folderKey(scope: string, name: string): string {
   return `${scope}/${name}`;
+}
+
+export function cleanCharacterProfile(
+  profile: CharacterProfile | undefined,
+): CharacterProfile | undefined {
+  if (!profile) return undefined;
+  const cleaned: CharacterProfile = {
+    ...(profile.summary?.trim() ? { summary: profile.summary.trim() } : {}),
+    ...(profile.appearance?.trim() ? { appearance: profile.appearance.trim() } : {}),
+    ...(profile.personality?.trim() ? { personality: profile.personality.trim() } : {}),
+    ...(profile.styleNotes?.trim() ? { styleNotes: profile.styleNotes.trim() } : {}),
+    ...(profile.preferredPresetId?.trim()
+      ? { preferredPresetId: profile.preferredPresetId.trim() }
+      : {}),
+    ...(profile.preferredEmotionSetId?.trim()
+      ? { preferredEmotionSetId: profile.preferredEmotionSetId.trim() }
+      : {}),
+    ...(profile.sourceCardName?.trim() ? { sourceCardName: profile.sourceCardName.trim() } : {}),
+  };
+  if (!Object.keys(cleaned).length) return undefined;
+  return { ...cleaned, updatedAt: profile.updatedAt ?? new Date().toISOString() };
+}
+
+export function cleanFolderBrief(brief: FolderBrief | undefined): FolderBrief | undefined {
+  if (!brief) return undefined;
+  const cleaned: FolderBrief = {
+    ...(brief.summary?.trim() ? { summary: brief.summary.trim() } : {}),
+    ...(brief.styleGuide?.trim() ? { styleGuide: brief.styleGuide.trim() } : {}),
+    ...(brief.avoid?.trim() ? { avoid: brief.avoid.trim() } : {}),
+    ...(brief.preferredPresetId?.trim()
+      ? { preferredPresetId: brief.preferredPresetId.trim() }
+      : {}),
+    ...(brief.preferredEmotionSetId?.trim()
+      ? { preferredEmotionSetId: brief.preferredEmotionSetId.trim() }
+      : {}),
+    ...(brief.sourceCardName?.trim() ? { sourceCardName: brief.sourceCardName.trim() } : {}),
+  };
+  if (!Object.keys(cleaned).length) return undefined;
+  return { ...cleaned, updatedAt: brief.updatedAt ?? new Date().toISOString() };
+}
+
+export function setFolderBrief(
+  library: Library,
+  folderName: string,
+  brief: FolderBrief | undefined,
+): Library {
+  const key = folderName.trim();
+  if (!key) return library;
+  const cleaned = cleanFolderBrief(brief);
+  const briefs = { ...library.folderBriefs };
+  if (cleaned) briefs[key] = cleaned;
+  else delete briefs[key];
+  const next: Library = { ...library, folderBriefs: briefs };
+  if (!Object.keys(briefs).length) delete next.folderBriefs;
+  return next;
 }
 
 export function setFolderColor(
@@ -144,7 +199,14 @@ export function renameFolder(
     .filter((item) => item.folder === from)
     .map((item) => item.id);
   const color = library.folderColors?.[folderKey(key, from)];
-  const renamed = setFolderColor(setFolder(library, key, ids, name), key, from, undefined);
+  const brief = key === 'projects' ? library.folderBriefs?.[from] : undefined;
+  let renamed = setFolderColor(setFolder(library, key, ids, name), key, from, undefined);
+  if (key === 'projects' && brief) {
+    renamed = setFolderBrief(renamed, from, undefined);
+    if (!renamed.folderBriefs?.[name]) {
+      renamed = setFolderBrief(renamed, name, brief);
+    }
+  }
   // 이미 있는 폴더와 합치면 그 폴더의 색을 남긴다.
   return renamed.folderColors?.[folderKey(key, name)]
     ? renamed
@@ -155,7 +217,9 @@ export function ungroupFolder(library: Library, key: FolderCollection, name: str
   const ids = list(library, key)
     .filter((item) => item.folder === name)
     .map((item) => item.id);
-  return setFolderColor(setFolder(library, key, ids, undefined), key, name, undefined);
+  let next = setFolderColor(setFolder(library, key, ids, undefined), key, name, undefined);
+  if (key === 'projects') next = setFolderBrief(next, name, undefined);
+  return next;
 }
 
 export function moveIntoFolder(

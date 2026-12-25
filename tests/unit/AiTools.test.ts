@@ -309,7 +309,7 @@ describe('AiTools', () => {
   it('도구 카탈로그와 읽기 전용 도구 테스트 실행기를 안전하게 제공한다', async () => {
     const fixture = await makeFixture();
     const catalog = fixture.tools.getToolCatalog();
-    expect(catalog.length).toBe(17);
+    expect(catalog.length).toBe(18);
     expect(catalog.filter((tool) => tool.readOnly).length).toBe(6);
 
     const res = await fixture.tools.testReadOnlyTool('list_projects', {});
@@ -474,5 +474,99 @@ describe('AiTools', () => {
       conflictMode: 'rename',
     });
     expect((renamed.data as { assetName: string }).assetName).toBe('Blush_2');
+  });
+
+  it('캐릭터 시트(profile)와 작업 폴더 시리즈 시트(upsert_folder_brief)가 get_project · list_library에 단일 원본으로 연동된다', async () => {
+    const fixture = await makeFixture((lib) => {
+      lib.projects[0].folder = '라피스';
+    });
+    const presetId = fixture.getLibrary().presets[0].id;
+    const emotionSetId = fixture.getLibrary().emotionSets[0].id;
+
+    // 1. 캐릭터 + 시트 생성
+    const createdChar = await fixture.tools.callTool('upsert_character', {
+      name: '리나',
+      folder: '라피스',
+      promptSets: [{ name: '기본', positive: '1girl, navy hair, aqua eyes', negative: '' }],
+      profile: {
+        summary: '차분한 마린 콘셉트 아이돌',
+        appearance: '남색 업두 머리, 청록색 눈, 닻 장식 목걸이',
+        personality: '부드럽게 웃지만 칭찬받으면 쉽게 당황함',
+        preferredPresetId: presetId,
+        preferredEmotionSetId: emotionSetId,
+        sourceCardName: 'luna_lapis.charx',
+      },
+    });
+    expect(createdChar.isError).toBeUndefined();
+    const charId = (createdChar.data as { characterId: string }).characterId;
+
+    // promptSets 없이 profile만 부분 갱신 가능
+    const updatedProfile = await fixture.tools.callTool('upsert_character', {
+      id: charId,
+      name: '리나',
+      profile: { styleNotes: '과한 웃음 대신 수줍은 표정 위주' },
+    });
+    expect(updatedProfile.isError).toBeUndefined();
+    expect(fixture.getLibrary().characters[0].promptSets).toHaveLength(1);
+    expect(fixture.getLibrary().characters[0].profile?.summary).toBe('차분한 마린 콘셉트 아이돌');
+    expect(fixture.getLibrary().characters[0].profile?.styleNotes).toBe(
+      '과한 웃음 대신 수줍은 표정 위주',
+    );
+
+    // 작업에 캐릭터 연결
+    await fixture.tools.callTool('update_project', {
+      projectId: fixture.project.id,
+      characterIds: [charId],
+    });
+
+    // 2. 시리즈 시트 저장
+    const savedBrief = await fixture.tools.callTool('upsert_folder_brief', {
+      folder: '라피스',
+      summary: '아이돌 유닛 루나 라피스 세계관',
+      styleGuide: '청록/골드 무대 조명, 선명한 물광 채색',
+      avoid: '어두운 호러 분위기 금지',
+      preferredPresetId: presetId,
+      preferredEmotionSetId: emotionSetId,
+    });
+    expect(savedBrief.isError).toBeUndefined();
+
+    // 3. get_project · list_library에서 한 번에 조회
+    const proj = await fixture.tools.callTool('get_project', { projectId: fixture.project.id });
+    const projData = proj.data as {
+      folderBrief?: { summary?: string; preferredPresetName?: string };
+      characters: Array<{
+        profile?: { summary?: string; styleNotes?: string; preferredEmotionSetName?: string };
+      }>;
+    };
+    expect(projData.folderBrief?.summary).toBe('아이돌 유닛 루나 라피스 세계관');
+    expect(projData.folderBrief?.preferredPresetName).toBe(fixture.getLibrary().presets[0].name);
+    expect(projData.characters[0].profile?.summary).toBe('차분한 마린 콘셉트 아이돌');
+    expect(projData.characters[0].profile?.styleNotes).toBe('과한 웃음 대신 수줍은 표정 위주');
+    expect(projData.characters[0].profile?.preferredEmotionSetName).toBe(
+      fixture.getLibrary().emotionSets[0].name,
+    );
+
+    const briefs = await fixture.tools.callTool('list_library', { section: 'folderBriefs' });
+    const listData = briefs.data as {
+      folderBriefs: Array<{ folder: string; projectCount: number; summary?: string }>;
+    };
+    expect(listData.folderBriefs).toHaveLength(1);
+    expect(listData.folderBriefs[0]).toMatchObject({
+      folder: '라피스',
+      projectCount: 1,
+      summary: '아이돌 유닛 루나 라피스 세계관',
+    });
+
+    // 4. 시리즈 시트 삭제 및 실행 취소
+    const cleared = await fixture.tools.callTool('upsert_folder_brief', {
+      folder: '라피스',
+      clear: true,
+    });
+    expect(cleared.isError).toBeUndefined();
+    expect(fixture.getLibrary().folderBriefs).toBeUndefined();
+    await fixture.tools.undoActivity(cleared.activity.id);
+    expect(fixture.getLibrary().folderBriefs?.['라피스']?.summary).toBe(
+      '아이돌 유닛 루나 라피스 세계관',
+    );
   });
 });

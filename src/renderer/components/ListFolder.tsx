@@ -57,6 +57,9 @@ export function ListFolder(props: {
   onPickAll: () => void;
   /** 작업 폴더만 */
   onBatchGenerate?: () => void;
+  /** 작업 폴더 시리즈 시트 */
+  hasBrief?: boolean;
+  onEditBrief?: () => void;
   startDrag: () => DragPayload;
   endDrag: () => void;
   onDrop: (payload: DragPayload) => void;
@@ -97,6 +100,15 @@ export function ListFolder(props: {
                     label: '폴더 내 작업 일괄 생성',
                     accessKey: 'B',
                     onSelect: props.onBatchGenerate,
+                  },
+                ]
+              : []),
+            ...(props.onEditBrief
+              ? [
+                  {
+                    label: '시리즈 시트',
+                    accessKey: 'S',
+                    onSelect: props.onEditBrief,
                   },
                 ]
               : []),
@@ -147,17 +159,29 @@ export function ListFolder(props: {
             />
           </span>
         ) : (
-          <button
-            className="list-folder-toggle"
-            aria-expanded={!folded}
-            onClick={toggle}
-            onDoubleClick={() => props.setRenaming(true)}
-          >
-            <Icon name="chevron" size={12} className="section-chevron" />
-            <Icon name="folder" size={15} className="folder-icon" />
-            <b>{props.name}</b>
-            <span className="count">{props.count}</span>
-          </button>
+          <div className="list-folder-head-row">
+            <button
+              className="list-folder-toggle"
+              aria-expanded={!folded}
+              onClick={toggle}
+              onDoubleClick={() => props.setRenaming(true)}
+            >
+              <Icon name="chevron" size={12} className="section-chevron" />
+              <Icon name="folder" size={15} className="folder-icon" />
+              <b>{props.name}</b>
+              <span className="count">{props.count}</span>
+            </button>
+            {props.hasBrief && props.onEditBrief && (
+              <button
+                type="button"
+                className="folder-brief-pill"
+                title="시리즈 시트"
+                onClick={props.onEditBrief}
+              >
+                시트
+              </button>
+            )}
+          </div>
         )}
       </div>
       {!folded && <div className="list-folder-body">{props.children}</div>}

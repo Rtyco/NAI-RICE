@@ -48,6 +48,7 @@ import {
 } from '../store';
 import { Modal } from './Dialogs';
 import { openDialog } from './dialogStack';
+import { FolderBriefDialog } from './FolderBriefDialog';
 import { Icon, type IconName } from './Icon';
 import { useBoxSelection } from './useBoxSelection';
 import { dragPayload } from './listDrag';
@@ -262,6 +263,7 @@ function SectionTitle(props: {
 
 export function Sidebar() {
   const projects = useStore((state) => state.library!.projects);
+  const folderBriefs = useStore((state) => state.library!.folderBriefs);
   const avatars = useProjectInfo(projectAvatarUrl);
   const subtitles = useProjectInfo(projectSubtitle);
   const counts = useStore(
@@ -515,6 +517,12 @@ export function Sidebar() {
                       onPickAll={() => selection.selectAll(row.items.map((item) => item.id))}
                       onBatchGenerate={() =>
                         void generateProjects(row.items.map((item) => item.id))
+                      }
+                      hasBrief={Boolean(folderBriefs?.[row.name])}
+                      onEditBrief={() =>
+                        void openDialog((close) => (
+                          <FolderBriefDialog folderName={row.name} close={close} />
+                        ))
                       }
                       startDrag={() => {
                         const ids = row.items.map((item) => item.id);

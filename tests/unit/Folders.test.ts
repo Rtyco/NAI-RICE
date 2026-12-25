@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createCharacter, createDefaultLibrary } from '../../src/core/model/defaults';
+import {
+  createCharacter,
+  createDefaultLibrary,
+  createProject,
+} from '../../src/core/model/defaults';
 import {
   groupIntoFolder,
   listRows,
@@ -7,6 +11,7 @@ import {
   moveNextTo,
   newFolderName,
   renameFolder,
+  setFolderBrief,
   setFolderColor,
   ungroupFolder,
 } from '../../src/core/model/folders';
@@ -116,5 +121,25 @@ describe('folders', () => {
       folderColors: { 'characters/F': 'gold' },
     });
     expect(parsed.folderColors).toBeUndefined();
+  });
+
+  it('작업 폴더 시리즈 시트는 폴더 이름을 바꾸면 따라가고 폴더를 풀면 지워진다', () => {
+    const base = createDefaultLibrary();
+    const project = createProject('리나', {
+      presetId: base.presets[0].id,
+      emotionSetId: base.emotionSets[0].id,
+      referenceId: '',
+    });
+    project.folder = '라피스';
+    let library = { ...base, projects: [project] };
+    library = setFolderBrief(library, '라피스', { summary: '아이돌 시리즈' });
+    expect(library.folderBriefs?.['라피스']?.summary).toBe('아이돌 시리즈');
+
+    const renamed = renameFolder(library, 'projects', '라피스', '루나 라피스');
+    expect(renamed.folderBriefs?.['라피스']).toBeUndefined();
+    expect(renamed.folderBriefs?.['루나 라피스']?.summary).toBe('아이돌 시리즈');
+
+    const ungrouped = ungroupFolder(renamed, 'projects', '루나 라피스');
+    expect(ungrouped.folderBriefs).toBeUndefined();
   });
 });
