@@ -62,6 +62,8 @@ const REQUEST_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 15_000;
 const ANTHROPIC_CACHE_TTL_SEC = 300;
 const IMAGE_TOKENS_ESTIMATE = 420;
+const MAX_MODEL_META_CACHE = 200;
+const MAX_RECENT_IMAGE_TURNS = 2;
 
 export const ASK_PLAN_TOOL_DEFINITION: McpToolDefinition = {
   name: 'ask_plan',
@@ -707,6 +709,38 @@ export class AiAgentService {
     planId: string;
     resolve: (response: AgentPlanResponse) => void;
   };
+  private cacheModelMeta(
+    id: string,
+    meta: { contextWindow?: number; pricing?: AgentCustomPricing },
+  ): void {
+    this.modelMetaCache.delete(id);
+    this.modelMetaCache.set(id, meta);
+    while (this.modelMetaCache.size > MAX_MODEL_META_CACHE) {
+      const oldest = this.modelMetaCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.modelMetaCache.delete(oldest);
+    }
+  }
+
+  /** 오래된 턴의 인라인 base64 이미지를 RAM에서 정리해 힙·전송 페이로드 비대화를 막는다. */
+  private trimOldConversationImages(): void {
+    let kept = 0;
+    for (let i = this.conversation.length - 1; i >= 0; i -= 1) {
+      const turn = this.conversation[i];
+      if (turn.role !== 'user' || !turn.images?.length) continue;
+      kept += 1;
+      if (kept > MAX_RECENT_IMAGE_TURNS) {
+        const count = turn.images.length;
+        const note = `[이전 이미지 ${count}장은 메모리 절약을 위해 정리됨]`;
+        this.conversation[i] = {
+          ...turn,
+          text: turn.text.includes(note) ? turn.text : `${turn.text}\n${note}`.trim(),
+          images: undefined,
+        };
+      }
+    }
+  }
+
   private vertexTokenCache?: {
     clientEmail: string;
     accessToken: string;
@@ -1806,7 +1840,7 @@ export class AiAgentService {
                   }
                 : undefined;
             if (contextWindow || pricing) {
-              this.modelMetaCache.set(id, { contextWindow, pricing });
+              this.cacheModelMeta(id, { contextWindow, pricing });
             }
             const opt: AgentModelOption = {
               id,
@@ -1862,7 +1896,7 @@ export class AiAgentService {
                 : undefined;
             if (contextWindow) {
               const existing = this.modelMetaCache.get(id);
-              this.modelMetaCache.set(id, { ...existing, contextWindow });
+              this.cacheModelMeta(id, { ...existing, contextWindow });
             }
             return {
               id,
@@ -2475,6 +2509,7 @@ export class AiAgentService {
             text: `방금 조회한 생성 결과 썸네일 ${collectedImages.length}장입니다. 참고하여 이어서 답변하십시오.`,
             images: collectedImages,
           });
+          this.trimOldConversationImages();
         }
 
         if (step === agent.maxSteps - 1 && !controller.signal.aborted) {

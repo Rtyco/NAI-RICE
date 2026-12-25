@@ -171,9 +171,12 @@ export class AccountService {
     return state;
   }
 
+  private refreshTimer?: ReturnType<typeof setInterval>;
+
   /** 생성하지 않을 때도 V5 할당량 회복이 보이도록. 창이 보일 때만. */
   startAutoRefresh(isVisible: () => boolean): void {
-    setInterval(() => {
+    this.stopAutoRefresh();
+    this.refreshTimer = setInterval(() => {
       if (!isVisible()) return;
       const all = this.ticks++ % OTHERS_EVERY === 0;
       void this.load()
@@ -186,5 +189,12 @@ export class AccountService {
         })
         .catch(() => undefined);
     }, ACCOUNT_REFRESH_MS);
+    this.refreshTimer.unref?.();
+  }
+
+  stopAutoRefresh(): void {
+    if (!this.refreshTimer) return;
+    clearInterval(this.refreshTimer);
+    this.refreshTimer = undefined;
   }
 }

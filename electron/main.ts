@@ -269,10 +269,19 @@ app
     rememberZoom(app.getPath('userData'));
     createWindow(APP_NAME, moduleDirectory);
     services.account.startAutoRefresh(anyWindowVisible);
-    app.on('before-quit', () => {
+    let flushingQuit = false;
+    app.on('before-quit', (event) => {
+      services.account.stopAutoRefresh();
       services.aiAgent.stop();
       void services.mcp.stop();
       void services.workspaceLock.release();
+      if (!flushingQuit && services.risu.hasPendingWrite()) {
+        event.preventDefault();
+        flushingQuit = true;
+        void services.risu.flush().finally(() => app.quit());
+      } else {
+        void services.risu.flush();
+      }
     });
     void cleanUpLeftovers(services);
     app.on('activate', () => {

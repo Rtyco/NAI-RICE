@@ -40,6 +40,9 @@ import type { ExportSource, FileDialogs } from './ports';
 const MAX_CHARX_ENTRIES = 4000;
 const MAX_CHARX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
 const MAX_STORED_CARDS = 60;
+const MAX_IN_MEMORY_SESSIONS_WITHOUT_DISK = 4;
+const MAX_THUMB_CACHE = 120;
+const PERSIST_DEBOUNCE_MS = 450;
 const CARD_ID_RE = /^[a-z0-9-]+$/i;
 
 type StoredRisuCardEntry = {
@@ -122,6 +125,8 @@ export class RisuWorkspace {
   private readonly sessions = new Map<string, ActiveRisuSession>();
   private index: StoredRisuIndex = { schemaVersion: 1, cards: [] };
   private persistChain: Promise<void> = Promise.resolve();
+  private persistTimer?: ReturnType<typeof setTimeout>;
+  private dirtyPersistSessionId?: string;
   private initialized = false;
 
   constructor(
@@ -210,9 +215,101 @@ export class RisuWorkspace {
       }));
   }
 
-  private syncIndexAndPersist(session?: ActiveRisuSession): void {
+  cachedSessionCount(): number {
+    return this.sessions.size;
+  }
+
+  hasPendingWrite(): boolean {
+    return Boolean(this.persistTimer || this.dirtyPersistSessionId);
+  }
+
+  private releaseSessionMemory(session: ActiveRisuSession): void {
+    this.sessions.delete(session.sessionId);
+    session.originalZipEntries.clear();
+    session.assetBytes.clear();
+    session.removedZipPaths.clear();
+    session.thumbCache.clear();
+  }
+
+  private clearPersistTimer(): void {
+    if (!this.persistTimer) return;
+    clearTimeout(this.persistTimer);
+    this.persistTimer = undefined;
+  }
+
+  private enqueueDiskPersist(session?: ActiveRisuSession, evictedIds: string[] = []): void {
+    const dir = this.options?.cardsDir;
+    if (!dir) return;
+    const indexSnapshot = JSON.stringify(this.index, null, 2);
+    const idxPath = this.indexFilePath();
+    const evictedPaths = evictedIds.map((id) => this.cardFilePath(id));
+    if (session) {
+      const snapshotBytes = this.buildCharxBytes(session);
+      const cardPath = this.cardFilePath(session.sessionId);
+      if (this.dirtyPersistSessionId === session.sessionId) {
+        this.dirtyPersistSessionId = undefined;
+      }
+      this.persistChain = this.persistChain
+        .then(async () => {
+          await atomicWrite(cardPath, snapshotBytes);
+          await atomicWrite(idxPath, indexSnapshot);
+          for (const stalePath of evictedPaths) {
+            await fs.rm(stalePath, { force: true }).catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
+    this.persistChain = this.persistChain
+      .then(async () => {
+        await atomicWrite(idxPath, indexSnapshot);
+        for (const stalePath of evictedPaths) {
+          await fs.rm(stalePath, { force: true }).catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  /** 대기 중인 디바운스 저장을 즉시 기록하고 진행 중인 디스크 쓰기가 끝날 때까지 기다린다. */
+  async flush(): Promise<void> {
+    this.clearPersistTimer();
+    if (this.dirtyPersistSessionId && this.session?.sessionId === this.dirtyPersistSessionId) {
+      this.enqueueDiskPersist(this.session);
+    } else {
+      this.dirtyPersistSessionId = undefined;
+    }
+    await this.persistChain;
+  }
+
+  private activateSession(next: ActiveRisuSession): void {
+    const previous = this.session;
+    if (previous && previous.sessionId !== next.sessionId) {
+      this.clearPersistTimer();
+      if (this.options?.cardsDir) {
+        if (this.dirtyPersistSessionId === previous.sessionId) {
+          this.enqueueDiskPersist(previous);
+        }
+        // 디스크 영구 저장소가 있으면 비활성 카드의 바이너리 버퍼를 RAM에서 즉시 해제한다.
+        this.releaseSessionMemory(previous);
+      } else {
+        while (this.sessions.size >= MAX_IN_MEMORY_SESSIONS_WITHOUT_DISK) {
+          const oldest = this.sessions.keys().next().value;
+          if (!oldest) break;
+          const stale = this.sessions.get(oldest);
+          if (stale) this.releaseSessionMemory(stale);
+          else this.sessions.delete(oldest);
+        }
+      }
+    }
+    this.session = next;
+    this.sessions.delete(next.sessionId);
+    this.sessions.set(next.sessionId, next);
+  }
+
+  private syncIndexAndPersist(session?: ActiveRisuSession, immediate = false): void {
     if (session) {
       session.updatedAt = new Date().toISOString();
+      this.sessions.delete(session.sessionId);
       this.sessions.set(session.sessionId, session);
       const entry = this.toIndexEntry(session);
       const next = [entry, ...this.index.cards.filter((item) => item.id !== entry.id)].sort(
@@ -221,38 +318,40 @@ export class RisuWorkspace {
       const evicted = next.slice(MAX_STORED_CARDS);
       this.index.cards = next.slice(0, MAX_STORED_CARDS);
       this.index.activeId = session.sessionId;
-      for (const stale of evicted) this.sessions.delete(stale.id);
+      for (const stale of evicted) {
+        const cached = this.sessions.get(stale.id);
+        if (cached) this.releaseSessionMemory(cached);
+        else this.sessions.delete(stale.id);
+      }
 
       if (this.options?.cardsDir) {
-        const snapshotBytes = this.buildCharxBytes(session);
-        const indexSnapshot = JSON.stringify(this.index, null, 2);
-        const cardPath = this.cardFilePath(session.sessionId);
-        const evictedPaths = evicted.map((stale) => this.cardFilePath(stale.id));
-        const idxPath = this.indexFilePath();
-        this.persistChain = this.persistChain
-          .then(async () => {
-            await atomicWrite(cardPath, snapshotBytes);
-            await atomicWrite(idxPath, indexSnapshot);
-            for (const stalePath of evictedPaths) {
-              await fs.rm(stalePath, { force: true }).catch(() => undefined);
+        const evictedIds = evicted.map((stale) => stale.id);
+        this.clearPersistTimer();
+        if (immediate || evictedIds.length > 0) {
+          this.enqueueDiskPersist(session, evictedIds);
+        } else {
+          this.dirtyPersistSessionId = session.sessionId;
+          this.persistTimer = setTimeout(() => {
+            this.persistTimer = undefined;
+            if (this.session && this.dirtyPersistSessionId === this.session.sessionId) {
+              this.enqueueDiskPersist(this.session);
             }
-          })
-          .catch(() => undefined);
+          }, PERSIST_DEBOUNCE_MS);
+          this.persistTimer.unref?.();
+        }
       }
     } else {
+      this.clearPersistTimer();
+      this.dirtyPersistSessionId = undefined;
       this.index.activeId = undefined;
       if (this.options?.cardsDir) {
-        const indexSnapshot = JSON.stringify(this.index, null, 2);
-        const idxPath = this.indexFilePath();
-        this.persistChain = this.persistChain
-          .then(() => atomicWrite(idxPath, indexSnapshot))
-          .catch(() => undefined);
+        this.enqueueDiskPersist(undefined);
       }
     }
   }
 
-  private emit(persist = true): void {
-    if (persist) this.syncIndexAndPersist(this.session);
+  private emit(persist = true, immediate = false): void {
+    if (persist) this.syncIndexAndPersist(this.session, immediate);
     this.onChanged?.(this.getSummary());
     this.options?.onListChanged?.(this.listCards());
   }
@@ -267,23 +366,30 @@ export class RisuWorkspace {
   }
 
   close(): void {
+    const previous = this.session;
+    this.clearPersistTimer();
+    if (previous && this.options?.cardsDir) {
+      if (this.dirtyPersistSessionId === previous.sessionId) {
+        this.enqueueDiskPersist(previous);
+      }
+      this.releaseSessionMemory(previous);
+    }
     this.session = undefined;
-    this.emit(true);
+    this.emit(true, true);
   }
 
   async selectCard(id: string): Promise<RisuCardSummary> {
-    await this.persistChain;
+    await this.flush();
+    if (this.session?.sessionId === id) {
+      return this.toSummary(this.session);
+    }
     const cached = this.sessions.get(id);
     if (cached) {
-      this.session = cached;
+      this.activateSession(cached);
       this.index.activeId = cached.sessionId;
       this.emit(false);
       if (this.options?.cardsDir) {
-        const indexSnapshot = JSON.stringify(this.index, null, 2);
-        const idxPath = this.indexFilePath();
-        this.persistChain = this.persistChain
-          .then(() => atomicWrite(idxPath, indexSnapshot))
-          .catch(() => undefined);
+        this.enqueueDiskPersist(undefined);
         await this.persistChain;
       }
       return this.toSummary(cached);
@@ -301,15 +407,10 @@ export class RisuWorkspace {
       updatedAt: meta.updatedAt,
       source: meta.source,
     });
-    this.session = loaded;
-    this.sessions.set(loaded.sessionId, loaded);
+    this.activateSession(loaded);
     this.index.activeId = loaded.sessionId;
     this.emit(false);
-    const indexSnapshot = JSON.stringify(this.index, null, 2);
-    const idxPath = this.indexFilePath();
-    this.persistChain = this.persistChain
-      .then(() => atomicWrite(idxPath, indexSnapshot))
-      .catch(() => undefined);
+    this.enqueueDiskPersist(undefined);
     await this.persistChain;
     return this.toSummary(loaded);
   }
@@ -317,8 +418,14 @@ export class RisuWorkspace {
   async deleteCard(
     id: string,
   ): Promise<{ summary: RisuCardSummary | null; cards: RisuCardListItem[] }> {
-    await this.persistChain;
-    this.sessions.delete(id);
+    if (this.dirtyPersistSessionId === id) {
+      this.clearPersistTimer();
+      this.dirtyPersistSessionId = undefined;
+    }
+    await this.flush();
+    const cached = this.sessions.get(id);
+    if (cached) this.releaseSessionMemory(cached);
+    else this.sessions.delete(id);
     this.index.cards = this.index.cards.filter((item) => item.id !== id);
     if (this.options?.cardsDir && CARD_ID_RE.test(id)) {
       await fs.rm(this.cardFilePath(id), { force: true }).catch(() => undefined);
@@ -330,7 +437,7 @@ export class RisuWorkspace {
         await this.selectCard(next.id).catch(() => undefined);
       } else {
         this.index.activeId = undefined;
-        this.emit(true);
+        this.emit(true, true);
       }
     } else {
       if (this.options?.cardsDir) {
@@ -346,7 +453,7 @@ export class RisuWorkspace {
   createNew(name = '새 Risu 캐릭터'): RisuCardSummary {
     const rawCardJson = createBlankCardJson(name.trim() || '새 Risu 캐릭터');
     const extracted = extractRisuDocument(rawCardJson);
-    this.session = {
+    const session: ActiveRisuSession = {
       sessionId: randomUUID(),
       sourceName: `${sanitizeFilenameStem(extracted.fields.name)}.charx`,
       format: 'new',
@@ -363,8 +470,9 @@ export class RisuWorkspace {
       removedZipPaths: new Set(),
       thumbCache: new Map(),
     };
-    this.emit();
-    return this.toSummary(this.session);
+    this.activateSession(session);
+    this.emit(true, true);
+    return this.toSummary(session);
   }
 
   createFromDraft(draft: {
@@ -419,8 +527,8 @@ export class RisuWorkspace {
       removedZipPaths: new Set(),
       thumbCache: new Map(),
     };
-    this.session = session;
-    this.emit();
+    this.activateSession(session);
+    this.emit(true, true);
     return this.toSummary(session);
   }
 
@@ -443,8 +551,8 @@ export class RisuWorkspace {
 
   openFromBytes(filename: string, bytes: Uint8Array, sourcePath?: string): RisuCardSummary {
     const session = this.parseBytesToSession(filename, bytes, sourcePath);
-    this.session = session;
-    this.emit();
+    this.activateSession(session);
+    this.emit(true, true);
     return this.toSummary(session);
   }
 
@@ -683,6 +791,10 @@ export class RisuWorkspace {
         .webp({ quality: 75 })
         .toBuffer();
       const dataUrl = `data:image/webp;base64,${thumb.toString('base64')}`;
+      if (session.thumbCache.size >= MAX_THUMB_CACHE) {
+        const oldest = session.thumbCache.keys().next().value;
+        if (oldest !== undefined) session.thumbCache.delete(oldest);
+      }
       session.thumbCache.set(assetId, dataUrl);
       return dataUrl;
     } catch {

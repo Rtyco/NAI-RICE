@@ -180,7 +180,7 @@ export type AiToolsDeps = {
 };
 
 const MAX_ACTIVITIES = 100;
-const MAX_SNAPSHOTS = 25;
+const MAX_SNAPSHOTS = 15;
 const SUMMARY_TEXT_LIMIT = 4000;
 const MAX_EXTERNAL_IMAGE_BYTES = 32 * 1024 * 1024;
 const ALLOWED_IMAGE_FORMATS = new Set(['png', 'jpeg', 'webp', 'avif', 'gif']);

@@ -301,4 +301,56 @@ describe('RisuWorkspace lossless editor & scene asset packager', () => {
     expect(afterDelete.summary?.sessionId).toBe(cardB.sessionId);
     expect(afterDelete.summary?.fields.name).toBe('세라');
   });
+
+  it('evicts inactive card sessions from RAM, debounces rapid edits, and reloads losslessly on switch', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'risu-cards-mem-'));
+    tempDirs.push(dir);
+    const cardsDir = path.join(dir, 'risu-cards');
+
+    const ws = new RisuWorkspace(
+      {
+        root: dir,
+        listGenerations: async () => [],
+        findGeneration: async () => {
+          throw new Error('unused');
+        },
+        resolveProjectReal: async () => {
+          throw new Error('unused');
+        },
+        readReferenceImages: async () => null,
+        readImageDataUrl: async () => '',
+      },
+      {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+      },
+      undefined,
+      { cardsDir },
+    );
+    await ws.initialize();
+
+    const a = ws.createNew('카드A');
+    ws.updateFields({ ...a.fields, description: '첫 번째 메모' });
+    ws.updateFields({ ...a.fields, description: '최종 메모' });
+    expect(ws.hasPendingWrite()).toBe(true);
+    expect(ws.cachedSessionCount()).toBe(1);
+
+    const b = ws.createNew('카드B');
+    ws.createNew('카드C');
+    // 디스크 보관소가 있으면 비활성 카드 바이너리를 RAM에 남기지 않고 활성 카드 1개만 유지한다.
+    expect(ws.cachedSessionCount()).toBe(1);
+
+    const reloadedA = await ws.selectCard(a.sessionId);
+    expect(reloadedA.fields.description).toBe('최종 메모');
+    expect(ws.cachedSessionCount()).toBe(1);
+    expect(ws.hasPendingWrite()).toBe(false);
+
+    ws.close();
+    expect(ws.cachedSessionCount()).toBe(0);
+    await ws.flush();
+
+    const reloadedB = await ws.selectCard(b.sessionId);
+    expect(reloadedB.fields.name).toBe('카드B');
+    expect(ws.cachedSessionCount()).toBe(1);
+  });
 });

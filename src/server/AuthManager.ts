@@ -9,6 +9,7 @@ const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 5 * 60 * 1000;
 const SESSION_SLIDING_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_ACTIVE_SESSIONS = 32;
 
 type StoredAuth = {
   salt: string;
@@ -185,6 +186,18 @@ export class AuthManager {
 
   private createSession(): string {
     this.pruneSessions();
+    while (this.sessions.size >= MAX_ACTIVE_SESSIONS) {
+      let oldestId: string | undefined;
+      let oldestSeen = Infinity;
+      for (const [id, record] of this.sessions) {
+        if (record.lastSeenAt < oldestSeen) {
+          oldestSeen = record.lastSeenAt;
+          oldestId = id;
+        }
+      }
+      if (!oldestId) break;
+      this.sessions.delete(oldestId);
+    }
     const sid = randomBytes(32).toString('base64url');
     const now = Date.now();
     this.sessions.set(sid, { id: sid, createdAt: now, lastSeenAt: now });

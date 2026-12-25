@@ -3,7 +3,15 @@ import { readableId } from '../core/model/defaults';
 import { uniqueName } from '../core/model/mutations';
 import { confirmDialog, openDialog } from './components/dialogStack';
 import { ProjectExportDialog, type ProjectExportFormat } from './components/ProjectExportDialog';
-import { openProject, referenceMedia, run, toast, updateLibrary, useStore } from './store';
+import {
+  openProject,
+  pruneProjectState,
+  referenceMedia,
+  run,
+  toast,
+  updateLibrary,
+  useStore,
+} from './store';
 import { fileApi, libraryApi } from './desktop';
 import { dropSourceFiles, sceneImages } from './freeImageOps';
 
@@ -111,6 +119,7 @@ export async function deleteProject(project: Pick<Project, 'id' | 'name'>): Prom
       ...current,
       projects: current.projects.filter((item) => item.id !== project.id),
     }));
+    pruneProjectState([project.id]);
     dropSourceFiles(...images);
     const { view, library } = useStore.getState();
     if (view.kind !== 'project' || view.projectId !== project.id) return;
@@ -154,6 +163,7 @@ export async function deleteProjects(projects: Array<Pick<Project, 'id' | 'name'
         ...current,
         projects: current.projects.filter((item) => !removed.has(item.id)),
       }));
+      pruneProjectState(removed);
       dropSourceFiles(...images);
       const { view, library } = useStore.getState();
       if (view.kind === 'project' && removed.has(view.projectId)) {

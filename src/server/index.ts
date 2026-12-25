@@ -173,6 +173,7 @@ export async function createWebServer(options: ServerBootOptions) {
     queue,
     transfers,
     stop: async () => {
+      account.stopAutoRefresh();
       await httpServer.stop();
       await transfers.dispose();
       await workspaceLock.release();

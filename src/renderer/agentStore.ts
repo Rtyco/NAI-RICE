@@ -281,6 +281,8 @@ export function collectAgentContext(): AgentContextSummary {
   return { screen: 'home' };
 }
 
+const MAX_LOCAL_MESSAGES = 50;
+
 function pushLocalMessage(text: string, error?: string): void {
   const msg: AgentMessage = {
     id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -289,7 +291,9 @@ function pushLocalMessage(text: string, error?: string): void {
     ...(error ? { error } : {}),
     timestamp: new Date().toISOString(),
   };
-  set((state) => ({ localMessages: [...state.localMessages, msg] }));
+  set((state) => ({
+    localMessages: [...state.localMessages, msg].slice(-MAX_LOCAL_MESSAGES),
+  }));
 }
 
 export async function compactAgent(focus?: string): Promise<boolean> {

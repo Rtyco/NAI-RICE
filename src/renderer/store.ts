@@ -596,6 +596,19 @@ export function saveGalleryScroll(projectId: string, top: number): void {
   set((state) => ({ galleryScrollTops: { ...state.galleryScrollTops, [projectId]: top } }));
 }
 
+export function pruneProjectState(projectIds: Iterable<string>): void {
+  const removed = new Set(projectIds);
+  if (!removed.size) return;
+  const omit = <T>(record: Record<string, T>) =>
+    Object.fromEntries(Object.entries(record).filter(([id]) => !removed.has(id)));
+  set((state) => ({
+    generations: omit(state.generations),
+    sceneQueries: omit(state.sceneQueries),
+    sceneFilters: omit(state.sceneFilters),
+    galleryScrollTops: omit(state.galleryScrollTops),
+  }));
+}
+
 export function requestResult(request: ResultRef | undefined): void {
   set({ resultRequest: request });
 }
