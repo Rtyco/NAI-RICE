@@ -8,43 +8,10 @@ import { useMcpStore } from '../../mcpStore';
 import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { toast, useStore } from '../../store';
 import { patchSettings } from '../settings/patchSettings';
+import { McpToolRunnerPanel } from './McpToolRunnerPanel';
 
 const KIND_LABEL = MCP_ACTIVITY_KIND_LABEL;
 const RISU_TOOLS = RISU_CARD_TOOL_NAMES;
-
-const LIBRARY_SECTIONS = [
-  { value: '', label: '전체' },
-  { value: 'presets', label: '생성 설정' },
-  { value: 'characters', label: '캐릭터' },
-  { value: 'emotionSets', label: '씬 모음' },
-  { value: 'pieceSets', label: '프롬프트 조각' },
-  { value: 'characterReferences', label: '캐릭터 레퍼런스' },
-  { value: 'vibes', label: '바이브' },
-  { value: 'references', label: '인페인트' },
-  { value: 'folderBriefs', label: '시리즈 시트' },
-];
-
-type ParamSpec = {
-  name: string;
-  type: string;
-  required: boolean;
-  description: string;
-};
-
-function extractParams(schema: Record<string, unknown>): ParamSpec[] {
-  const properties = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
-  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
-  return Object.entries(properties).map(([name, prop]) => ({
-    name,
-    type: Array.isArray(prop.type)
-      ? prop.type.join(' | ')
-      : typeof prop.type === 'string'
-        ? prop.type
-        : 'any',
-    required: required.has(name),
-    description: typeof prop.description === 'string' ? prop.description : '',
-  }));
-}
 
 function blockStateOf(tool: McpToolInfo, mcp: McpSettings) {
   const risu = RISU_TOOLS.has(tool.name) && !mcp.allowRisuCardRead;
@@ -287,17 +254,6 @@ export function McpToolsPlayground() {
     }
   };
 
-  const formattedOutput = useMemo(() => {
-    if (!result) return '';
-    if (!result.ok) return result.error ?? '테스트 실행에 실패했습니다.';
-    try {
-      return JSON.stringify(result.data, null, 2);
-    } catch {
-      return String(result.data);
-    }
-  }, [result]);
-
-  const params = activeTool ? extractParams(activeTool.inputSchema) : [];
   const activeBlock = activeTool ? blockStateOf(activeTool, mcp) : undefined;
   const filtering = Boolean(query.trim());
 
@@ -433,158 +389,22 @@ export function McpToolsPlayground() {
 
       <section className="mcp-tool-workbench">
         {activeTool && activeBlock ? (
-          <>
-            <div className="mcp-tool-header">
-              <div className="mcp-tool-title-row">
-                <span className={`mcp-kind-badge kind-${activeTool.kind}`}>
-                  {KIND_LABEL[activeTool.kind]}
-                </span>
-                <h2>
-                  <code>{activeTool.name}</code>
-                </h2>
-                <span className={`pill ${activeBlock.blocked ? 'warn' : 'safe'}`}>
-                  {activeBlock.blocked ? activeBlock.reasons.join(' · ') : '허용됨'}
-                </span>
-                <div className="header-spacer" />
-                <button
-                  type="button"
-                  className={activeBlock.blocked ? 'accent' : 'danger-quiet'}
-                  onClick={() => void toggleToolAllowed(activeTool)}
-                >
-                  {activeBlock.blocked ? '차단 해제' : '이 도구 차단'}
-                </button>
-              </div>
-              <p className="hint">{activeTool.description}</p>
-            </div>
-
-            {activeTool.readOnly ? (
-              <div className="mcp-tool-runner">
-                <div className="mcp-tool-runner-head">
-                  <b>읽기 테스트</b>
-                  <button
-                    type="button"
-                    className="accent with-icon"
-                    disabled={running}
-                    onClick={() => void runReadTest()}
-                  >
-                    <Icon name="play" size={13} /> {running ? '실행 중…' : '실행'}
-                  </button>
-                </div>
-
-                {(activeTool.name === 'get_project' || activeTool.name === 'get_scene_results') && (
-                  <div className="mcp-tool-inputs">
-                    <label className="stack-field">
-                      <span>작업</span>
-                      <select
-                        value={testProjectId}
-                        onChange={(event) => setTestProjectId(event.target.value)}
-                      >
-                        <option value="">선택…</option>
-                        {projects.map((project) => (
-                          <option key={project.id} value={project.id}>
-                            {project.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {activeTool.name === 'get_scene_results' && (
-                      <label className="stack-field">
-                        <span>조회 수</span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={100}
-                          value={testLimit}
-                          onChange={(event) =>
-                            setTestLimit(
-                              Math.max(1, Math.min(100, Number(event.target.value) || 1)),
-                            )
-                          }
-                        />
-                      </label>
-                    )}
-                  </div>
-                )}
-
-                {activeTool.name === 'list_library' && (
-                  <div className="mcp-tool-inputs">
-                    <label className="stack-field">
-                      <span>섹션</span>
-                      <select
-                        value={testSection}
-                        onChange={(event) => setTestSection(event.target.value)}
-                      >
-                        {LIBRARY_SECTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                )}
-
-                {result && (
-                  <div className="mcp-tool-output">
-                    <div className="mcp-json-head">
-                      <small className={result.ok ? 'ok' : 'error'}>
-                        {result.ok ? `${result.durationMs}ms` : '오류'}
-                      </small>
-                      <button
-                        type="button"
-                        className="link-button"
-                        onClick={() =>
-                          void navigator.clipboard
-                            .writeText(formattedOutput)
-                            .then(() => toast('응답 JSON을 복사했습니다.'))
-                        }
-                      >
-                        복사
-                      </button>
-                    </div>
-                    <pre className="mcp-json-pre">{formattedOutput}</pre>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="mcp-tool-readonly-note">
-                <Icon name="shield" size={14} />
-                <span>읽기 전용 도구만 테스트할 수 있습니다.</span>
-              </div>
-            )}
-
-            <div className="mcp-param-section">
-              <b>파라미터</b>
-              {params.length ? (
-                <table className="mcp-param-table">
-                  <thead>
-                    <tr>
-                      <th>이름</th>
-                      <th>형식</th>
-                      <th>필수</th>
-                      <th>설명</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {params.map((param) => (
-                      <tr key={param.name}>
-                        <td>
-                          <code>{param.name}</code>
-                        </td>
-                        <td>
-                          <code>{param.type}</code>
-                        </td>
-                        <td>{param.required ? '필수' : '선택'}</td>
-                        <td>{param.description || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p className="hint">파라미터 없음</p>
-              )}
-            </div>
-          </>
+          <McpToolRunnerPanel
+            tool={activeTool}
+            blocked={activeBlock.blocked}
+            reasons={activeBlock.reasons}
+            projects={projects}
+            testProjectId={testProjectId}
+            onTestProjectIdChange={setTestProjectId}
+            testSection={testSection}
+            onTestSectionChange={setTestSection}
+            testLimit={testLimit}
+            onTestLimitChange={setTestLimit}
+            running={running}
+            result={result}
+            onRunTest={() => void runReadTest()}
+            onToggleAllowed={() => void toggleToolAllowed(activeTool)}
+          />
         ) : (
           <p className="hint pad">도구 목록을 불러오는 중입니다.</p>
         )}
