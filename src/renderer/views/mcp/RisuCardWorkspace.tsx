@@ -6,16 +6,13 @@ import type {
   RisuEditableFields,
   RisuEditableLoreEntry,
 } from '../../../core/risu/types';
-import { confirmDialog, openDialog } from '../../components/dialogStack';
+import { openDialog } from '../../components/dialogStack';
 import { Icon } from '../../components/Icon';
 import {
   addRisuAssetsFromDialog,
-  attachOpenRisuCardToAgent,
-  closeRisuCard,
   createNewRisuCard,
   deleteRisuAssets,
   ensureRisuThumb,
-  exportRisuCard,
   openRisuCardFromDialog,
   openRisuCardFromFile,
   renameRisuAsset,
@@ -70,8 +67,8 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
         )}
         <span className="risu-asset-badges">
           {isPortrait && <span className="pill safe">대표</span>}
-          {asset.source === 'added' && <span className="pill">새로 추가</span>}
-          {asset.source === 'replaced' && <span className="pill warn">교체됨</span>}
+          {asset.source === 'added' && <span className="pill">추가</span>}
+          {asset.source === 'replaced' && <span className="pill warn">교체</span>}
         </span>
       </div>
       <div className="risu-asset-meta">
@@ -95,7 +92,7 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
           <button
             type="button"
             className="link-button"
-            title="캐릭터 레퍼런스로 가져오기"
+            title="캐릭터 레퍼런스로 추가"
             onClick={() => void sendRisuAssetToAid(asset.id, 'characterReferences')}
           >
             레퍼런스
@@ -103,7 +100,7 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
           <button
             type="button"
             className="link-button"
-            title="인페인트 참고 이미지로 열기"
+            title="인페인트로 열기"
             onClick={() => void sendRisuAssetToInpaint(asset.id)}
           >
             인페인트
@@ -111,7 +108,7 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
           <button
             type="button"
             className="link-button"
-            title="바이브로 가져오기"
+            title="바이브로 추가"
             onClick={() => void sendRisuAssetToAid(asset.id, 'vibes')}
           >
             바이브
@@ -164,7 +161,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
     <div className="risu-basic-editor">
       <div className="three-column-fields">
         <label className="field">
-          <span>캐릭터 이름</span>
+          <span>이름</span>
           <input
             type="text"
             value={fields.name}
@@ -191,11 +188,11 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
       </div>
 
       <label className="field">
-        <span>태그 (쉼표 구분)</span>
+        <span>태그</span>
         <input
           type="text"
           value={tagsText}
-          placeholder="예: fantasy, catgirl, korean"
+          placeholder="fantasy, catgirl"
           onChange={(event) => {
             const raw = event.target.value;
             setTagsText(raw);
@@ -210,7 +207,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
       </label>
 
       <label className="field">
-        <span>캐릭터 설명 · 외형 (Description)</span>
+        <span>설명 · 외형</span>
         <textarea
           rows={7}
           value={fields.description}
@@ -220,7 +217,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
 
       <div className="two-column-fields">
         <label className="field">
-          <span>성격 (Personality)</span>
+          <span>성격</span>
           <textarea
             rows={4}
             value={fields.personality}
@@ -228,7 +225,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
           />
         </label>
         <label className="field">
-          <span>배경 · 시나리오 (Scenario)</span>
+          <span>배경 · 시나리오</span>
           <textarea
             rows={4}
             value={fields.scenario}
@@ -238,7 +235,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
       </div>
 
       <label className="field">
-        <span>첫 대사 (First Message)</span>
+        <span>첫 대사</span>
         <textarea
           rows={4}
           value={fields.firstMessage}
@@ -273,6 +270,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
               type="button"
               className="icon-button danger-quiet"
               title="삭제"
+              aria-label="삭제"
               onClick={() =>
                 patch({
                   alternateGreetings: fields.alternateGreetings.filter((_, i) => i !== idx),
@@ -287,7 +285,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
 
       <div className="two-column-fields">
         <label className="field">
-          <span>시스템 프롬프트 (System Prompt)</span>
+          <span>시스템 프롬프트</span>
           <textarea
             rows={4}
             value={fields.systemPrompt}
@@ -295,7 +293,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
           />
         </label>
         <label className="field">
-          <span>대화 후 지침 (Post-History Instructions)</span>
+          <span>대화 후 지침</span>
           <textarea
             rows={4}
             value={fields.postHistoryInstructions}
@@ -305,7 +303,7 @@ function BasicFieldsEditor({ summary }: { summary: RisuCardSummary }) {
       </div>
 
       <label className="field">
-        <span>제작자 메모 (Creator Notes)</span>
+        <span>제작자 메모</span>
         <textarea
           rows={3}
           value={fields.creatorNotes}
@@ -354,7 +352,7 @@ function LorebookEditor({ summary }: { summary: RisuCardSummary }) {
     const uid = `new:${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const next: RisuEditableLoreEntry = {
       uid,
-      name: `새 로어 항목 ${entries.length + 1}`,
+      name: `로어 항목 ${entries.length + 1}`,
       keys: [],
       content: '',
       enabled: true,
@@ -414,7 +412,7 @@ function LorebookEditor({ summary }: { summary: RisuCardSummary }) {
                 <div className="risu-lore-item-text">
                   <b>{entry.name || '(이름 없음)'}</b>
                   <small>
-                    {entry.constant ? '상시 활성' : entry.keys.join(', ') || '키워드 없음'}
+                    {entry.constant ? '항상 활성' : entry.keys.join(', ') || '키워드 없음'}
                   </small>
                 </div>
               </div>
@@ -436,13 +434,13 @@ function LorebookEditor({ summary }: { summary: RisuCardSummary }) {
         {active ? (
           <>
             <div className="risu-section-head">
-              <b>선택한 항목 편집</b>
+              <b>항목 편집</b>
               <button
                 type="button"
                 className="link-button danger with-icon"
                 onClick={() => removeEntry(active.uid)}
               >
-                <Icon name="trash" size={12} /> 항목 삭제
+                <Icon name="trash" size={12} /> 삭제
               </button>
             </div>
             <div className="two-column-fields">
@@ -455,7 +453,7 @@ function LorebookEditor({ summary }: { summary: RisuCardSummary }) {
                 />
               </label>
               <label className="field">
-                <span>삽입 순서 (Insertion Order)</span>
+                <span>삽입 순서</span>
                 <input
                   type="number"
                   value={active.insertionOrder}
@@ -466,12 +464,12 @@ function LorebookEditor({ summary }: { summary: RisuCardSummary }) {
               </label>
             </div>
             <label className="field">
-              <span>활성화 키워드 (쉼표 구분)</span>
+              <span>키워드</span>
               <input
                 type="text"
                 value={active.keys.join(', ')}
                 disabled={active.constant}
-                placeholder="예: 의상, 드레스, dress"
+                placeholder="의상, 드레스, dress"
                 onChange={(event) =>
                   patchEntry(active.uid, {
                     keys: event.target.value
@@ -497,11 +495,11 @@ function LorebookEditor({ summary }: { summary: RisuCardSummary }) {
                   checked={active.constant}
                   onChange={(event) => patchEntry(active.uid, { constant: event.target.checked })}
                 />
-                <span>항상 활성화 (Constant)</span>
+                <span>항상 활성화</span>
               </label>
             </div>
             <label className="field risu-lore-content">
-              <span>내용 (Content)</span>
+              <span>내용</span>
               <textarea
                 rows={12}
                 value={active.content}
@@ -510,7 +508,7 @@ function LorebookEditor({ summary }: { summary: RisuCardSummary }) {
             </label>
           </>
         ) : (
-          <p className="hint">왼쪽에서 항목을 선택하거나 새 항목을 추가하십시오.</p>
+          <p className="hint">항목이 없습니다.</p>
         )}
       </div>
     </div>
@@ -536,7 +534,7 @@ function AssetsEditor({ summary }: { summary: RisuCardSummary }) {
       return;
     }
     void navigator.clipboard.writeText(snippet).then(() => {
-      toast('RisuAI 에셋 목록 · CBS({{img::...}}) 구문을 복사했습니다.');
+      toast('CBS 에셋 목록을 복사했습니다.');
     });
   };
 
@@ -578,16 +576,16 @@ function AssetsEditor({ summary }: { summary: RisuCardSummary }) {
             ))
           }
         >
-          <Icon name="images" size={14} /> 작업 씬 이미지 일괄 담기
+          <Icon name="images" size={14} /> 씬 이미지 담기
         </button>
         <button type="button" className="with-icon" onClick={() => void addRisuAssetsFromDialog()}>
-          <Icon name="plus" size={13} /> 이미지 파일 추가
+          <Icon name="plus" size={13} /> 파일 추가
         </button>
         <button type="button" className="with-icon" onClick={copyCbs}>
-          <Icon name="copy" size={13} /> CBS 목록 복사
+          <Icon name="copy" size={13} /> CBS 복사
         </button>
         <button type="button" className="link-button" onClick={addCbsLoreEntry}>
-          로어북에 목록 추가
+          로어북에 추가
         </button>
         <div className="header-spacer" />
         <input
@@ -601,9 +599,7 @@ function AssetsEditor({ summary }: { summary: RisuCardSummary }) {
 
       {filtered.length === 0 ? (
         <p className="hint pad">
-          {imageAssets.length === 0
-            ? '등록된 이미지 에셋이 없습니다. 「작업 씬 이미지 일괄 담기」로 NAI RICE에서 생성한 씬 이미지를 바로 넣을 수 있습니다.'
-            : '검색 결과가 없습니다.'}
+          {imageAssets.length === 0 ? '이미지 에셋이 없습니다.' : '검색 결과가 없습니다.'}
         </p>
       ) : (
         <div className="risu-asset-grid">
@@ -654,19 +650,6 @@ export function RisuCardWorkspace() {
     if (file) void openRisuCardFromFile(file);
   };
 
-  const onCloseCard = async () => {
-    if (summary?.dirty) {
-      const ok = await confirmDialog({
-        title: 'Risu 카드 닫기',
-        message: <p>내보내지 않은 수정 사항이 있습니다. 저장하지 않고 닫으시겠습니까?</p>,
-        confirmLabel: '닫기',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    void closeRisuCard();
-  };
-
   if (!summary) {
     return (
       <div
@@ -676,12 +659,10 @@ export function RisuCardWorkspace() {
         onDrop={onDrop}
       >
         <div className="risu-empty-card">
-          <Icon name="card" size={30} />
-          <h3>Risu 캐릭터 카드 워크스페이스</h3>
-          <p>
-            <code>.charx</code> · <code>.png</code> · <code>.json</code> 카드를 열어 RisuAI처럼
-            캐릭터 정보와 로어북을 편집하고, NAI RICE에서 생성한 씬 이미지를 에셋으로 일괄 패킹해
-            무손실로 다시 저장할 수 있습니다.
+          <Icon name="card" size={28} />
+          <h3>Risu 카드</h3>
+          <p className="hint">
+            <code>.charx</code> · <code>.png</code> · <code>.json</code>
           </p>
           <div className="risu-empty-actions">
             <button
@@ -690,7 +671,7 @@ export function RisuCardWorkspace() {
               disabled={busy}
               onClick={() => void openRisuCardFromDialog()}
             >
-              <Icon name="folder" size={14} /> Risu 카드 열기
+              <Icon name="folder" size={14} /> 카드 열기
             </button>
             <button
               type="button"
@@ -698,25 +679,13 @@ export function RisuCardWorkspace() {
               disabled={busy}
               onClick={() => void createNewRisuCard()}
             >
-              <Icon name="plus" size={14} /> 새 빈 카드 만들기
+              <Icon name="plus" size={14} /> 새 카드
             </button>
           </div>
-          <small className="hint">
-            카드를 이 영역에 끌어다 놓아도 바로 열립니다. 원본의 Risu 정규식·트리거·모듈·기타 파일은
-            수정 시 손실 없이 그대로 보존됩니다.
-          </small>
         </div>
       </div>
     );
   }
-
-  const extras = summary.preservedExtras;
-  const preservedParts = [
-    extras.customScriptCount > 0 ? `정규식 ${extras.customScriptCount}` : '',
-    extras.triggerCount > 0 ? `트리거 ${extras.triggerCount}` : '',
-    extras.nonImageAssetCount > 0 ? `비이미지 에셋 ${extras.nonImageAssetCount}` : '',
-    extras.otherZipFileCount > 0 ? `기타 파일 ${extras.otherZipFileCount}` : '',
-  ].filter(Boolean);
 
   const imageAssetCount = summary.assets.filter((item) => item.isImage).length;
 
@@ -727,57 +696,6 @@ export function RisuCardWorkspace() {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <div className="risu-topbar">
-        <div className="risu-topbar-title">
-          <b>{summary.fields.name || summary.sourceName}</b>
-          <span className="pill">{summary.format.toUpperCase()}</span>
-          {summary.dirty && <span className="pill warn">수정됨</span>}
-          {(extras.hasRisuExtensions || preservedParts.length > 0) && (
-            <span
-              className="pill safe"
-              title="원본 카드의 RisuAI 전용 확장 설정과 미인식 파일은 내보내기 시 손실 없이 그대로 유지됩니다."
-            >
-              확장 보존 ✓{preservedParts.length ? ` (${preservedParts.join(' · ')})` : ''}
-            </span>
-          )}
-        </div>
-        <div className="risu-topbar-actions">
-          <button
-            type="button"
-            className="with-icon"
-            title="이 카드를 오른쪽 AI 에이전트에 첨부"
-            onClick={() => void attachOpenRisuCardToAgent()}
-          >
-            <Icon name="agent" size={13} /> 에이전트에 첨부
-          </button>
-          <button type="button" disabled={busy} onClick={() => void openRisuCardFromDialog()}>
-            다른 카드 열기
-          </button>
-          <button
-            type="button"
-            className="accent with-icon"
-            disabled={busy}
-            onClick={() => void exportRisuCard('charx')}
-          >
-            <Icon name="export" size={13} /> CHARX 저장
-          </button>
-          <button type="button" disabled={busy} onClick={() => void exportRisuCard('png')}>
-            PNG
-          </button>
-          <button type="button" disabled={busy} onClick={() => void exportRisuCard('json')}>
-            JSON
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            title="카드 닫기"
-            onClick={() => void onCloseCard()}
-          >
-            <Icon name="close" size={14} />
-          </button>
-        </div>
-      </div>
-
       <div className="risu-body">
         <aside className="risu-side-rail">
           <div className="risu-portrait-box">
@@ -802,7 +720,7 @@ export function RisuCardWorkspace() {
                   void sendRisuAssetToAid(summary.portraitAssetId!, 'characterReferences')
                 }
               >
-                레퍼런스로 등록
+                레퍼런스로 추가
               </button>
             )}
           </div>
@@ -827,14 +745,9 @@ export function RisuCardWorkspace() {
               className={subTab === 'assets' ? 'active' : ''}
               onClick={() => setSubTab('assets')}
             >
-              에셋 · 씬 패킹 <small>{imageAssetCount}</small>
+              에셋 <small>{imageAssetCount}</small>
             </button>
           </nav>
-
-          <p className="hint risu-rail-hint">
-            오른쪽 AI 에이전트에서 <code>get_open_risu_card</code> ·{' '}
-            <code>update_open_risu_card</code>로 이 카드를 직접 읽고 수정 제안할 수 있습니다.
-          </p>
         </aside>
 
         <section className="risu-main-pane">

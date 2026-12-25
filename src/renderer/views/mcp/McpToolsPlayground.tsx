@@ -14,14 +14,14 @@ const KIND_LABEL: Record<McpActivityKind, string> = {
 };
 
 const LIBRARY_SECTIONS = [
-  { value: '', label: '전체 섹션' },
-  { value: 'presets', label: '생성 설정 (presets)' },
-  { value: 'characters', label: '캐릭터 (characters)' },
-  { value: 'emotionSets', label: '씬 모음 (emotionSets)' },
-  { value: 'pieceSets', label: '프롬프트 조각 (pieceSets)' },
+  { value: '', label: '전체' },
+  { value: 'presets', label: '생성 설정' },
+  { value: 'characters', label: '캐릭터' },
+  { value: 'emotionSets', label: '씬 모음' },
+  { value: 'pieceSets', label: '프롬프트 조각' },
   { value: 'characterReferences', label: '캐릭터 레퍼런스' },
-  { value: 'vibes', label: '바이브 (vibes)' },
-  { value: 'references', label: '인페인트 (references)' },
+  { value: 'vibes', label: '바이브' },
+  { value: 'references', label: '인페인트' },
 ];
 
 type ParamSpec = {
@@ -46,10 +46,6 @@ function extractParams(schema: Record<string, unknown>): ParamSpec[] {
   }));
 }
 
-/**
- * Official MCP Inspector 스타일의 도구 카탈로그 및 읽기 전용 테스트 실행기.
- * 쓰기·생성 도구는 스키마와 권한 상태만 확인하고, 안전한 읽기 도구만 직접 테스트할 수 있다.
- */
 export function McpToolsPlayground() {
   const tools = useMcpStore((state) => state.tools);
   const selectedToolName = useMcpStore((state) => state.selectedToolName);
@@ -69,7 +65,7 @@ export function McpToolsPlayground() {
   const groups = useMemo(
     () => [
       { label: '읽기 전용', items: tools.filter((tool) => tool.kind === 'read') },
-      { label: '쓰기 (상태 변경)', items: tools.filter((tool) => tool.kind === 'write') },
+      { label: '쓰기', items: tools.filter((tool) => tool.kind === 'write') },
       {
         label: '생성 · 내보내기',
         items: tools.filter((tool) => tool.kind === 'generate' || tool.kind === 'export'),
@@ -151,7 +147,7 @@ export function McpToolsPlayground() {
                     {KIND_LABEL[tool.kind]}
                   </span>
                   <code>{tool.name}</code>
-                  {blocked && <small className="mcp-blocked-tag">차단됨</small>}
+                  {blocked && <small className="mcp-blocked-tag">차단</small>}
                 </button>
               );
             })}
@@ -171,7 +167,7 @@ export function McpToolsPlayground() {
                   <code>{activeTool.name}</code>
                 </h2>
                 {isBlockedByPolicy(activeTool) && (
-                  <span className="pill warn">현재 권한 설정으로 차단됨</span>
+                  <span className="pill warn">권한으로 차단됨</span>
                 )}
               </div>
               <p className="hint">{activeTool.description}</p>
@@ -180,26 +176,26 @@ export function McpToolsPlayground() {
             {activeTool.readOnly ? (
               <div className="mcp-tool-runner">
                 <div className="mcp-tool-runner-head">
-                  <b>읽기 도구 바로 테스트</b>
+                  <b>읽기 테스트</b>
                   <button
                     type="button"
                     className="accent with-icon"
                     disabled={running}
                     onClick={() => void runReadTest()}
                   >
-                    <Icon name="play" size={13} /> {running ? '실행 중…' : '테스트 실행'}
+                    <Icon name="play" size={13} /> {running ? '실행 중…' : '실행'}
                   </button>
                 </div>
 
                 {(activeTool.name === 'get_project' || activeTool.name === 'get_scene_results') && (
                   <div className="mcp-tool-inputs">
                     <label className="stack-field">
-                      <span>작업 (projectId)</span>
+                      <span>작업</span>
                       <select
                         value={testProjectId}
                         onChange={(event) => setTestProjectId(event.target.value)}
                       >
-                        <option value="">작업 선택…</option>
+                        <option value="">선택…</option>
                         {projects.map((project) => (
                           <option key={project.id} value={project.id}>
                             {project.name}
@@ -209,7 +205,7 @@ export function McpToolsPlayground() {
                     </label>
                     {activeTool.name === 'get_scene_results' && (
                       <label className="stack-field">
-                        <span>조회 개수 (limit)</span>
+                        <span>조회 수</span>
                         <input
                           type="number"
                           min={1}
@@ -229,7 +225,7 @@ export function McpToolsPlayground() {
                 {activeTool.name === 'list_library' && (
                   <div className="mcp-tool-inputs">
                     <label className="stack-field">
-                      <span>라이브러리 섹션 (section)</span>
+                      <span>섹션</span>
                       <select
                         value={testSection}
                         onChange={(event) => setTestSection(event.target.value)}
@@ -248,7 +244,7 @@ export function McpToolsPlayground() {
                   <div className="mcp-tool-output">
                     <div className="mcp-json-head">
                       <small className={result.ok ? 'ok' : 'error'}>
-                        {result.ok ? `응답 성공 · ${result.durationMs}ms` : '오류'}
+                        {result.ok ? `${result.durationMs}ms` : '오류'}
                       </small>
                       <button
                         type="button"
@@ -269,15 +265,12 @@ export function McpToolsPlayground() {
             ) : (
               <div className="mcp-tool-readonly-note">
                 <Icon name="shield" size={14} />
-                <span>
-                  데이터를 수정하거나 생성을 실행하는 도구는 오동작을 막기 위해 연결된 AI
-                  클라이언트에서만 호출할 수 있습니다.
-                </span>
+                <span>읽기 전용 도구만 테스트할 수 있습니다.</span>
               </div>
             )}
 
             <div className="mcp-param-section">
-              <b>입력 파라미터 스키마</b>
+              <b>파라미터</b>
               {params.length ? (
                 <table className="mcp-param-table">
                   <thead>
@@ -304,7 +297,7 @@ export function McpToolsPlayground() {
                   </tbody>
                 </table>
               ) : (
-                <p className="hint">입력 파라미터가 필요 없는 도구입니다.</p>
+                <p className="hint">파라미터 없음</p>
               )}
             </div>
           </>

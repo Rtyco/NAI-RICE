@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { AGENT_PROMPT_STYLE_OPTIONS } from '../../core/ai/agentPrompt';
+import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
 import type {
   AgentMessage,
@@ -83,8 +83,8 @@ function RisuCardDetailModal({ card, close }: { card: RisuCardAttachment; close:
         )}
         <div className="risu-card-modal-meta">
           <p className="hint">
-            파일: <code>{card.sourceName}</code> · 형식: {card.format.toUpperCase()}
-            {card.creator ? ` · 제작자: ${card.creator}` : ''}
+            <code>{card.sourceName}</code> · {card.format.toUpperCase()}
+            {card.creator ? ` · ${card.creator}` : ''}
           </p>
           {card.tags.length > 0 && (
             <div className="risu-card-tags">
@@ -115,7 +115,7 @@ function RisuCardDetailModal({ card, close }: { card: RisuCardAttachment; close:
           )}
           {card.loreEntries.length > 0 && (
             <section>
-              <h4>로어북 ({card.loreEntries.length}개)</h4>
+              <h4>로어북 ({card.loreEntries.length})</h4>
               <ul className="risu-lore-list">
                 {card.loreEntries.map((entry, idx) => (
                   <li key={`${entry.name}-${idx}`}>
@@ -164,12 +164,12 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
       {expanded && (
         <div className="agent-step-details">
           <div className="agent-step-json">
-            <small>요청 인자</small>
+            <small>입력</small>
             <pre>{formatArgsPreview(step.args)}</pre>
           </div>
           {step.resultSummary && (
             <div className="agent-step-json">
-              <small>실행 결과</small>
+              <small>결과</small>
               <pre>{step.resultSummary}</pre>
             </div>
           )}
@@ -183,7 +183,7 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
             className="accent with-icon"
             onClick={() => void approveAgentStep(step.id, true)}
           >
-            <Icon name="check-square" size={13} /> 승인 및 실행
+            <Icon name="check-square" size={13} /> 승인
           </button>
           <button
             type="button"
@@ -206,7 +206,7 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
               <Icon name="undo" size={12} /> 실행 취소
             </button>
           )}
-          {step.undone && <span className="hint">실행 취소됨</span>}
+          {step.undone && <span className="hint">취소됨</span>}
           {step.enqueuedCount !== undefined && step.enqueuedCount > 0 && paused && (
             <button
               type="button"
@@ -222,7 +222,7 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
               className="link-button with-icon"
               onClick={() => void openExportFromAgent(step.exportPath!)}
             >
-              <Icon name="folder" size={12} /> 내보낸 폴더 열기
+              <Icon name="folder" size={12} /> 폴더 열기
             </button>
           )}
         </div>
@@ -274,11 +274,12 @@ export function AiAgentDrawer() {
   const attachedCard = useAgentStore((state) => state.attachedCard);
   const [draft, setDraft] = useState('');
   const [dragOver, setDragOver] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const contextLabel = useMemo(() => {
-    if (workspaceMode === 'mcp') return 'MCP 모드';
+    if (workspaceMode === 'mcp') return 'AI · MCP';
     if (view.kind === 'free') return '자유 생성';
     if (view.kind === 'project') {
       const project = library?.projects.find((item) => item.id === view.projectId);
@@ -316,16 +317,16 @@ export function AiAgentDrawer() {
       Boolean(agent.vertexProject.trim() || keyStatus.vertexAccount?.projectId));
 
   const trustBadge = !endpoint.ok
-    ? { label: 'URL 오류', cls: 'warn', title: endpoint.error }
+    ? { label: '오류', cls: 'warn', title: endpoint.error }
     : endpoint.trust === 'local'
-      ? { label: '로컬 · 학습 없음', cls: 'safe', title: endpoint.notice }
+      ? { label: '로컬', cls: 'safe', title: endpoint.notice }
       : endpoint.trust === 'cloud-paid'
         ? {
-            label: agent.provider === 'vertex' ? 'Vertex · 학습 제외' : '유료 API',
+            label: agent.provider === 'vertex' ? 'Vertex' : '유료',
             cls: 'safe',
             title: endpoint.notice,
           }
-        : { label: '무료·라우터 주의', cls: 'warn', title: endpoint.notice };
+        : { label: '주의', cls: 'warn', title: endpoint.notice };
 
   const patchAgent = (patch: Partial<typeof agent>) =>
     patchSettings((current) => ({ ...current, agent: { ...current.agent, ...patch } }));
@@ -367,16 +368,14 @@ export function AiAgentDrawer() {
   };
 
   const totalTokens = session.totalUsage.inputTokens + session.totalUsage.outputTokens;
-  const starterPrompts = attachedCard
+  const charStyleLabel = promptStyleOption(agent.characterPromptStyle).shortLabel;
+  const sceneStyleLabel = promptStyleOption(agent.scenePromptStyle).shortLabel;
+  const cardPrompts = attachedCard
     ? [
-        `첨부한 「${attachedCard.name}」 카드를 분석해 캐릭터 프롬프트와 감정 씬 10종 세트를 만들어 줘.`,
-        `「${attachedCard.name}」의 외형·의상 Danbooru 태그만 깔끔하게 정리해 줘.`,
+        `「${attachedCard.name}」 카드로 캐릭터 프롬프트와 씬 10종 세트를 만들어 줘.`,
+        `「${attachedCard.name}」의 외형·의상 Danbooru 태그를 정리해 줘.`,
       ]
-    : [
-        '현재 작업의 씬 목록과 프롬프트 구성에서 개선할 점을 점검해 줘.',
-        '현재 캐릭터에 어울리는 표정 씬 8종을 새로 제안해 줘.',
-        '내 라이브러리에서 중복되거나 정리할 프리셋·캐릭터가 있는지 확인해 줘.',
-      ];
+    : [];
 
   return (
     <aside
@@ -397,6 +396,7 @@ export function AiAgentDrawer() {
           type="button"
           className="icon-button"
           title="새 대화"
+          aria-label="새 대화"
           disabled={session.messages.length === 0 && !attachedCard}
           onClick={() => void resetAgent()}
         >
@@ -405,7 +405,8 @@ export function AiAgentDrawer() {
         <button
           type="button"
           className="icon-button"
-          title="AI 에이전트 설정 (큰 화면)"
+          title="AI 에이전트 설정"
+          aria-label="AI 에이전트 설정"
           onClick={() => void openMcpAgentSettings()}
         >
           <Icon name="settings" size={14} />
@@ -413,7 +414,8 @@ export function AiAgentDrawer() {
         <button
           type="button"
           className="icon-button"
-          title="AI 에이전트 닫기 (Ctrl+Shift+A)"
+          title="닫기 (Ctrl+Shift+A)"
+          aria-label="닫기"
           onClick={() => setAgentDrawerOpen(false)}
         >
           <Icon name="close" size={14} />
@@ -424,12 +426,12 @@ export function AiAgentDrawer() {
         <button
           type="button"
           className="ai-model-chip"
-          title="모델 · API 설정 열기 (큰 화면)"
+          title="모델 설정"
           onClick={() => void openMcpAgentSettings()}
         >
           <span>{agent.model || '모델 미지정'}</span>
         </button>
-        <label className="ai-context-toggle" title="현재 작업·씬 정보를 참고 데이터로 첨부">
+        <label className="ai-context-toggle" title="현재 화면 참고">
           <input
             type="checkbox"
             checked={agent.includeContext}
@@ -437,45 +439,56 @@ export function AiAgentDrawer() {
           />
           <span>{contextLabel}</span>
         </label>
+        <button
+          type="button"
+          className={`ai-style-trigger ${styleOpen ? 'active' : ''}`}
+          aria-expanded={styleOpen}
+          title={`자연어 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel}`}
+          onClick={() => setStyleOpen((open) => !open)}
+        >
+          스타일 ▾
+        </button>
         {totalTokens > 0 && (
-          <small className="ai-token-pill" title="누적 입력 + 출력 토큰">
+          <small className="ai-token-pill" title="누적 토큰">
             {totalTokens.toLocaleString()} tok
           </small>
         )}
       </div>
 
-      <div className="ai-style-strip" aria-label="프롬프트 자연어 제어">
-        <label title="캐릭터 프롬프트 자연어 제어">
-          <span>캐릭터</span>
-          <select
-            value={agent.characterPromptStyle}
-            onChange={(event) =>
-              patchAgent({ characterPromptStyle: event.target.value as AgentPromptStyle })
-            }
-          >
-            {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.shortLabel}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label title="씬 프롬프트 자연어 제어">
-          <span>씬</span>
-          <select
-            value={agent.scenePromptStyle}
-            onChange={(event) =>
-              patchAgent({ scenePromptStyle: event.target.value as AgentPromptStyle })
-            }
-          >
-            {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.shortLabel}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      {styleOpen && (
+        <div className="ai-style-popover" role="group" aria-label="자연어 제어">
+          <label>
+            <span>캐릭터</span>
+            <select
+              value={agent.characterPromptStyle}
+              onChange={(event) =>
+                patchAgent({ characterPromptStyle: event.target.value as AgentPromptStyle })
+              }
+            >
+              {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.shortLabel}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>씬</span>
+            <select
+              value={agent.scenePromptStyle}
+              onChange={(event) =>
+                patchAgent({ scenePromptStyle: event.target.value as AgentPromptStyle })
+              }
+            >
+              {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.shortLabel}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
 
       {attachedCard && (
         <div className="ai-risu-card-bar">
@@ -491,7 +504,7 @@ export function AiAgentDrawer() {
             <small>
               {attachedCard.format.toUpperCase()}
               {attachedCard.loreEntries.length > 0
-                ? ` · 로어 ${attachedCard.loreEntries.length}개`
+                ? ` · 로어 ${attachedCard.loreEntries.length}`
                 : ''}
             </small>
           </div>
@@ -500,7 +513,7 @@ export function AiAgentDrawer() {
               <button
                 type="button"
                 className="link-button"
-                title="카드 이미지를 캐릭터 레퍼런스로 바로 추가"
+                title="캐릭터 레퍼런스로 추가"
                 onClick={() => void addAttachedPortraitAsReference()}
               >
                 레퍼런스
@@ -521,6 +534,7 @@ export function AiAgentDrawer() {
               type="button"
               className="icon-button"
               title="첨부 해제"
+              aria-label="첨부 해제"
               onClick={detachRisuCard}
             >
               <Icon name="close" size={13} />
@@ -534,48 +548,36 @@ export function AiAgentDrawer() {
           <div className="ai-drawer-empty">
             {!ready ? (
               <div className="ai-setup-card">
-                <b>API 키 · Vertex AI JSON 또는 로컬 AI를 연결하십시오</b>
-                <p>
-                  Ollama·LM Studio(로컬), Google Vertex AI 서비스 계정 JSON, 또는
-                  OpenAI·Gemini·Anthropic API 키를 설정하면 바로 대화를 시작할 수 있습니다.
-                </p>
+                <b>API 또는 로컬 AI를 연결하십시오.</b>
                 <div className="agent-step-actions">
                   <button
                     type="button"
                     className="accent"
                     onClick={() => void openMcpAgentSettings()}
                   >
-                    큰 화면에서 설정
+                    설정 열기
                   </button>
                   <button type="button" onClick={() => setSettingsOpen(true, 'agent')}>
-                    설정 창 열기
+                    설정 창
                   </button>
                 </div>
               </div>
+            ) : cardPrompts.length > 0 ? (
+              <div className="ai-starter-list">
+                {cardPrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="ai-starter-btn"
+                    onClick={() => void sendAgentMessage(prompt)}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
             ) : (
-              <>
-                <p className="ai-empty-lead">
-                  Cline 방식으로 도구 호출을 단계별로 제안합니다. 쓰기·생성·내보내기는 항상 승인 후
-                  실행됩니다.
-                </p>
-                <div className="ai-starter-list">
-                  {starterPrompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      className="ai-starter-btn"
-                      onClick={() => void sendAgentMessage(prompt)}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </>
+              <p className="hint ai-empty-quiet">요청을 입력하십시오.</p>
             )}
-            <p className="hint ai-drop-hint">
-              Risu 캐릭터 카드(<code>.charx</code> · <code>.png</code> · <code>.json</code>)를 이
-              패널에 끌어다 놓아 바로 첨부할 수 있습니다.
-            </p>
           </div>
         ) : (
           session.messages.map((message) => (
@@ -591,7 +593,7 @@ export function AiAgentDrawer() {
           <div className="ai-running-indicator">
             <span className="mcp-dot running" />
             <span>
-              응답 생성 중… ({session.stepCount}/{session.maxSteps}단계)
+              응답 중… ({session.stepCount}/{session.maxSteps})
             </span>
           </div>
         )}
@@ -602,11 +604,7 @@ export function AiAgentDrawer() {
           value={draft}
           rows={3}
           disabled={!ready && !session.running}
-          placeholder={
-            ready
-              ? '요청을 입력하십시오 (Enter 전송 · Shift+Enter 줄 바꿈)'
-              : '먼저 우측 상단 설정에서 로컬 AI 또는 API 키를 연결하십시오.'
-          }
+          placeholder={ready ? '메시지 입력…' : '설정이 필요합니다.'}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
         />
@@ -625,12 +623,12 @@ export function AiAgentDrawer() {
           <button
             type="button"
             className="link-button with-icon"
-            title="Risu 캐릭터 카드(.charx · .png · .json) 첨부"
+            title="Risu 카드 첨부"
             onClick={() => fileInputRef.current?.click()}
           >
             <Icon name="portrait" size={13} /> Risu 카드
           </button>
-          <label className="ai-auto-read" title="읽기 전용 도구는 승인 없이 바로 실행">
+          <label className="ai-auto-read" title="읽기 자동 승인">
             <input
               type="checkbox"
               checked={agent.autoApproveRead}
@@ -662,8 +660,8 @@ export function AiAgentDrawer() {
 
       {dragOver && (
         <div className="ai-drawer-drop-overlay">
-          <b>Risu 캐릭터 카드 놓기</b>
-          <span>.charx · .png · .json 카드를 분석해 첨부합니다.</span>
+          <b>Risu 카드 놓기</b>
+          <span>.charx · .png · .json</span>
         </div>
       )}
     </aside>

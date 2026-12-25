@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { MCP_CLIENTS, type McpActivityEntry, type McpActivityKind } from '../../../core/ai/types';
+import type { McpActivityEntry, McpActivityKind } from '../../../core/ai/types';
 import { isActive } from '../../../core/jobs/JobLifecycle';
 import { Icon } from '../../components/Icon';
 import { PanelResizer } from '../../components/PanelResizer';
@@ -8,7 +8,6 @@ import { appCapabilities } from '../../desktop';
 import { historyShownOf, useLayout } from '../../layout';
 import {
   clearMcpActivities,
-  connectMcpClient,
   openInNormalMode,
   openMcpExportFolder,
   openMcpToolPlayground,
@@ -49,122 +48,63 @@ function copyText(text: string, label: string): void {
   void navigator.clipboard.writeText(text).then(() => toast(`${label}을(를) 복사했습니다.`));
 }
 
-function OnboardingView() {
+function EmptyActivityState() {
   const status = useMcpStore((state) => state.status);
   const busy = useMcpStore((state) => state.busy);
   const clientStatuses = useMcpStore((state) => state.clientStatuses);
   const port = useStore((state) => state.library!.settings.mcp.port);
-  const anyConnected = clientStatuses.some((item) => item.state === 'connected');
-  const quickClients = clientStatuses.length
-    ? clientStatuses
-    : MCP_CLIENTS.map((client) => ({
-        client: client.id,
-        label: client.label,
-        shortLabel: client.shortLabel,
-        state: 'not-connected' as const,
-      }));
+  const connectedCount = clientStatuses.filter((item) => item.state === 'connected').length;
 
   return (
-    <div className="mcp-onboarding">
-      <div className="mcp-onboarding-card">
-        <div className="mcp-onboarding-head">
-          <div className="mcp-welcome-icon">
-            <Icon name="mcp" size={22} />
-          </div>
-          <div>
-            <h2>로컬 MCP 관제 콘솔</h2>
-            <p className="hint">
-              외부 AI 에이전트가 호출하는 모든 도구 요청, 변경 내용, 생성 승인, 실행 취소를 한눈에
-              감시합니다.
-            </p>
-          </div>
+    <div className="mcp-empty-state">
+      <div className="mcp-empty-card">
+        <div className="mcp-welcome-icon">
+          <Icon name="mcp" size={22} />
+        </div>
+        <h3>MCP 호출 기록이 없습니다</h3>
+        <div className="mcp-empty-status">
+          <span className={`mcp-dot ${status.running ? 'running' : status.error ? 'error' : ''}`} />
+          <span>{status.running ? '실행 중' : '중지됨'}</span>
+          <code>{status.url}</code>
+          {connectedCount > 0 && (
+            <span className="pill safe">클라이언트 {connectedCount}개 연결됨</span>
+          )}
         </div>
 
-        <ol className="mcp-steps">
-          <li className={status.running ? 'done' : ''}>
-            <span className="mcp-step-num">{status.running ? '✓' : '1'}</span>
-            <div className="mcp-step-body">
-              <b>로컬 MCP 서버 시작</b>
-              <small>
-                <code>{status.url}</code> (이 PC의 <code>127.0.0.1</code>에만 열립니다)
-              </small>
-            </div>
-            {status.running ? (
-              <span className="pill safe">실행 중</span>
-            ) : (
-              <button
-                type="button"
-                className="accent with-icon"
-                disabled={busy}
-                onClick={() => void startMcpServer(port)}
-              >
-                <Icon name="play" size={13} /> 서버 시작
-              </button>
-            )}
-          </li>
-
-          <li className={anyConnected ? 'done' : ''}>
-            <span className="mcp-step-num">{anyConnected ? '✓' : '2'}</span>
-            <div className="mcp-step-body">
-              <b>AI 클라이언트 1클릭 자동 연결</b>
-              <small>
-                사용 중인 AI 앱을 누르면 설정 파일에 자동 등록됩니다(원본은{' '}
-                <code>.nai-rice.bak</code> 백업). 연결 후 해당 AI 앱을 새로고침하거나
-                재시작하십시오.
-              </small>
-              <div className="mcp-step-buttons">
-                {quickClients.slice(0, 4).map((client) => (
-                  <button
-                    key={client.client}
-                    type="button"
-                    className={client.state === 'connected' ? 'with-icon' : 'accent with-icon'}
-                    disabled={busy || client.state === 'connected'}
-                    onClick={() => void connectMcpClient(client.client)}
-                  >
-                    <Icon name={client.state === 'connected' ? 'check-square' : 'mcp'} size={12} />{' '}
-                    {client.shortLabel}{' '}
-                    {client.state === 'connected'
-                      ? '연결됨'
-                      : client.state === 'outdated'
-                        ? '갱신'
-                        : '자동 연결'}
-                  </button>
-                ))}
-                <button type="button" className="link-button" onClick={() => setMcpTab('connect')}>
-                  전체 클라이언트 · 주의 사항 →
-                </button>
-              </div>
-            </div>
-          </li>
-
-          <li>
-            <span className="mcp-step-num">3</span>
-            <div className="mcp-step-body">
-              <b>도구 동작 미리 확인</b>
-              <small>외부 AI를 붙이기 전에도 읽기 전용 도구를 직접 테스트해 볼 수 있습니다.</small>
-            </div>
+        <div className="mcp-empty-actions">
+          {!status.running && (
             <button
               type="button"
-              className="with-icon"
-              onClick={() => openMcpToolPlayground('list_projects')}
+              className="accent with-icon"
+              disabled={busy}
+              onClick={() => void startMcpServer(port)}
             >
-              <Icon name="play" size={13} /> 도구 테스트
+              <Icon name="play" size={13} /> 서버 시작
             </button>
-          </li>
-        </ol>
+          )}
+          <button type="button" className="with-icon" onClick={() => setMcpTab('connect')}>
+            <Icon name="shield" size={13} /> 연결 · 권한
+          </button>
+          <button
+            type="button"
+            className="with-icon"
+            onClick={() => openMcpToolPlayground('list_projects')}
+          >
+            <Icon name="mcp" size={13} /> 도구 테스트
+          </button>
+        </div>
 
-        <div className="mcp-onboarding-risk">
+        <div className="mcp-empty-risk">
           <Icon name="shield" size={14} />
           <span>
-            로컬 AI가 아닌 외부 AI에 연결하면 프롬프트·이미지가 학습될 수 있으며, 연결한 외부 AI
-            서비스·API와 NovelAI 양쪽 모두 정책 위반 시 계정·API 이용 제한(밴) 위험이 있습니다.
+            외부 AI 연결 시 데이터 학습 및 외부 API·NovelAI 계정 이용 제한 위험이 있습니다.
           </span>
           <button
             type="button"
             className="link-button"
             onClick={() => void confirmMcpRiskWarning({ force: true })}
           >
-            주의 사항 보기
+            주의 사항
           </button>
         </div>
       </div>
@@ -206,7 +146,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
     (entry.kind === 'generate' || entry.kind === 'export' || entry.tool === 'get_scene_results');
 
   return (
-    <aside className="mcp-inspector" aria-label="호출 상세 인스펙터">
+    <aside className="mcp-inspector" aria-label="호출 인스펙터">
       <div className="mcp-inspector-head">
         <div className="mcp-inspector-title">
           <span className={`mcp-kind-badge kind-${entry.kind}`}>{KIND_LABEL[entry.kind]}</span>
@@ -239,7 +179,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
         )}
         {project && (
           <button type="button" className="with-icon" onClick={() => openInNormalMode(project.id)}>
-            <Icon name="expand" size={13} /> 일반 모드에서 열기
+            <Icon name="expand" size={13} /> 작업 열기
           </button>
         )}
         {entry.exportPath && appCapabilities().canOpenFolders && (
@@ -248,12 +188,12 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
             className="with-icon"
             onClick={() => void openMcpExportFolder(entry.exportPath!)}
           >
-            <Icon name="folder" size={13} /> 내보내기 폴더
+            <Icon name="folder" size={13} /> 폴더 열기
           </button>
         )}
       </div>
 
-      <div className="mcp-inspector-tabs" role="tablist" aria-label="상세 보기">
+      <div className="mcp-inspector-tabs" role="tablist" aria-label="호출 상세">
         <button
           type="button"
           role="tab"
@@ -270,7 +210,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
           className={tab === 'input' ? 'active' : ''}
           onClick={() => setTab('input')}
         >
-          입력 JSON
+          입력
         </button>
         <button
           type="button"
@@ -279,7 +219,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
           className={tab === 'output' ? 'active' : ''}
           onClick={() => setTab('output')}
         >
-          응답 JSON
+          응답
         </button>
       </div>
 
@@ -298,7 +238,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
               <dd>{entry.durationMs}ms</dd>
               {entry.projectName && (
                 <>
-                  <dt>대상 작업</dt>
+                  <dt>작업</dt>
                   <dd>
                     {project ? (
                       <button
@@ -306,7 +246,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
                         className="link-button"
                         onClick={() => openInNormalMode(project.id)}
                       >
-                        {project.name} (일반 모드에서 열기)
+                        {project.name}
                       </button>
                     ) : (
                       entry.projectName
@@ -316,7 +256,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
               )}
               {entry.enqueuedCount !== undefined && (
                 <>
-                  <dt>등록 장수</dt>
+                  <dt>등록 수</dt>
                   <dd>{entry.enqueuedCount}장</dd>
                 </>
               )}
@@ -328,7 +268,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
               )}
               {entry.exportPath && (
                 <>
-                  <dt>저장 경로</dt>
+                  <dt>경로</dt>
                   <dd>
                     <code>{entry.exportPath}</code>
                   </dd>
@@ -343,7 +283,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
                   className="mcp-stream-thumb"
                 />
                 <div>
-                  <b>실시간 생성 중</b>
+                  <b>생성 중</b>
                   <small>{runningJobs[0].emotionName || entry.projectName}</small>
                 </div>
               </div>
@@ -352,14 +292,14 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
             {showThumbs && entry.projectId && recentThumbs.length > 0 && (
               <div className="mcp-inspector-thumbs">
                 <div className="mcp-inspector-thumbs-head">
-                  <small>최근 결과 미리 보기 ({recentThumbs.length}장)</small>
+                  <small>최근 결과 ({recentThumbs.length}장)</small>
                   {project && (
                     <button
                       type="button"
                       className="link-button"
                       onClick={() => openInNormalMode(project.id)}
                     >
-                      갤러리에서 전체 보기 →
+                      전체 보기
                     </button>
                   )}
                 </div>
@@ -369,7 +309,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
                       key={record.id}
                       type="button"
                       className="mcp-mini-thumb"
-                      title={`${record.emotionName || '결과'} · 일반 모드에서 열기`}
+                      title={record.emotionName || '결과'}
                       onClick={() => openInNormalMode(entry.projectId!, record.emotionId)}
                     >
                       <img
@@ -388,7 +328,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
         {tab === 'input' && (
           <div className="mcp-json-pane">
             <div className="mcp-json-head">
-              <small>에이전트가 보낸 인자</small>
+              <small>입력 JSON</small>
               {entry.argsSummary && (
                 <button
                   type="button"
@@ -406,7 +346,7 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
         {tab === 'output' && (
           <div className="mcp-json-pane">
             <div className="mcp-json-head">
-              <small>NAI RICE가 반환한 응답</small>
+              <small>응답 JSON</small>
               {entry.resultSummary && (
                 <button
                   type="button"
@@ -425,10 +365,6 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
   );
 }
 
-/**
- * ngrok / Langfuse / Bruno 스타일의 Master-Detail 활동 콘솔.
- * 좌측 넓은 호출 타임라인 + 우측 리사이즈 가능한 호출 상세 인스펙터(F8).
- */
 export function McpActivityConsole() {
   const activities = useMcpStore((state) => state.activities);
   const selectedProjectId = useMcpStore((state) => state.selectedProjectId);
@@ -461,7 +397,7 @@ export function McpActivityConsole() {
     : undefined;
 
   if (!activities.length) {
-    return <OnboardingView />;
+    return <EmptyActivityState />;
   }
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -477,7 +413,7 @@ export function McpActivityConsole() {
   return (
     <div className="mcp-console-split-wrap">
       <div className="mcp-console-toolbar">
-        <div className="segmented compact" role="group" aria-label="호출 유형 필터">
+        <div className="segmented compact" role="group" aria-label="호출 유형">
           <button
             type="button"
             className={filter === 'all' ? 'active' : ''}
@@ -506,8 +442,8 @@ export function McpActivityConsole() {
           <input
             type="search"
             value={query}
-            placeholder="도구 · 작업 · 내용 검색"
-            aria-label="활동 로그 검색"
+            placeholder="도구 · 작업 검색"
+            aria-label="호출 기록 검색"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Escape' && query) {
@@ -520,19 +456,19 @@ export function McpActivityConsole() {
 
         {filterProject && (
           <span className="mcp-filter-pill">
-            <span>작업: {filterProject.name}</span>
+            <span>{filterProject.name}</span>
             <button
               type="button"
               className="link-button"
               onClick={() => openInNormalMode(filterProject.id)}
             >
-              편집
+              열기
             </button>
             <button
               type="button"
               className="icon-button"
-              title="작업 필터 해제"
-              aria-label="작업 필터 해제"
+              title="필터 해제"
+              aria-label="필터 해제"
               onClick={() => selectMcpProject(undefined)}
             >
               ×
@@ -542,12 +478,7 @@ export function McpActivityConsole() {
 
         <div className="header-spacer" />
 
-        <button
-          type="button"
-          className="link-button"
-          title="활동 기록 모두 비우기"
-          onClick={() => void clearMcpActivities()}
-        >
+        <button type="button" className="link-button" onClick={() => void clearMcpActivities()}>
           기록 비우기
         </button>
       </div>
@@ -556,7 +487,7 @@ export function McpActivityConsole() {
         <div
           className="mcp-timeline-list"
           role="listbox"
-          aria-label="MCP 호출 타임라인"
+          aria-label="MCP 호출 목록"
           tabIndex={0}
           onKeyDown={onListKeyDown}
         >
@@ -604,7 +535,7 @@ export function McpActivityConsole() {
               );
             })
           ) : (
-            <p className="hint pad">조건에 맞는 MCP 활동 기록이 없습니다.</p>
+            <p className="hint pad">조건에 맞는 기록이 없습니다.</p>
           )}
         </div>
 

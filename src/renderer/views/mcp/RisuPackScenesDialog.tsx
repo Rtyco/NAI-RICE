@@ -109,7 +109,7 @@ export function RisuPackScenesDialog({
 
   return (
     <Modal
-      title="작업 씬 이미지를 Risu 카드 에셋에 담기"
+      title="씬 이미지 담기"
       onClose={close}
       wide
       footer={
@@ -123,18 +123,18 @@ export function RisuPackScenesDialog({
             disabled={!project || !selected.length || submitting}
             onClick={submit}
           >
-            {submitting ? '변환 중…' : `${selected.length}장 카드 에셋에 담기`}
+            {submitting ? '변환 중…' : `${selected.length}장 담기`}
           </button>
         </>
       }
     >
       {projects.length === 0 ? (
-        <p className="hint">가져올 작업이 없습니다. 먼저 일반 모드에서 작업을 만드십시오.</p>
+        <p className="hint">작업이 없습니다.</p>
       ) : (
         <>
           <div className="two-column-fields">
             <SelectField
-              label="가져올 작업"
+              label="작업"
               value={project?.id ?? ''}
               options={projects.map((item) => ({
                 value: item.id,
@@ -146,11 +146,11 @@ export function RisuPackScenesDialog({
               }}
             />
             <SelectField<'replace' | 'rename'>
-              label="같은 이름 에셋 처리"
+              label="같은 이름"
               value={conflictMode}
               options={[
-                { value: 'replace', label: '같은 이름 에셋 교체' },
-                { value: 'rename', label: '번호 붙여 새로 추가 (_2)' },
+                { value: 'replace', label: '교체' },
+                { value: 'rename', label: '번호 추가 (_2)' },
               ]}
               onChange={setConflictMode}
             />
@@ -172,10 +172,10 @@ export function RisuPackScenesDialog({
 
           <div className="four-column-fields three">
             <SelectField<ExportFormat>
-              label="에셋 형식 (WebP 권장)"
+              label="형식"
               value={format}
               options={[
-                { value: 'webp', label: 'WebP (용량 절약)' },
+                { value: 'webp', label: 'WebP' },
                 { value: 'png', label: 'PNG' },
                 { value: 'avif', label: 'AVIF' },
               ]}

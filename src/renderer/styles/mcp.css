@@ -15,26 +15,71 @@
   flex: none;
 }
 
-/* ── 전역 로컬 MCP 서버 제어 바 (46px, 한 줄) ─── */
-.mcp-server-bar {
+/* ── AI · MCP 3구역 통합 헤더 (46px, 한 줄) ─── */
+.ai-studio-header {
   flex: none;
   height: var(--view-head-height);
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
   min-width: 0;
   container-type: inline-size;
 }
+.ai-studio-sections {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg-1);
+}
+.ai-studio-sections button {
+  flex: none;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ai-studio-sections button:hover:not(.active) {
+  color: var(--text-2);
+  background: var(--bg-2);
+}
+.ai-studio-sections button.active {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--text);
+  font-weight: 600;
+}
+.ai-studio-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-studio-actions button {
+  white-space: nowrap;
+}
 .mcp-power-btn {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 11px;
-  font-size: 12.5px;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -70,13 +115,6 @@
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.mcp-policy-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-}
 .mcp-policy-badge {
   flex: none;
   display: inline-flex;
@@ -103,68 +141,58 @@
   background: var(--orange-bg);
   color: var(--orange-text);
 }
-.mcp-server-actions {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-@container (max-width: 960px) {
-  .mcp-policy-summary {
+@container (max-width: 1020px) {
+  .ai-bar-extra {
     display: none;
   }
 }
-@container (max-width: 720px) {
-  .mcp-bar-label,
-  .mcp-stat-pill {
+@container (max-width: 820px) {
+  .ai-bar-label {
+    display: none;
+  }
+}
+@container (max-width: 680px) {
+  .mcp-endpoint-pill {
     display: none;
   }
 }
 
-/* ── VS Code 에디터 탭 ───────────────────────── */
-.mcp-editor-tabs {
+/* ── MCP 서버 하위 탭 (34px, MCP 구역에서만 표시) ── */
+.mcp-subtabs {
   flex: none;
-  height: 36px;
+  height: 34px;
   display: flex;
   align-items: stretch;
+  gap: 2px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-1);
   overflow-x: auto;
   scrollbar-width: none;
 }
-.mcp-editor-tab {
+.mcp-subtab {
   position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 16px;
+  padding: 0 12px;
   border: none;
-  border-right: 1px solid var(--line);
+  border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
-.mcp-editor-tab:hover:not(.active) {
-  background: var(--bg-2);
+.mcp-subtab:hover:not(.active) {
   color: var(--text-2);
 }
-.mcp-editor-tab.active {
-  background: var(--bg-0);
+.mcp-subtab.active {
+  border-bottom-color: var(--accent);
   color: var(--text);
   font-weight: 600;
-}
-.mcp-editor-tab.active::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--accent);
 }
 .mcp-tab-count {
   padding: 0 6px;
@@ -173,6 +201,9 @@
   color: var(--text-2);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mcp-tab-warn {
   padding: 1px 6px;
@@ -182,6 +213,9 @@
   color: var(--orange-text);
   font-size: 10.5px;
   font-weight: 600;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── HITL 승인 대기 배너 ─────────────────────── */
@@ -224,40 +258,33 @@
   overflow: hidden;
 }
 
-/* ── 탭 1: 빈 상태 온보딩 (3단계 빠른 시작) ───── */
-.mcp-onboarding {
+/* ── 활동 콘솔 빈 상태 ───────────────────────── */
+.mcp-empty-state {
   flex: 1;
   overflow-y: auto;
-  display: flex;
-  align-items: safe center;
-  justify-content: center;
-  padding: 28px 20px;
+  display: grid;
+  place-items: center;
+  padding: 24px 20px;
 }
-.mcp-onboarding-card {
-  width: min(680px, 100%);
+.mcp-empty-card {
+  width: min(520px, 100%);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
   padding: 24px 26px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-2);
 }
-.mcp-onboarding-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.mcp-onboarding-head h2 {
-  margin: 0 0 4px;
-  font-size: 16px;
-}
-.mcp-onboarding-head .hint {
+.mcp-empty-card h3 {
   margin: 0;
+  font-size: 15px;
 }
 .mcp-welcome-icon {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 10px;
   border: 1px solid var(--accent-line);
   background: var(--accent-bg);
@@ -266,83 +293,40 @@
   place-items: center;
   flex: none;
 }
-.mcp-steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.mcp-empty-status {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.mcp-steps li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg-1);
-}
-.mcp-steps li.done {
-  border-color: var(--green-line);
-  background: color-mix(in srgb, var(--green-bg) 45%, var(--bg-1));
-}
-.mcp-step-num {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-3);
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 12px;
   color: var(--text-2);
-  font-size: 12px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  flex: none;
 }
-.mcp-steps li.done .mcp-step-num {
-  border-color: var(--green-line);
-  background: var(--green-bg);
-  color: var(--green-text);
-}
-.mcp-step-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.mcp-step-body b {
-  font-size: 13px;
-}
-.mcp-step-body small {
+.mcp-empty-status code {
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 11.5px;
 }
-.mcp-step-buttons {
+.mcp-empty-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  justify-content: center;
+  gap: 8px;
 }
-.mcp-step-buttons button {
-  font-size: 12px;
-  padding: 4px 9px;
-}
-.mcp-onboarding-risk {
+.mcp-empty-risk {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  margin-top: 4px;
+  padding: 9px 11px;
   border: 1px solid var(--orange-line);
   border-radius: 6px;
   background: var(--orange-bg);
   color: var(--orange-text);
-  font-size: 12px;
+  font-size: 11.5px;
+  text-align: left;
 }
-.mcp-onboarding-risk span {
+.mcp-empty-risk span {
   flex: 1;
   color: var(--text-2);
 }

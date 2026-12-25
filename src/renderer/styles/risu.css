@@ -10,32 +10,30 @@
   background: var(--accent-bg);
 }
 .risu-empty-card {
-  max-width: 520px;
-  padding: 28px 26px;
-  border-radius: 12px;
+  width: min(360px, 100%);
+  padding: 26px 24px;
+  border-radius: 10px;
   border: 1px dashed var(--line-strong);
   background: var(--bg-2);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 12px;
+  gap: 10px;
 }
 .risu-empty-card h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
 }
-.risu-empty-card p {
+.risu-empty-card .hint {
   margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.6;
 }
 .risu-empty-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   justify-content: center;
+  margin-top: 4px;
 }
 
 .risu-workspace {
@@ -47,34 +45,6 @@
 .risu-workspace.drag-over {
   outline: 2px dashed var(--accent);
   outline-offset: -4px;
-}
-
-.risu-topbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-2);
-  flex-wrap: wrap;
-}
-.risu-topbar-title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-.risu-topbar-title b {
-  font-size: 14px;
-}
-.risu-topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 
 .risu-body {
@@ -153,11 +123,6 @@
 .risu-subnav small {
   color: var(--faint);
   font-variant-numeric: tabular-nums;
-}
-.risu-rail-hint {
-  margin: auto 0 0;
-  font-size: 11px;
-  line-height: 1.5;
 }
 
 .risu-main-pane {

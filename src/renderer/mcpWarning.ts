@@ -13,7 +13,7 @@ export async function confirmMcpRiskWarning(options?: { force?: boolean }): Prom
 
   let skip = false;
   const confirmed = await confirmDialog({
-    title: 'MCP 모드 사용 전 주의 사항',
+    title: 'AI · MCP 사용 전 주의 사항',
     confirmLabel: '이해하고 계속',
     message: createElement(McpRiskWarningMessage, {
       allowSkip: !hide,

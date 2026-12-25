@@ -41,11 +41,11 @@ function locationOf({ library, view, detailEmotionId }: StoreState): string {
 }
 
 const MCP_TAB_LABELS = {
-  console: '활동 콘솔',
-  connect: '연결 · 권한',
+  console: 'MCP 서버 › 활동',
+  connect: 'MCP 서버 › 연결 · 권한',
+  tools: 'MCP 서버 › 도구 테스트',
   agent: 'AI 에이전트',
   risu: 'Risu 카드',
-  tools: '도구 테스트',
 } as const;
 
 /** 오른쪽 끝에는 Windows 창 버튼이 겹친다(`titleBarOverlay`). */
@@ -72,7 +72,9 @@ export function TitleBar() {
   );
   const displayLocation =
     workspaceMode === 'mcp'
-      ? ['AI · MCP', MCP_TAB_LABELS[mcpTab], mcpProjectName].filter(Boolean).join(' › ')
+      ? ['AI · MCP', MCP_TAB_LABELS[mcpTab], mcpTab === 'console' ? mcpProjectName : undefined]
+          .filter(Boolean)
+          .join(' › ')
       : location;
   return (
     <div className="titlebar">

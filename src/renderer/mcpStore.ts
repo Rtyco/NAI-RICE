@@ -25,6 +25,14 @@ import {
 } from './store';
 
 export type McpConsoleTab = 'console' | 'connect' | 'agent' | 'risu' | 'tools';
+export type McpSubTab = 'console' | 'connect' | 'tools';
+export type AiStudioSection = 'mcp' | 'agent' | 'risu';
+
+export function sectionOfTab(tab: McpConsoleTab): AiStudioSection {
+  if (tab === 'agent') return 'agent';
+  if (tab === 'risu') return 'risu';
+  return 'mcp';
+}
 
 const MCP_CLIENT_KEY = 'mcp-client-kind';
 
@@ -44,6 +52,7 @@ export type McpStoreState = {
   clientStatuses: McpClientInstallStatus[];
   unreadCount: number;
   activeTab: McpConsoleTab;
+  lastMcpTab: McpSubTab;
   /** 설정하면 활동 콘솔을 해당 작업으로만 필터링한다. undefined면 전체 작업. */
   selectedProjectId?: string;
   selectedActivityId?: string;
@@ -72,6 +81,7 @@ export const useMcpStore = create<McpStoreState>(() => ({
   clientStatuses: [],
   unreadCount: 0,
   activeTab: 'console',
+  lastMcpTab: 'console',
   selectedClient: readSelectedClient(),
   busy: false,
   touchedProjects: {},
@@ -148,7 +158,19 @@ export function subscribeMcp(): () => void {
 }
 
 export function setMcpTab(activeTab: McpConsoleTab): void {
-  set({ activeTab });
+  if (activeTab === 'console' || activeTab === 'connect' || activeTab === 'tools') {
+    set({ activeTab, lastMcpTab: activeTab });
+  } else {
+    set({ activeTab });
+  }
+}
+
+export function setAiStudioSection(section: AiStudioSection): void {
+  if (section === 'mcp') {
+    set({ activeTab: get().lastMcpTab });
+  } else {
+    set({ activeTab: section });
+  }
 }
 
 export function selectMcpProject(projectId: string | undefined): void {

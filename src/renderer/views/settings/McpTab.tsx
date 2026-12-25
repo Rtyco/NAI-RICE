@@ -1,15 +1,17 @@
 import { MCP_CLIENTS } from '../../../core/ai/types';
 import { Icon } from '../../components/Icon';
 import { Card, NumberField, Toggle } from '../../components/ui';
+import { setWorkspaceMode } from '../../layout';
 import {
   copyMcpConfig,
   regenerateMcpToken,
+  setMcpTab,
   startMcpServer,
   stopMcpServer,
   useMcpStore,
 } from '../../mcpStore';
 import { confirmMcpRiskWarning, resetMcpRiskSessionAck } from '../../mcpWarning';
-import { useLibrary } from '../../store';
+import { setSettingsOpen, useLibrary } from '../../store';
 import { patchSettings } from './patchSettings';
 
 export function McpTab() {
@@ -32,23 +34,22 @@ export function McpTab() {
             className="with-icon"
             onClick={() => void confirmMcpRiskWarning({ force: true })}
           >
-            <Icon name="shield" size={14} /> 주의 사항 보기
+            <Icon name="shield" size={14} /> 전문 보기
           </button>
         }
       >
         <div className="mcp-risk-banner">
           <p>
-            <b>외부 AI 학습 위험:</b> 로컬 AI가 아닌 외부 AI에 MCP를 연결하면 프롬프트·캐릭터
-            설정·이미지 썸네일이 해당 서비스 정책에 따라 학습에 쓰일 수 있습니다.
+            <b>외부 AI 학습 위험:</b> 로컬 AI가 아닌 외부 AI에 연결하면 프롬프트·설정이 서비스
+            정책에 따라 학습에 쓰일 수 있습니다.
           </p>
           <p>
-            <b>계정 이용 제한(밴) 위험:</b> MCP에 연결한 외부 AI 서비스·API(구독 계정·API 키)와
-            NovelAI 양쪽 모두, 약관·콘텐츠 정책 위반이나 자동·반복 요청으로 계정 또는 API 이용이
-            제한될 수 있습니다.
+            <b>계정 · API 제한 위험:</b> 연결한 외부 AI 서비스·API와 NovelAI 양쪽 모두 정책 위반 시
+            계정 또는 API 이용이 제한될 수 있습니다.
           </p>
         </div>
         <Toggle
-          label="MCP 모드 진입·서버 시작 시 주의 사항 경고 표시"
+          label="MCP 진입 · 시작 시 경고 표시"
           checked={!mcp.hideRiskWarning}
           onChange={(show) => {
             if (show) resetMcpRiskSessionAck();
@@ -58,22 +59,35 @@ export function McpTab() {
       </Card>
 
       <Card
-        title="로컬 MCP 서버 (127.0.0.1)"
+        title="로컬 MCP 서버"
         subtitle={status.running ? `실행 중 · ${status.url}` : '중지됨'}
         actions={
-          <button
-            type="button"
-            className={status.running ? 'with-icon' : 'accent with-icon'}
-            disabled={busy}
-            onClick={() => void (status.running ? stopMcpServer() : startMcpServer(mcp.port))}
-          >
-            <Icon name={status.running ? 'pause' : 'play'} size={14} />
-            <span>{status.running ? '서버 중지' : '서버 시작'}</span>
-          </button>
+          <div className="agent-card-actions">
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setWorkspaceMode('mcp');
+                setMcpTab('connect');
+              }}
+            >
+              큰 화면에서 열기
+            </button>
+            <button
+              type="button"
+              className={status.running ? 'with-icon' : 'accent with-icon'}
+              disabled={busy}
+              onClick={() => void (status.running ? stopMcpServer() : startMcpServer(mcp.port))}
+            >
+              <Icon name={status.running ? 'pause' : 'play'} size={14} />
+              <span>{status.running ? '중지' : '시작'}</span>
+            </button>
+          </div>
         }
       >
         <Toggle
-          label="앱 시작 시 로컬 MCP 서버 자동 실행"
+          label="앱 시작 시 자동 실행"
           checked={mcp.enabled}
           onChange={(enabled) => {
             if (!enabled) {
@@ -98,7 +112,7 @@ export function McpTab() {
           />
           <div className="mcp-settings-inline">
             <span className="mcp-token-info">
-              인증 토큰: {status.tokenStored ? <code>{status.tokenPreview}</code> : '미발급'}
+              토큰: {status.tokenStored ? <code>{status.tokenPreview}</code> : '미발급'}
             </span>
             <div className="mcp-settings-buttons">
               {portChanged && (
@@ -117,19 +131,15 @@ export function McpTab() {
                 disabled={busy}
                 onClick={() => void regenerateMcpToken()}
               >
-                <Icon name="refresh" size={13} /> 토큰 재발급
+                <Icon name="refresh" size={13} /> 재발급
               </button>
             </div>
           </div>
         </div>
-        {status.error && <p className="hint error-text">{status.error}</p>}
-        <p className="hint">
-          로컬 주소(127.0.0.1)에서만 연결을 받으며 Bearer 토큰으로 인증합니다. NovelAI 토큰은 MCP
-          도구에 노출되지 않습니다.
-        </p>
+        {status.error && <p className="field-error">{status.error}</p>}
       </Card>
 
-      <Card title="클라이언트 연결 설정 복사">
+      <Card title="설정 복사">
         <div className="mcp-copy-grid">
           {MCP_CLIENTS.map((client) => (
             <button
@@ -145,14 +155,14 @@ export function McpTab() {
         </div>
       </Card>
 
-      <Card title="안전 설정">
+      <Card title="권한 · 비용 제한">
         <Toggle
           label="Opus 무료 범위만 허용"
           checked={mcp.freeOnly}
           onChange={(freeOnly) => patch({ freeOnly })}
         />
         <Toggle
-          label="생성 큐 등록 시 일시 중지 상태로 대기"
+          label="큐 등록 시 일시 중지"
           checked={mcp.pauseOnEnqueue}
           onChange={(pauseOnEnqueue) => patch({ pauseOnEnqueue })}
         />
