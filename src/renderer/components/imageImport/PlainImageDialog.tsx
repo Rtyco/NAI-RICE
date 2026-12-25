@@ -3,7 +3,9 @@ import { createReference } from '../../../core/model/defaults';
 import { patchItem } from '../../../core/model/mutations';
 import { useAgentStore } from '../../agentStore';
 import { addAidFromImage, type AidSection } from '../../aidImport';
+import { risuApi } from '../../desktop';
 import { setAgentDrawerOpen } from '../../layout';
+import { openRisuCardTab, useRisuStore } from '../../risuStore';
 import {
   currentProject,
   openLibrary,
@@ -19,10 +21,12 @@ import type { DroppedImage } from './ImageImportDialog';
 export function PlainImageDialog({
   image,
   risuCard,
+  rawBytes,
   close,
 }: {
   image: DroppedImage;
   risuCard?: RisuCardAttachment;
+  rawBytes?: Uint8Array;
   close: () => void;
 }) {
   const library = useLibrary();
@@ -69,9 +73,25 @@ export function PlainImageDialog({
               ? `Risu 캐릭터 카드 「${risuCard.name}」 메타데이터가 감지되었습니다.`
               : '이 이미지에는 NovelAI 생성 정보가 없습니다.'}
           </p>
-          {risuCard && (
+          {risuCard && rawBytes && (
             <button
               className="accent"
+              onClick={() =>
+                void run('Risu 카드를 여는 중', async () => {
+                  const summary = await risuApi().risuOpenBytes(image.name, rawBytes);
+                  useRisuStore.setState({ summary, thumbs: {} });
+                  openRisuCardTab();
+                  toast(`Risu 카드 「${summary.fields.name || image.name}」을(를) 열었습니다.`);
+                  close();
+                })
+              }
+            >
+              Risu 카드 탭에서 편집
+            </button>
+          )}
+          {risuCard && (
+            <button
+              className={rawBytes ? '' : 'accent'}
               onClick={() => {
                 useAgentStore.setState({ attachedCard: risuCard });
                 setAgentDrawerOpen(true);

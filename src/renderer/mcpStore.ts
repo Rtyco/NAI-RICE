@@ -24,7 +24,7 @@ import {
   useStore,
 } from './store';
 
-export type McpConsoleTab = 'console' | 'connect' | 'agent' | 'tools';
+export type McpConsoleTab = 'console' | 'connect' | 'agent' | 'risu' | 'tools';
 
 const MCP_CLIENT_KEY = 'mcp-client-kind';
 

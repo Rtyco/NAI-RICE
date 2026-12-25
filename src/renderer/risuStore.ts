@@ -1,0 +1,317 @@
+import { create } from 'zustand';
+import { createReference } from '../core/model/defaults';
+import { patchItem } from '../core/model/mutations';
+import { toRisuCardAttachment } from '../core/risu/RisuCardDocument';
+import type {
+  RisuCardSummary,
+  RisuEditableFields,
+  RisuEditableLoreEntry,
+} from '../core/risu/types';
+import type { RisuPackScenesRequest } from '../shared/ipc';
+import { useAgentStore } from './agentStore';
+import { addAidFromImage, type AidSection } from './aidImport';
+import { risuApi } from './desktop';
+import { setAgentDrawerOpen, setWorkspaceMode } from './layout';
+import { setMcpTab } from './mcpStore';
+import {
+  currentProject,
+  errorMessage,
+  openLibrary,
+  run,
+  setPendingReference,
+  toast,
+  updateLibrary,
+} from './store';
+
+export type RisuStoreState = {
+  summary: RisuCardSummary | null;
+  thumbs: Record<string, string>;
+  busy: boolean;
+};
+
+export const useRisuStore = create<RisuStoreState>(() => ({
+  summary: null,
+  thumbs: {},
+  busy: false,
+}));
+
+const set = useRisuStore.setState;
+const get = useRisuStore.getState;
+
+let risuInitialized = false;
+
+export async function initializeRisu(): Promise<void> {
+  if (risuInitialized) return;
+  risuInitialized = true;
+  try {
+    const summary = await risuApi().risuGetSummary();
+    set({ summary });
+  } catch {
+    // 무시
+  }
+}
+
+export function subscribeRisu(): () => void {
+  return risuApi().onRisuChanged((summary) => {
+    set((state) => ({
+      summary,
+      thumbs: summary && state.summary?.sessionId === summary.sessionId ? state.thumbs : {},
+    }));
+  });
+}
+
+export function openRisuCardTab(): void {
+  setWorkspaceMode('mcp');
+  setMcpTab('risu');
+}
+
+export async function openRisuCardFromDialog(): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const summary = await risuApi().risuOpenDialog();
+    if (!summary) return false;
+    set({ summary, thumbs: {} });
+    toast(`Risu 카드 「${summary.fields.name || summary.sourceName}」을(를) 열었습니다.`);
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function openRisuCardFromFile(file: File): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const summary = await risuApi().risuOpenBytes(file.name, bytes);
+    set({ summary, thumbs: {} });
+    openRisuCardTab();
+    toast(`Risu 카드 「${summary.fields.name || summary.sourceName}」을(를) 열었습니다.`);
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function createNewRisuCard(name?: string): Promise<void> {
+  set({ busy: true });
+  try {
+    const summary = await risuApi().risuCreateNew(name);
+    set({ summary, thumbs: {} });
+    toast(`새 Risu 카드 「${summary.fields.name}」을(를) 만들었습니다.`);
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function closeRisuCard(): Promise<void> {
+  await risuApi().risuClose();
+  set({ summary: null, thumbs: {} });
+}
+
+export async function saveRisuFields(fields: RisuEditableFields): Promise<void> {
+  try {
+    const summary = await risuApi().risuUpdateFields(fields);
+    set({ summary });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function saveRisuLorebook(
+  lorebookName: string,
+  loreEntries: RisuEditableLoreEntry[],
+): Promise<void> {
+  try {
+    const summary = await risuApi().risuUpdateLorebook(lorebookName, loreEntries);
+    set({ summary });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+const pendingThumbs = new Set<string>();
+
+export async function ensureRisuThumb(assetId: string): Promise<void> {
+  if (get().thumbs[assetId] || pendingThumbs.has(assetId)) return;
+  pendingThumbs.add(assetId);
+  try {
+    const dataUrl = await risuApi().risuAssetThumb(assetId);
+    if (dataUrl) {
+      set((state) => ({ thumbs: { ...state.thumbs, [assetId]: dataUrl } }));
+    }
+  } catch {
+    // 썸네일 실패 무시
+  } finally {
+    pendingThumbs.delete(assetId);
+  }
+}
+
+export async function replaceRisuPortrait(): Promise<void> {
+  set({ busy: true });
+  try {
+    const summary = await risuApi().risuReplacePortraitDialog();
+    if (!summary) return;
+    set((state) => {
+      const nextThumbs = { ...state.thumbs };
+      if (summary.portraitAssetId) delete nextThumbs[summary.portraitAssetId];
+      return { summary, thumbs: nextThumbs };
+    });
+    toast('대표 초상화를 변경했습니다.');
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function addRisuAssetsFromDialog(): Promise<void> {
+  set({ busy: true });
+  try {
+    const summary = await risuApi().risuAddAssetsDialog();
+    if (!summary) return;
+    set({ summary });
+    toast('이미지 에셋을 추가했습니다.');
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function setRisuAssetAsPortrait(assetId: string): Promise<void> {
+  try {
+    const summary = await risuApi().risuSetAssetPortrait(assetId);
+    set((state) => {
+      const nextThumbs = { ...state.thumbs };
+      if (summary.portraitAssetId) delete nextThumbs[summary.portraitAssetId];
+      return { summary, thumbs: nextThumbs };
+    });
+    toast('선택한 이미지를 대표 초상화로 지정했습니다.');
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function renameRisuAsset(assetId: string, name: string): Promise<void> {
+  try {
+    const summary = await risuApi().risuRenameAsset(assetId, name);
+    set({ summary });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function deleteRisuAssets(assetIds: string[]): Promise<void> {
+  if (!assetIds.length) return;
+  try {
+    const summary = await risuApi().risuDeleteAssets(assetIds);
+    set((state) => {
+      const nextThumbs = { ...state.thumbs };
+      for (const id of assetIds) delete nextThumbs[id];
+      return { summary, thumbs: nextThumbs };
+    });
+    toast(`에셋 ${assetIds.length}개를 제거했습니다.`);
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function packScenesIntoRisuCard(request: RisuPackScenesRequest): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const res = await risuApi().risuPackScenes(request);
+    set({ summary: res.summary, thumbs: {} });
+    toast(
+      `씬 이미지 ${res.addedCount + res.replacedCount}장을 카드 에셋에 담았습니다 (추가 ${res.addedCount} · 교체 ${res.replacedCount}).`,
+    );
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function exportRisuCard(format: 'charx' | 'png' | 'json'): Promise<void> {
+  set({ busy: true });
+  try {
+    const filePath = await risuApi().risuExport(format);
+    if (filePath) toast(`Risu 카드를 저장했습니다: ${filePath}`);
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function sendRisuAssetToAid(assetId: string, section: AidSection): Promise<void> {
+  const full = await risuApi().risuAssetFull(assetId);
+  if (!full) {
+    toast('이미지 데이터를 읽을 수 없습니다.', 'error');
+    return;
+  }
+  const project = currentProject();
+  await run('라이브러리에 추가하는 중', async () => {
+    const id = await addAidFromImage(
+      section,
+      { name: full.filename, dataUrl: full.dataUrl },
+      full.name,
+      project?.id,
+    );
+    const label = section === 'characterReferences' ? '캐릭터 레퍼런스' : '바이브';
+    if (project)
+      toast(`「${full.name}」을(를) ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`);
+    else {
+      toast(`「${full.name}」을(를) 새 ${label}로 추가했습니다.`);
+      setWorkspaceMode('normal');
+      openLibrary(section, id);
+    }
+  });
+}
+
+export async function sendRisuAssetToInpaint(assetId: string): Promise<void> {
+  const full = await risuApi().risuAssetFull(assetId);
+  if (!full) {
+    toast('이미지 데이터를 읽을 수 없습니다.', 'error');
+    return;
+  }
+  const project = currentProject();
+  const created = createReference(full.name);
+  updateLibrary((current) => {
+    let next = { ...current, references: [...current.references, created] };
+    if (project) {
+      next = patchItem(next, 'projects', project.id, (item) => ({
+        ...item,
+        referenceId: created.id,
+      }));
+    }
+    return next;
+  });
+  setPendingReference({ referenceId: created.id, dataUrl: full.dataUrl, name: full.filename });
+  setWorkspaceMode('normal');
+  openLibrary('references', created.id);
+  toast(`「${full.name}」을(를) 새 인페인트 참고로 열었습니다.`);
+}
+
+export async function attachOpenRisuCardToAgent(): Promise<void> {
+  const summary = get().summary;
+  if (!summary) return;
+  const portrait = summary.portraitAssetId
+    ? await risuApi()
+        .risuAssetFull(summary.portraitAssetId)
+        .catch(() => null)
+    : null;
+  const attachment = toRisuCardAttachment(summary, portrait ?? undefined);
+  useAgentStore.setState({ attachedCard: attachment });
+  setAgentDrawerOpen(true);
+  toast(`Risu 카드 「${attachment.name}」을(를) AI 에이전트에 첨부했습니다.`);
+}

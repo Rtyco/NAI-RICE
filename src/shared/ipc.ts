@@ -28,6 +28,11 @@ import type {
   Reference,
   Vibe,
 } from '../core/domain/types';
+import type {
+  RisuCardSummary,
+  RisuEditableFields,
+  RisuEditableLoreEntry,
+} from '../core/risu/types';
 import type { PrepareBorderLineInput } from '../core/model/lineFix';
 import type { UpdateCheckResult } from '../core/update/UpdateCheck';
 import type { TokenizerName } from '../core/prompts/PromptTokens';
@@ -567,6 +572,54 @@ export type AgentApi = {
   onAgentState: (listener: (state: AgentSessionState) => void) => () => void;
 };
 
+export type RisuPackScenesRequest = {
+  projectId: string;
+  items: Array<{ generationId: string; assetName: string }>;
+  format: ExportFormat;
+  quality: number;
+  processing?: ExportProcessing;
+  conflictMode: 'replace' | 'rename';
+  setFirstAsPortrait?: boolean;
+};
+
+export type RisuPackScenesResult = {
+  summary: RisuCardSummary;
+  addedCount: number;
+  replacedCount: number;
+  assetNames: string[];
+};
+
+export type RisuAssetFull = {
+  dataUrl: string;
+  filename: string;
+  name: string;
+  mime: string;
+};
+
+export type RisuApi = {
+  risuGetSummary: () => Promise<RisuCardSummary | null>;
+  risuOpenDialog: () => Promise<RisuCardSummary | null>;
+  risuOpenPath: (filePath: string) => Promise<RisuCardSummary>;
+  risuOpenBytes: (filename: string, bytes: Uint8Array) => Promise<RisuCardSummary>;
+  risuCreateNew: (name?: string) => Promise<RisuCardSummary>;
+  risuClose: () => Promise<void>;
+  risuUpdateFields: (fields: RisuEditableFields) => Promise<RisuCardSummary>;
+  risuUpdateLorebook: (
+    lorebookName: string,
+    loreEntries: RisuEditableLoreEntry[],
+  ) => Promise<RisuCardSummary>;
+  risuAssetThumb: (assetId: string) => Promise<string | null>;
+  risuAssetFull: (assetId: string) => Promise<RisuAssetFull | null>;
+  risuAddAssetsDialog: () => Promise<RisuCardSummary | null>;
+  risuReplacePortraitDialog: () => Promise<RisuCardSummary | null>;
+  risuSetAssetPortrait: (assetId: string) => Promise<RisuCardSummary>;
+  risuRenameAsset: (assetId: string, name: string) => Promise<RisuCardSummary>;
+  risuDeleteAssets: (assetIds: string[]) => Promise<RisuCardSummary>;
+  risuPackScenes: (request: RisuPackScenesRequest) => Promise<RisuPackScenesResult>;
+  risuExport: (format: 'charx' | 'png' | 'json') => Promise<string | null>;
+  onRisuChanged: (listener: (summary: RisuCardSummary | null) => void) => () => void;
+};
+
 export type DesktopApi = LibraryApi &
   FileApi &
   AccountApi &
@@ -574,4 +627,5 @@ export type DesktopApi = LibraryApi &
   StorageApi &
   AppApi &
   McpApi &
-  AgentApi;
+  AgentApi &
+  RisuApi;

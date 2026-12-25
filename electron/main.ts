@@ -14,6 +14,7 @@ import { AiTools } from './services/AiTools';
 import { AppCache } from './services/AppCache';
 import { McpClientInstaller } from './services/McpClientInstaller';
 import { McpServer } from './services/McpServer';
+import { RisuWorkspace } from './services/RisuWorkspace';
 import { TokenizerFiles } from './services/TokenizerFiles';
 import { Exporter } from './services/Exporter';
 import { createFreshRoot, removeFreshRoot } from './services/freshData';
@@ -146,11 +147,13 @@ async function createServices(): Promise<AppServices> {
   await queue.initialize();
   const requests = new GenerationRequests(queue, account, library);
   const aiVault = new AiKeyVault(userData);
+  const risu = new RisuWorkspace(library, dialog, (summary) => broadcast('risu:changed', summary));
   const aiTools = new AiTools({
     library,
     queue,
     requests,
     account,
+    risu,
     onLibraryChanged: (change) => broadcast('mcp:library-changed', change),
     onActivity: (entry) => broadcast('mcp:activity', entry),
   });
@@ -183,6 +186,7 @@ async function createServices(): Promise<AppServices> {
     aiVault,
     aiTools,
     aiAgent,
+    risu,
     mcp,
     mcpClients: new McpClientInstaller(),
     appCache: new AppCache(userData, queueFile, () => session.defaultSession),

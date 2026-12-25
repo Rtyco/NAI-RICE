@@ -42,7 +42,7 @@ const SHORTCUTS: Array<{ title: string; keys: Array<[string, string]> }> = [
       ['Ctrl+S', '지금 저장 (평소에도 자동 저장)'],
       ['Ctrl+,', '프로그램 설정'],
       ['Ctrl+B', '사이드바 펼침 → 아이콘만 → 숨김'],
-      ['Ctrl+Shift+M', '일반 모드 · MCP 모드 전환'],
+      ['Ctrl+Shift+M', '일반 모드 · AI · MCP 모드 전환'],
       ['Ctrl+Shift+A', 'AI 에이전트 패널 열기·닫기'],
       ['Ctrl+G', '선택한 작업·라이브러리 항목을 새 폴더로 묶기'],
       ['Ctrl+V', '이미지 붙여 넣기 (끌어 놓기와 같음)'],

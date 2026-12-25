@@ -1,5 +1,6 @@
 import { Icon } from '../../components/Icon';
 import { setMcpTab, useMcpStore } from '../../mcpStore';
+import { useRisuStore } from '../../risuStore';
 import { useStore } from '../../store';
 import { AiAgentSettingsPanel } from '../settings/AiAgentTab';
 import { McpActivityConsole } from './McpActivityConsole';
@@ -7,25 +8,23 @@ import { McpApprovalBanner } from './McpApprovalBanner';
 import { McpConnectPermissions } from './McpConnectPermissions';
 import { McpServerBar } from './McpServerBar';
 import { McpToolsPlayground } from './McpToolsPlayground';
+import { RisuCardWorkspace } from './RisuCardWorkspace';
 
-/**
- * 안 A: 전용 MCP 관제 콘솔.
- * 일반 모드의 이미지 생성 UI를 복제하지 않고 서버 상태 · 활동 콘솔 · 연결/권한 · 도구 테스트에 집중한다.
- */
 export function McpWorkspaceView() {
   const activeTab = useMcpStore((state) => state.activeTab);
   const activities = useMcpStore((state) => state.activities);
   const tools = useMcpStore((state) => state.tools);
   const status = useMcpStore((state) => state.status);
+  const risuSummary = useRisuStore((state) => state.summary);
   const freeOnly = useStore((state) => state.library!.settings.mcp.freeOnly);
 
   return (
-    <section className="mcp-console-view" aria-label="MCP 관제 콘솔">
+    <section className="mcp-console-view" aria-label="AI · MCP 콘솔">
       <McpServerBar />
 
       {status.error && <div className="missing-banner">⚠ MCP 서버 오류: {status.error}</div>}
 
-      <div className="mcp-editor-tabs" role="tablist" aria-label="MCP 콘솔 탭">
+      <div className="mcp-editor-tabs" role="tablist" aria-label="AI · MCP 콘솔 탭">
         <button
           type="button"
           role="tab"
@@ -64,13 +63,29 @@ export function McpWorkspaceView() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'risu'}
+          className={`mcp-editor-tab ${activeTab === 'risu' ? 'active' : ''}`}
+          onClick={() => setMcpTab('risu')}
+        >
+          <Icon name="card" size={14} />
+          <span>Risu 카드</span>
+          {risuSummary && (
+            <span className={risuSummary.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
+              {risuSummary.fields.name || '열림'}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'tools'}
           className={`mcp-editor-tab ${activeTab === 'tools' ? 'active' : ''}`}
           onClick={() => setMcpTab('tools')}
         >
           <Icon name="mcp" size={14} />
           <span>도구 테스트</span>
-          <span className="mcp-tab-count">{tools.length || 13}</span>
+          <span className="mcp-tab-count">{tools.length || 15}</span>
         </button>
       </div>
 
@@ -80,6 +95,7 @@ export function McpWorkspaceView() {
         {activeTab === 'console' && <McpActivityConsole />}
         {activeTab === 'connect' && <McpConnectPermissions />}
         {activeTab === 'agent' && <AiAgentSettingsPanel layout="wide" />}
+        {activeTab === 'risu' && <RisuCardWorkspace />}
         {activeTab === 'tools' && <McpToolsPlayground />}
       </div>
     </section>

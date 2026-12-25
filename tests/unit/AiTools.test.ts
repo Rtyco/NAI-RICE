@@ -276,8 +276,8 @@ describe('AiTools', () => {
   it('도구 카탈로그와 읽기 전용 도구 테스트 실행기를 안전하게 제공한다', async () => {
     const fixture = await makeFixture();
     const catalog = fixture.tools.getToolCatalog();
-    expect(catalog.length).toBe(13);
-    expect(catalog.filter((tool) => tool.readOnly).length).toBe(5);
+    expect(catalog.length).toBe(15);
+    expect(catalog.filter((tool) => tool.readOnly).length).toBe(6);
 
     const res = await fixture.tools.testReadOnlyTool('list_projects', {});
     expect(res.ok).toBe(true);

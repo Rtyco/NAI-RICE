@@ -20,6 +20,7 @@ import {
   workspaceModeOf,
 } from '../layout';
 import { startMcpServer, stopMcpServer, toggleMcpWorkspaceMode, useMcpStore } from '../mcpStore';
+import { openRisuCardTab } from '../risuStore';
 import { queueCommands } from '../queueSummary';
 import { SECTIONS } from '../sections';
 import {
@@ -115,12 +116,20 @@ function CommandPalette() {
               run: () => setSettingsOpen(true, 'agent'),
             },
             {
+              id: 'open-risu-card-tab',
+              group: 'AI',
+              label: 'Risu 카드 워크스페이스 열기',
+              keywords: 'risu charx card lorebook 에셋 캐릭터 카드 편집',
+              icon: 'card',
+              run: openRisuCardTab,
+            },
+            {
               id: 'toggle-workspace-mode',
               group: '화면',
-              label: workspaceMode === 'mcp' ? '일반 모드로 전환' : 'MCP 모드로 전환',
+              label: workspaceMode === 'mcp' ? '일반 모드로 전환' : 'AI · MCP 모드로 전환',
               detail: mcpRunning ? 'MCP 서버 실행 중' : 'MCP 서버 중지됨',
               shortcut: 'Ctrl+Shift+M',
-              keywords: 'mcp normal workspace mode 전환',
+              keywords: 'ai mcp normal workspace mode 전환',
               icon: 'mcp',
               run: () => void toggleMcpWorkspaceMode(),
             },

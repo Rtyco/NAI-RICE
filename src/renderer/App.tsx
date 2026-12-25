@@ -35,6 +35,7 @@ import {
 } from './layout';
 import { initializeAgent, subscribeAgent } from './agentStore';
 import { initializeMcp, subscribeMcp } from './mcpStore';
+import { initializeRisu, subscribeRisu } from './risuStore';
 import { AiAgentDrawer } from './components/AiAgentDrawer';
 import { LibraryView } from './views/LibraryView';
 import { FreeView } from './views/FreeView';
@@ -268,11 +269,13 @@ export default function App() {
   useEffect(() => subscribeToMain(), []);
   useEffect(() => (appCapabilities().mcpAvailable ? subscribeMcp() : undefined), []);
   useEffect(() => (appCapabilities().mcpAvailable ? subscribeAgent() : undefined), []);
+  useEffect(() => (appCapabilities().mcpAvailable ? subscribeRisu() : undefined), []);
   useEffect(() => {
     void initialize().then(() => {
       if (appCapabilities().mcpAvailable) {
         void initializeMcp();
         void initializeAgent();
+        void initializeRisu();
       }
     });
   }, []);

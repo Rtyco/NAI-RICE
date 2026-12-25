@@ -11,6 +11,7 @@ import type {
   McpToolTestResult,
   ToolExecutionPolicy,
 } from '../../src/core/ai/types';
+import type { RisuCardSummary, RisuEditableFields } from '../../src/core/risu/types';
 import type {
   CharacterPromptSet,
   Emotion,
@@ -103,11 +104,26 @@ export type AiToolsRequestsPort = {
   enqueue(request: unknown): Promise<GenerationEnqueueResult>;
 };
 
+export type AiToolsRisuPort = {
+  getSummary(): RisuCardSummary | null;
+  patchFromAgent(patch: {
+    fields?: Partial<RisuEditableFields>;
+    upsertLoreEntries?: Array<{
+      name: string;
+      keys?: string[];
+      content: string;
+      enabled?: boolean;
+      constant?: boolean;
+    }>;
+  }): { summary: RisuCardSummary; changes: string[] };
+};
+
 export type AiToolsDeps = {
   library: AiToolsLibraryPort;
   queue: AiToolsQueuePort;
   requests: AiToolsRequestsPort;
   account: { readonly latest: TokenStatus | undefined };
+  risu?: AiToolsRisuPort;
   onLibraryChanged?: (change: McpExternalLibraryChange) => void;
   onActivity?: (entry: McpActivityEntry) => void;
 };
@@ -280,6 +296,29 @@ const exportProjectArgsSchema = z.object({
   scope: z.enum(['scene', 'combo', 'all']).optional(),
   filenameTemplate: z.string().min(1).optional(),
   subfolder: z.string().trim().min(1).optional(),
+});
+
+const updateOpenRisuCardArgsSchema = z.object({
+  name: z.string().trim().min(1).optional(),
+  creator: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  description: z.string().optional(),
+  personality: z.string().optional(),
+  scenario: z.string().optional(),
+  firstMessage: z.string().optional(),
+  systemPrompt: z.string().optional(),
+  creatorNotes: z.string().optional(),
+  upsertLoreEntries: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1),
+        keys: z.array(z.string()).optional(),
+        content: z.string(),
+        enabled: z.boolean().optional(),
+        constant: z.boolean().optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
@@ -598,6 +637,49 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     },
     annotations: { readOnlyHint: false },
   },
+  {
+    name: 'get_open_risu_card',
+    description:
+      '현재 NAI RICE의 「Risu 카드」 탭에 열려 있는 캐릭터 카드(.charx/.png/.json)의 기본 정보, 로어북 항목, 이미지 에셋 이름 목록을 조회합니다.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'update_open_risu_card',
+    description:
+      '현재 「Risu 카드」 탭에 열려 있는 캐릭터 카드의 설명·성격·시나리오·첫 대사·태그 또는 로어북 항목을 수정·추가합니다. 원본의 Risu 확장 설정은 보존됩니다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        creator: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' } },
+        description: { type: 'string' },
+        personality: { type: 'string' },
+        scenario: { type: 'string' },
+        firstMessage: { type: 'string' },
+        systemPrompt: { type: 'string' },
+        creatorNotes: { type: 'string' },
+        upsertLoreEntries: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['name', 'content'],
+            properties: {
+              name: { type: 'string' },
+              keys: { type: 'array', items: { type: 'string' } },
+              content: { type: 'string' },
+              enabled: { type: 'boolean' },
+              constant: { type: 'boolean' },
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+  },
 ];
 
 function toolKind(name: string): McpActivityKind {
@@ -606,7 +688,8 @@ function toolKind(name: string): McpActivityKind {
     name === 'get_project' ||
     name === 'list_library' ||
     name === 'get_queue_status' ||
-    name === 'get_scene_results'
+    name === 'get_scene_results' ||
+    name === 'get_open_risu_card'
   ) {
     return 'read';
   }
@@ -957,6 +1040,10 @@ export class AiTools {
         return this.enqueueScenes(enqueueScenesArgsSchema.parse(rawArgs), mcp);
       case 'export_project':
         return this.exportProject(exportProjectArgsSchema.parse(rawArgs));
+      case 'get_open_risu_card':
+        return this.getOpenRisuCard();
+      case 'update_open_risu_card':
+        return this.updateOpenRisuCard(updateOpenRisuCardArgsSchema.parse(rawArgs));
       default:
         throw new Error(`알 수 없는 MCP 도구입니다: ${name}`);
     }
@@ -1845,6 +1932,58 @@ export class AiTools {
         risuAssetNames,
       },
       summary: `작업 「${project.name}」 이미지 ${fileNames.length}장을 내보냈습니다.`,
+    };
+  }
+
+  private async getOpenRisuCard() {
+    const summary = this.deps.risu?.getSummary();
+    if (!summary) {
+      return {
+        data: { open: false, message: '현재 Risu 카드 탭에 열려 있는 카드가 없습니다.' },
+        summary: '열려 있는 Risu 카드가 없습니다.',
+      };
+    }
+    return {
+      data: {
+        open: true,
+        sourceName: summary.sourceName,
+        format: summary.format,
+        dirty: summary.dirty,
+        fields: summary.fields,
+        lorebookName: summary.lorebookName,
+        loreEntries: summary.loreEntries.slice(0, 60).map((entry) => ({
+          name: entry.name,
+          keys: entry.keys,
+          enabled: entry.enabled,
+          constant: entry.constant,
+          content: entry.content.slice(0, 1200),
+        })),
+        imageAssetNames: summary.assets
+          .filter((item) => item.isImage)
+          .map((item) => ({ name: item.name, type: item.type, ext: item.ext })),
+        preservedExtras: summary.preservedExtras,
+      },
+      summary: `열려 있는 Risu 카드 「${summary.fields.name || summary.sourceName}」 정보를 조회했습니다.`,
+    };
+  }
+
+  private async updateOpenRisuCard(args: z.infer<typeof updateOpenRisuCardArgsSchema>) {
+    if (!this.deps.risu?.getSummary()) {
+      throw new Error('현재 Risu 카드 탭에 열려 있는 카드가 없습니다. 먼저 카드를 여십시오.');
+    }
+    const { upsertLoreEntries, ...fields } = args;
+    const { summary, changes } = this.deps.risu.patchFromAgent({
+      fields,
+      upsertLoreEntries,
+    });
+    return {
+      data: {
+        name: summary.fields.name,
+        dirty: summary.dirty,
+        changes,
+        loreCount: summary.loreEntries.length,
+      },
+      summary: `Risu 카드 「${summary.fields.name}」을(를) 수정했습니다 (${changes.join(', ') || '변경 없음'}).`,
     };
   }
 }

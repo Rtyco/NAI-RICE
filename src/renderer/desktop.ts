@@ -9,6 +9,7 @@ import {
   type LibraryApi,
   type McpApi,
   type QueueApi,
+  type RisuApi,
   type StorageApi,
 } from '../shared/ipc';
 
@@ -23,5 +24,6 @@ export const storageApi = (): StorageApi => desktop();
 export const appApi = (): AppApi => desktop();
 export const mcpApi = (): McpApi => desktop();
 export const agentApi = (): AgentApi => desktop();
+export const risuApi = (): RisuApi => desktop();
 export const appCapabilities = (): AppCapabilities =>
   window.referenceDesk?.capabilities?.() ?? DESKTOP_CAPABILITIES;

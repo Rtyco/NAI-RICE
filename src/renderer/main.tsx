@@ -206,6 +206,25 @@ function createPreviewApi(): DesktopApi {
       totalUsage: { inputTokens: 0, outputTokens: 0 },
     }),
     onAgentState: none,
+
+    risuGetSummary: async () => null,
+    risuOpenDialog: unsupported,
+    risuOpenPath: unsupported,
+    risuOpenBytes: unsupported,
+    risuCreateNew: unsupported,
+    risuClose: async () => undefined,
+    risuUpdateFields: unsupported,
+    risuUpdateLorebook: unsupported,
+    risuAssetThumb: async () => null,
+    risuAssetFull: async () => null,
+    risuAddAssetsDialog: unsupported,
+    risuReplacePortraitDialog: unsupported,
+    risuSetAssetPortrait: unsupported,
+    risuRenameAsset: unsupported,
+    risuDeleteAssets: unsupported,
+    risuPackScenes: unsupported,
+    risuExport: unsupported,
+    onRisuChanged: none,
   };
 }
 

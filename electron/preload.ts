@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AgentSessionState, McpActivityEntry, McpServerStatus } from '../src/core/ai/types';
+import type { RisuCardSummary } from '../src/core/risu/types';
 import type { GenerationSummary, QueueView } from '../src/core/domain/types';
 import type {
   AppCapabilities,
@@ -177,6 +178,26 @@ const api: DesktopApi = {
   agentStop: () => ipcRenderer.invoke('agent:stop'),
   agentReset: () => ipcRenderer.invoke('agent:reset'),
   onAgentState: (listener) => subscribe<AgentSessionState>('agent:state', listener),
+
+  risuGetSummary: () => ipcRenderer.invoke('risu:summary'),
+  risuOpenDialog: () => ipcRenderer.invoke('risu:open-dialog'),
+  risuOpenPath: (filePath) => ipcRenderer.invoke('risu:open-path', filePath),
+  risuOpenBytes: (filename, bytes) => ipcRenderer.invoke('risu:open-bytes', filename, bytes),
+  risuCreateNew: (name) => ipcRenderer.invoke('risu:create-new', name),
+  risuClose: () => ipcRenderer.invoke('risu:close'),
+  risuUpdateFields: (fields) => ipcRenderer.invoke('risu:update-fields', fields),
+  risuUpdateLorebook: (lorebookName, loreEntries) =>
+    ipcRenderer.invoke('risu:update-lorebook', lorebookName, loreEntries),
+  risuAssetThumb: (assetId) => ipcRenderer.invoke('risu:asset-thumb', assetId),
+  risuAssetFull: (assetId) => ipcRenderer.invoke('risu:asset-full', assetId),
+  risuAddAssetsDialog: () => ipcRenderer.invoke('risu:add-assets-dialog'),
+  risuReplacePortraitDialog: () => ipcRenderer.invoke('risu:replace-portrait-dialog'),
+  risuSetAssetPortrait: (assetId) => ipcRenderer.invoke('risu:set-asset-portrait', assetId),
+  risuRenameAsset: (assetId, name) => ipcRenderer.invoke('risu:rename-asset', assetId, name),
+  risuDeleteAssets: (assetIds) => ipcRenderer.invoke('risu:delete-assets', assetIds),
+  risuPackScenes: (request) => ipcRenderer.invoke('risu:pack-scenes', request),
+  risuExport: (format) => ipcRenderer.invoke('risu:export', format),
+  onRisuChanged: (listener) => subscribe<RisuCardSummary | null>('risu:changed', listener),
 };
 
 contextBridge.exposeInMainWorld('referenceDesk', api);

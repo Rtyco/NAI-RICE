@@ -376,6 +376,14 @@ const ICONS = {
       <path d="m12 6.8 1.5 2.7 2.7 1.5-2.7 1.5L12 15.2l-1.5-2.7L7.8 11l2.7-1.5Z" />
     </>
   ),
+  // Risu 캐릭터 카드 편집 탭(가로 프로필 카드). portrait·reference와 구분.
+  card: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2.2" />
+      <circle cx="8.5" cy="10.5" r="1.9" />
+      <path d="M5.7 15.6c.6-1.4 1.6-2 2.8-2s2.2.6 2.8 2M14 9.5h4.2M14 13h4.2M14 16h2.8" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

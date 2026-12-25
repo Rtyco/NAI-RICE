@@ -32,6 +32,7 @@ import type { AiTools } from './services/AiTools';
 import type { Exporter } from './services/Exporter';
 import type { McpClientInstaller } from './services/McpClientInstaller';
 import type { McpServer } from './services/McpServer';
+import type { RisuWorkspace } from './services/RisuWorkspace';
 import {
   importPackageResults,
   importSDStudioResults,
@@ -74,9 +75,52 @@ export type AppServices = {
   aiVault: AiKeyVault;
   aiTools: AiTools;
   aiAgent: AiAgentService;
+  risu: RisuWorkspace;
   mcp: McpServer;
   mcpClients: McpClientInstaller;
 };
+
+const risuFieldsSchema = z.object({
+  name: z.string(),
+  creator: z.string(),
+  characterVersion: z.string(),
+  tags: z.array(z.string()),
+  description: z.string(),
+  personality: z.string(),
+  scenario: z.string(),
+  firstMessage: z.string(),
+  alternateGreetings: z.array(z.string()),
+  systemPrompt: z.string(),
+  postHistoryInstructions: z.string(),
+  creatorNotes: z.string(),
+});
+
+const risuLoreEntrySchema = z.object({
+  uid: z.string().min(1),
+  name: z.string(),
+  keys: z.array(z.string()),
+  content: z.string(),
+  enabled: z.boolean(),
+  constant: z.boolean(),
+  insertionOrder: z.number(),
+});
+
+const risuPackScenesSchema = z.object({
+  projectId: z.string().min(1),
+  items: z
+    .array(
+      z.object({
+        generationId: z.string().min(1),
+        assetName: z.string().min(1),
+      }),
+    )
+    .min(1),
+  format: z.enum(['png', 'webp', 'avif']),
+  quality: exportQualitySchema,
+  processing: exportRequestSchema.shape.processing,
+  conflictMode: z.enum(['replace', 'rename']),
+  setFirstAsPortrait: z.boolean().optional(),
+});
 
 const agentProviderSchema = z.enum(['openai-compat', 'gemini', 'vertex', 'anthropic']);
 const agentSendSchema = z.object({
@@ -142,6 +186,7 @@ export function registerIpc(services: AppServices): void {
     aiVault,
     aiTools,
     aiAgent,
+    risu,
     mcp,
     mcpClients,
   } = services;
@@ -466,4 +511,58 @@ export function registerIpc(services: AppServices): void {
     aiAgent.stop();
   });
   ipcMain.handle('agent:reset', () => aiAgent.reset());
+
+  ipcMain.handle('risu:summary', () => risu.getSummary());
+  ipcMain.handle('risu:open-dialog', () => risu.openFromDialog());
+  ipcMain.handle('risu:open-path', (_event, filePath: unknown) =>
+    risu.openFromPath(z.string().min(1).parse(filePath)),
+  );
+  ipcMain.handle('risu:open-bytes', (_event, filename: unknown, bytes: unknown) => {
+    const data =
+      bytes instanceof Uint8Array
+        ? bytes
+        : ArrayBuffer.isView(bytes)
+          ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+          : null;
+    if (!data) throw new Error('올바른 파일 데이터가 아닙니다.');
+    return risu.openFromBytes(z.string().min(1).parse(filename), data);
+  });
+  ipcMain.handle('risu:create-new', (_event, name?: unknown) =>
+    risu.createNew(z.string().optional().parse(name)),
+  );
+  ipcMain.handle('risu:close', () => {
+    risu.close();
+  });
+  ipcMain.handle('risu:update-fields', (_event, fields: unknown) =>
+    risu.updateFields(risuFieldsSchema.parse(fields)),
+  );
+  ipcMain.handle('risu:update-lorebook', (_event, lorebookName: unknown, loreEntries: unknown) =>
+    risu.updateLorebook(
+      z.string().parse(lorebookName),
+      z.array(risuLoreEntrySchema).parse(loreEntries),
+    ),
+  );
+  ipcMain.handle('risu:asset-thumb', (_event, assetId: unknown) =>
+    risu.getAssetThumbnail(z.string().min(1).parse(assetId)),
+  );
+  ipcMain.handle('risu:asset-full', (_event, assetId: unknown) =>
+    risu.getAssetFullDataUrl(z.string().min(1).parse(assetId)),
+  );
+  ipcMain.handle('risu:add-assets-dialog', () => risu.addAssetsFromDialog());
+  ipcMain.handle('risu:replace-portrait-dialog', () => risu.replacePortraitFromDialog());
+  ipcMain.handle('risu:set-asset-portrait', (_event, assetId: unknown) =>
+    risu.setAssetAsPortrait(z.string().min(1).parse(assetId)),
+  );
+  ipcMain.handle('risu:rename-asset', (_event, assetId: unknown, name: unknown) =>
+    risu.renameAsset(z.string().min(1).parse(assetId), z.string().min(1).parse(name)),
+  );
+  ipcMain.handle('risu:delete-assets', (_event, assetIds: unknown) =>
+    risu.deleteAssets(z.array(z.string().min(1)).parse(assetIds)),
+  );
+  ipcMain.handle('risu:pack-scenes', (_event, request: unknown) =>
+    risu.packProjectScenes(risuPackScenesSchema.parse(request)),
+  );
+  ipcMain.handle('risu:export', (_event, format: unknown) =>
+    risu.exportCard(z.enum(['charx', 'png', 'json']).parse(format)),
+  );
 }

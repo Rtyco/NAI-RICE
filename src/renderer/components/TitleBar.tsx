@@ -44,6 +44,7 @@ const MCP_TAB_LABELS = {
   console: '활동 콘솔',
   connect: '연결 · 권한',
   agent: 'AI 에이전트',
+  risu: 'Risu 카드',
   tools: '도구 테스트',
 } as const;
 
@@ -71,7 +72,7 @@ export function TitleBar() {
   );
   const displayLocation =
     workspaceMode === 'mcp'
-      ? ['MCP', MCP_TAB_LABELS[mcpTab], mcpProjectName].filter(Boolean).join(' › ')
+      ? ['AI · MCP', MCP_TAB_LABELS[mcpTab], mcpProjectName].filter(Boolean).join(' › ')
       : location;
   return (
     <div className="titlebar">
@@ -111,11 +112,11 @@ export function TitleBar() {
             type="button"
             className={workspaceMode === 'mcp' ? 'active' : ''}
             aria-pressed={workspaceMode === 'mcp'}
-            title={`MCP 모드 · ${mcpRunning ? `실행 중 (:${mcpPort})` : '중지됨'} (Ctrl+Shift+M)`}
+            title={`AI · MCP 모드 · ${mcpRunning ? `MCP 실행 중 (:${mcpPort})` : 'MCP 중지됨'} (Ctrl+Shift+M)`}
             onClick={() => void enterMcpMode()}
           >
             <span className={`mcp-dot ${mcpRunning ? 'running' : mcpError ? 'error' : ''}`} />
-            <span>MCP</span>
+            <span>AI · MCP</span>
             {unreadMcp > 0 && workspaceMode !== 'mcp' && (
               <span className="mcp-unread-badge">{unreadMcp > 99 ? '99+' : unreadMcp}</span>
             )}
