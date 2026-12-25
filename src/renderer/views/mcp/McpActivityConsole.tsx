@@ -125,7 +125,12 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
   );
 
   useEffect(() => {
-    if (entry.projectId && (entry.kind === 'generate' || entry.tool === 'get_scene_results')) {
+    if (
+      entry.projectId &&
+      (entry.kind === 'generate' ||
+        entry.tool === 'get_scene_results' ||
+        entry.tool === 'import_scene_result')
+    ) {
       void loadGenerations(entry.projectId);
     }
   }, [entry.id, entry.kind, entry.projectId, entry.tool]);
@@ -143,7 +148,10 @@ function ActivityInspector({ entry }: { entry: McpActivityEntry }) {
   );
   const showThumbs =
     Boolean(entry.projectId) &&
-    (entry.kind === 'generate' || entry.kind === 'export' || entry.tool === 'get_scene_results');
+    (entry.kind === 'generate' ||
+      entry.kind === 'export' ||
+      entry.tool === 'get_scene_results' ||
+      entry.tool === 'import_scene_result');
 
   return (
     <aside className="mcp-inspector" aria-label="호출 인스펙터">

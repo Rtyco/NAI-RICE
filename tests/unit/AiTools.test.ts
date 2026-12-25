@@ -1,9 +1,10 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiTools, type AiToolsLibraryPort } from '../../electron/services/AiTools';
+import { RisuWorkspace } from '../../electron/services/RisuWorkspace';
 import type {
   GenerationJobSnapshot,
   GenerationRecord,
@@ -58,6 +59,14 @@ async function makeFixture(initial?: (lib: Library) => void) {
     listGenerations: async (projectId) => records.get(projectId) ?? [],
     resolveProjectReal: async (projectId, relative) =>
       path.join(root, 'projects', projectId, relative),
+    projectDir: (projectId) => path.join(root, 'projects', projectId),
+    emotionOutputDir: (projectId, kind, folder) =>
+      path.join(root, 'projects', projectId, 'outputs', kind, folder),
+    toProjectRelative: (projectId, absolute) =>
+      path.relative(path.join(root, 'projects', projectId), absolute).replaceAll('\\', '/'),
+    addGeneration: async (record) => {
+      records.set(record.projectId, [...(records.get(record.projectId) ?? []), record]);
+    },
     prepareInputs: async () => {
       throw new Error('unused');
     },
@@ -97,19 +106,42 @@ async function makeFixture(initial?: (lib: Library) => void) {
     }),
   };
 
+  const risu = new RisuWorkspace(
+    {
+      root,
+      findGeneration: async (projectId, generationId) => {
+        const found = (records.get(projectId) ?? []).find((r) => r.id === generationId);
+        if (!found) throw new Error('missing');
+        return found;
+      },
+      listGenerations: library.listGenerations,
+      resolveProjectReal: library.resolveProjectReal,
+      readReferenceImages: async () => null,
+      readImageDataUrl: async () => '',
+    },
+    {
+      showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+      showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+    },
+  );
+
   const onLibraryChanged = vi.fn();
+  const onGenerationAdded = vi.fn();
   const tools = new AiTools({
     library,
     queue,
     requests,
     account,
+    risu,
     onLibraryChanged,
+    onGenerationAdded,
   });
 
   return {
     root,
     project,
     tools,
+    risu,
     getLibrary: () => current,
     records,
     queue,
@@ -117,6 +149,7 @@ async function makeFixture(initial?: (lib: Library) => void) {
     events,
     enqueuedJobs,
     onLibraryChanged,
+    onGenerationAdded,
   };
 }
 
@@ -276,7 +309,7 @@ describe('AiTools', () => {
   it('도구 카탈로그와 읽기 전용 도구 테스트 실행기를 안전하게 제공한다', async () => {
     const fixture = await makeFixture();
     const catalog = fixture.tools.getToolCatalog();
-    expect(catalog.length).toBe(15);
+    expect(catalog.length).toBe(17);
     expect(catalog.filter((tool) => tool.readOnly).length).toBe(6);
 
     const res = await fixture.tools.testReadOnlyTool('list_projects', {});
@@ -292,12 +325,18 @@ describe('AiTools', () => {
     const blockedFixture = await makeFixture();
     const blockedRead = await blockedFixture.tools.callTool('get_open_risu_card', {});
     expect(blockedRead.isError).toBe(true);
-    expect(String((blockedRead.data as { error: string }).error)).toContain('열린 Risu 카드 읽기');
+    expect(String((blockedRead.data as { error: string }).error)).toContain('열린 Risu 카드 접근');
 
     const blockedWrite = await blockedFixture.tools.callTool('update_open_risu_card', {
       name: '변경 시도',
     });
     expect(blockedWrite.isError).toBe(true);
+
+    const blockedAsset = await blockedFixture.tools.callTool('add_risu_asset', {
+      assetName: 'Blush',
+      imageBase64: 'AAAA',
+    });
+    expect(blockedAsset.isError).toBe(true);
 
     const allowedFixture = await makeFixture((lib) => {
       lib.settings.mcp.allowRisuCardRead = true;
@@ -305,5 +344,135 @@ describe('AiTools', () => {
     const allowedRead = await allowedFixture.tools.callTool('get_open_risu_card', {});
     expect(allowedRead.isError).toBeUndefined();
     expect((allowedRead.data as { open: boolean }).open).toBe(false);
+  });
+
+  it('import_scene_result로 외부 이미지를 씬 결과·썸네일·대표로 등록하고 비이미지·상대 경로를 차단한다', async () => {
+    const fixture = await makeFixture();
+    const emotion = fixture.getLibrary().emotionSets[0].emotions[0];
+    const sampleJpg = await sharp({
+      create: {
+        width: 128,
+        height: 192,
+        channels: 3,
+        background: { r: 220, g: 130, b: 170 },
+      },
+    })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    const externalPath = path.join(fixture.root, 'nano-banana-out.jpg');
+    await writeFile(externalPath, sampleJpg);
+
+    const imported = await fixture.tools.callTool('import_scene_result', {
+      projectId: fixture.project.id,
+      emotionName: emotion.name,
+      filePath: externalPath,
+      sourceLabel: 'Nano Banana',
+      prompt: 'blush, flustered',
+      setFavorite: true,
+    });
+    expect(imported.isError).toBeUndefined();
+    const data = imported.data as {
+      generationId: string;
+      file: string;
+      width: number;
+      height: number;
+      favorite: boolean;
+    };
+    expect(data.width).toBe(128);
+    expect(data.height).toBe(192);
+    expect(data.favorite).toBe(true);
+    expect(fixture.onGenerationAdded).toHaveBeenCalledTimes(1);
+    expect(fixture.getLibrary().projects[0].favorites[emotion.id]).toBe(data.generationId);
+    const savedRecords = fixture.records.get(fixture.project.id) ?? [];
+    expect(savedRecords).toHaveLength(1);
+    expect(savedRecords[0].presetName).toBe('Nano Banana');
+    expect(
+      (await stat(path.join(fixture.root, 'projects', fixture.project.id, data.file))).size,
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await stat(
+          path.join(fixture.root, 'projects', fixture.project.id, savedRecords[0].thumbFile!),
+        )
+      ).size,
+    ).toBeGreaterThan(0);
+
+    // base64 반입 및 argsSummary 마스킹 검증
+    const importedB64 = await fixture.tools.callTool('import_scene_result', {
+      projectId: fixture.project.id,
+      emotionId: emotion.id,
+      imageBase64: `data:image/jpeg;base64,${sampleJpg.toString('base64')}`,
+    });
+    expect(importedB64.isError).toBeUndefined();
+    expect(importedB64.activity.argsSummary).toContain('<base64');
+
+    // 상대 경로 및 비이미지 파일 차단
+    const relErr = await fixture.tools.callTool('import_scene_result', {
+      projectId: fixture.project.id,
+      emotionId: emotion.id,
+      filePath: 'relative/file.png',
+    });
+    expect(relErr.isError).toBe(true);
+
+    const badFile = path.join(fixture.root, 'not-an-image.txt');
+    await writeFile(badFile, 'hello world');
+    const badErr = await fixture.tools.callTool('import_scene_result', {
+      projectId: fixture.project.id,
+      emotionId: emotion.id,
+      filePath: badFile,
+    });
+    expect(badErr.isError).toBe(true);
+  });
+
+  it('add_risu_asset으로 열린 Risu 카드에 외부 이미지를 추가·교체·이름 변경·초상화 지정할 수 있다', async () => {
+    const fixture = await makeFixture((lib) => {
+      lib.settings.mcp.allowRisuCardRead = true;
+    });
+    fixture.risu.createNew('루나 라피스');
+    const samplePng = await sharp({
+      create: {
+        width: 96,
+        height: 96,
+        channels: 4,
+        background: { r: 70, g: 160, b: 230, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const imgPath = path.join(fixture.root, 'blush.png');
+    await writeFile(imgPath, samplePng);
+
+    const first = await fixture.tools.callTool('add_risu_asset', {
+      assetName: 'Blush',
+      filePath: imgPath,
+      format: 'webp',
+      setAsPortrait: true,
+    });
+    expect(first.isError).toBeUndefined();
+    const firstData = first.data as {
+      assetName: string;
+      cbsTag: string;
+      replaced: boolean;
+      isPortrait: boolean;
+      totalImageAssets: number;
+    };
+    expect(firstData.assetName).toBe('Blush');
+    expect(firstData.cbsTag).toBe('{{img::Blush}}');
+    expect(firstData.replaced).toBe(false);
+    expect(firstData.isPortrait).toBe(true);
+
+    const replaced = await fixture.tools.callTool('add_risu_asset', {
+      assetName: 'Blush',
+      filePath: imgPath,
+      conflictMode: 'replace',
+    });
+    expect((replaced.data as { replaced: boolean }).replaced).toBe(true);
+
+    const renamed = await fixture.tools.callTool('add_risu_asset', {
+      assetName: 'Blush',
+      filePath: imgPath,
+      conflictMode: 'rename',
+    });
+    expect((renamed.data as { assetName: string }).assetName).toBe('Blush_2');
   });
 });

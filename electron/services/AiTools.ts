@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
+import sharp, { type Metadata } from 'sharp';
 import { z } from 'zod';
 import type {
   McpActivityEntry,
@@ -18,6 +18,7 @@ import type {
   ExportFormat,
   ExportScope,
   GenerationJobSnapshot,
+  GenerationKind,
   GenerationRecord,
   JobAid,
   Library as LibraryData,
@@ -37,6 +38,7 @@ import {
   createPieceSet,
   createProject,
   createPromptSet,
+  DEFAULT_GENERATION_SETTINGS,
   hasScenePrompt,
   newId,
   projectAid,
@@ -59,8 +61,8 @@ import type {
   PreparedInputs,
   TokenStatus,
 } from '../../src/shared/ipc';
-import { atomicWrite, exists, KeyedMutex } from './fsUtils';
-import { exportImage } from './Images';
+import { atomicWrite, exists, KeyedMutex, uniquePath } from './fsUtils';
+import { encodeForStorage, exportImage, makeThumbnail } from './Images';
 
 export type McpToolDefinition = {
   name: string;
@@ -92,6 +94,10 @@ export type AiToolsLibraryPort = {
     file: string,
     kind: 'character' | 'vibe',
   ): Promise<PreparedImage>;
+  projectDir?(projectId: string): string;
+  emotionOutputDir?(projectId: string, kind: GenerationKind, folder: string): string;
+  toProjectRelative?(projectId: string, absolute: string): string;
+  addGeneration?(record: GenerationRecord): Promise<void>;
 };
 
 export type AiToolsQueuePort = {
@@ -116,6 +122,22 @@ export type AiToolsRisuPort = {
       constant?: boolean;
     }>;
   }): { summary: RisuCardSummary; changes: string[] };
+  addAssetFromBuffer?(input: {
+    buffer: Buffer;
+    assetName: string;
+    format?: ExportFormat;
+    quality?: number;
+    conflictMode?: 'replace' | 'rename';
+    setAsPortrait?: boolean;
+  }): Promise<{
+    summary: RisuCardSummary;
+    assetId: string;
+    assetName: string;
+    format: ExportFormat;
+    byteSize: number;
+    replaced: boolean;
+    isPortrait: boolean;
+  }>;
 };
 
 export type AiToolsDeps = {
@@ -125,16 +147,80 @@ export type AiToolsDeps = {
   account: { readonly latest: TokenStatus | undefined };
   risu?: AiToolsRisuPort;
   onLibraryChanged?: (change: McpExternalLibraryChange) => void;
+  onGenerationAdded?: (record: GenerationRecord) => void;
   onActivity?: (entry: McpActivityEntry) => void;
 };
 
 const MAX_ACTIVITIES = 100;
 const MAX_SNAPSHOTS = 25;
 const SUMMARY_TEXT_LIMIT = 4000;
+const MAX_EXTERNAL_IMAGE_BYTES = 32 * 1024 * 1024;
+const ALLOWED_IMAGE_FORMATS = new Set(['png', 'jpeg', 'webp', 'avif', 'gif']);
+
+async function readExternalImageBuffer(input: {
+  filePath?: string;
+  imageBase64?: string;
+}): Promise<{ buffer: Buffer; width: number; height: number; format: string }> {
+  if (!input.filePath && !input.imageBase64) {
+    throw new Error('filePath 또는 imageBase64 중 하나를 지정하십시오.');
+  }
+  if (input.filePath && input.imageBase64) {
+    throw new Error('filePath와 imageBase64는 동시에 지정할 수 없습니다.');
+  }
+
+  let raw: Buffer;
+  if (input.filePath) {
+    if (!path.isAbsolute(input.filePath)) {
+      throw new Error('filePath는 절대 경로여야 합니다.');
+    }
+    const stat = await fs.stat(input.filePath).catch(() => null);
+    if (!stat || !stat.isFile()) {
+      throw new Error(`이미지 파일을 찾을 수 없습니다: ${input.filePath}`);
+    }
+    if (stat.size <= 0 || stat.size > MAX_EXTERNAL_IMAGE_BYTES) {
+      throw new Error('이미지 파일 크기는 1바이트 이상 32MB 이하여야 합니다.');
+    }
+    raw = await fs.readFile(input.filePath);
+  } else {
+    const cleaned = input.imageBase64!.trim().replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+    if (!cleaned) throw new Error('imageBase64 데이터가 비어 있습니다.');
+    raw = Buffer.from(cleaned, 'base64');
+    if (raw.length <= 0 || raw.length > MAX_EXTERNAL_IMAGE_BYTES) {
+      throw new Error('이미지 데이터 크기는 1바이트 이상 32MB 이하여야 합니다.');
+    }
+  }
+
+  let meta: Metadata;
+  try {
+    meta = await sharp(raw).metadata();
+  } catch {
+    throw new Error('지원하는 래스터 이미지(PNG·JPEG·WebP·AVIF·GIF)가 아닙니다.');
+  }
+  const format = meta.format ?? '';
+  const width = meta.width ?? 0;
+  const height = meta.height ?? 0;
+  if (!ALLOWED_IMAGE_FORMATS.has(format)) {
+    throw new Error(`지원하지 않는 이미지 형식입니다: ${format || '알 수 없음'}`);
+  }
+  if (width < 16 || height < 16 || width > 8192 || height > 8192) {
+    throw new Error(`이미지 크기(${width}×${height})가 허용 범위(16~8192px)를 벗어납니다.`);
+  }
+  return { buffer: raw, width, height, format };
+}
 
 function trimSummary(value: unknown): string {
   try {
-    const text = JSON.stringify(value, null, 2);
+    const sanitized =
+      value && typeof value === 'object' && !Array.isArray(value) && 'imageBase64' in value
+        ? {
+            ...(value as Record<string, unknown>),
+            imageBase64:
+              typeof (value as Record<string, unknown>).imageBase64 === 'string'
+                ? `<base64 ${((value as Record<string, unknown>).imageBase64 as string).length}자>`
+                : (value as Record<string, unknown>).imageBase64,
+          }
+        : value;
+    const text = JSON.stringify(sanitized, null, 2);
     if (text.length <= SUMMARY_TEXT_LIMIT) return text;
     return `${text.slice(0, SUMMARY_TEXT_LIMIT)}\n…`;
   } catch {
@@ -319,6 +405,27 @@ const updateOpenRisuCardArgsSchema = z.object({
       }),
     )
     .optional(),
+});
+
+const importSceneResultArgsSchema = z.object({
+  projectId: z.string().min(1),
+  emotionId: z.string().min(1).optional(),
+  emotionName: z.string().trim().min(1).optional(),
+  filePath: z.string().trim().min(1).optional(),
+  imageBase64: z.string().trim().min(1).optional(),
+  sourceLabel: z.string().trim().max(80).optional(),
+  prompt: z.string().max(4000).optional(),
+  setFavorite: z.boolean().default(false),
+});
+
+const addRisuAssetArgsSchema = z.object({
+  assetName: z.string().trim().min(1).max(120),
+  filePath: z.string().trim().min(1).optional(),
+  imageBase64: z.string().trim().min(1).optional(),
+  format: z.enum(['webp', 'png', 'avif']).default('webp'),
+  quality: z.number().int().min(1).max(100).default(90),
+  conflictMode: z.enum(['replace', 'rename']).default('replace'),
+  setAsPortrait: z.boolean().default(false),
 });
 
 export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
@@ -680,6 +787,65 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     },
     annotations: { readOnlyHint: false },
   },
+  {
+    name: 'import_scene_result',
+    description:
+      '외부 모델(나노바나나·GPT Image·ComfyUI 등)이 생성·수정한 로컬 이미지(filePath 또는 imageBase64)를 작업의 특정 씬 결과로 등록하고 썸네일을 생성합니다. setFavorite=true면 대표 이미지로 바로 지정합니다.',
+    inputSchema: {
+      type: 'object',
+      required: ['projectId'],
+      properties: {
+        projectId: { type: 'string', description: '대상 작업 ID' },
+        emotionId: { type: 'string', description: '대상 씬 ID (emotionName 대신 사용 가능)' },
+        emotionName: { type: 'string', description: '대상 씬 이름 (예: Blush, 기쁨)' },
+        filePath: { type: 'string', description: '로컬 이미지 절대 경로 (PNG·JPEG·WebP·AVIF·GIF)' },
+        imageBase64: {
+          type: 'string',
+          description: 'base64 또는 data:image/...;base64,... 문자열 (filePath와 택1)',
+        },
+        sourceLabel: {
+          type: 'string',
+          description: '출처 표시 이름 (예: Nano Banana, GPT Image)',
+        },
+        prompt: { type: 'string', description: '생성에 사용한 프롬프트 메모 (선택)' },
+        setFavorite: { type: 'boolean', default: false, description: 'true면 해당 씬 대표로 지정' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: 'add_risu_asset',
+    description:
+      '외부 모델이 생성·수정한 이미지(filePath 또는 imageBase64)를 현재 「Risu 카드」 탭에 열려 있는 카드(.charx/.png/.json)의 이미지 에셋으로 바로 추가·교체하고 CBS 태그({{img::이름}})를 반환합니다.',
+    inputSchema: {
+      type: 'object',
+      required: ['assetName'],
+      properties: {
+        assetName: { type: 'string', description: '카드 에셋 이름 (예: Blush, happy_01)' },
+        filePath: { type: 'string', description: '로컬 이미지 절대 경로 (PNG·JPEG·WebP·AVIF·GIF)' },
+        imageBase64: {
+          type: 'string',
+          description: 'base64 또는 data:image/...;base64,... 문자열 (filePath와 택1)',
+        },
+        format: { type: 'string', enum: ['webp', 'png', 'avif'], default: 'webp' },
+        quality: { type: 'integer', minimum: 1, maximum: 100, default: 90 },
+        conflictMode: {
+          type: 'string',
+          enum: ['replace', 'rename'],
+          default: 'replace',
+          description: '같은 이름 에셋이 있을 때 교체(replace) 또는 번호 추가(rename)',
+        },
+        setAsPortrait: {
+          type: 'boolean',
+          default: false,
+          description: 'true면 대표 초상화로도 함께 지정',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+  },
 ];
 
 function toolKind(name: string): McpActivityKind {
@@ -931,11 +1097,13 @@ export class AiTools {
         throw new Error(`내보내기 도구가 꺼져 있습니다. ${channelLabel} 설정에서 허용하십시오.`);
       }
       if (
-        (name === 'get_open_risu_card' || name === 'update_open_risu_card') &&
+        (name === 'get_open_risu_card' ||
+          name === 'update_open_risu_card' ||
+          name === 'add_risu_asset') &&
         !policy.allowRisuCardRead
       ) {
         throw new Error(
-          '열린 Risu 카드 읽기가 꺼져 있습니다. MCP 연결 · 권한에서 허용한 뒤 다시 시도하십시오.',
+          '열린 Risu 카드 접근이 꺼져 있습니다. MCP 연결 · 권한에서 허용한 뒤 다시 시도하십시오.',
         );
       }
 
@@ -1053,6 +1221,10 @@ export class AiTools {
         return this.getOpenRisuCard();
       case 'update_open_risu_card':
         return this.updateOpenRisuCard(updateOpenRisuCardArgsSchema.parse(rawArgs));
+      case 'import_scene_result':
+        return this.importSceneResult(importSceneResultArgsSchema.parse(rawArgs));
+      case 'add_risu_asset':
+        return this.addRisuAsset(addRisuAssetArgsSchema.parse(rawArgs));
       default:
         throw new Error(`알 수 없는 MCP 도구입니다: ${name}`);
     }
@@ -1993,6 +2165,168 @@ export class AiTools {
         loreCount: summary.loreEntries.length,
       },
       summary: `Risu 카드 「${summary.fields.name}」을(를) 수정했습니다 (${changes.join(', ') || '변경 없음'}).`,
+    };
+  }
+
+  private async importSceneResult(args: z.infer<typeof importSceneResultArgsSchema>) {
+    if (
+      !this.deps.library.projectDir ||
+      !this.deps.library.emotionOutputDir ||
+      !this.deps.library.toProjectRelative ||
+      !this.deps.library.addGeneration
+    ) {
+      throw new Error('현재 환경에서는 외부 씬 이미지 반입을 지원하지 않습니다.');
+    }
+
+    const before = structuredClone(await this.deps.library.readCurrent());
+    const next = structuredClone(before);
+    const project = next.projects.find((item) => item.id === args.projectId);
+    if (!project) throw new Error('지정한 작업을 찾을 수 없습니다.');
+
+    const resolved = resolveProject(next, project);
+    const emotionSet = resolved.emotionSet;
+    if (!emotionSet) throw new Error('작업에 연결된 씬 모음이 없습니다.');
+
+    const emotion = args.emotionId
+      ? emotionSet.emotions.find((item) => item.id === args.emotionId)
+      : args.emotionName
+        ? (emotionSet.emotions.find((item) => item.name === args.emotionName) ??
+          emotionSet.emotions.find(
+            (item) => item.name.toLowerCase() === args.emotionName!.toLowerCase(),
+          ))
+        : undefined;
+    if (!emotion) {
+      throw new Error(
+        `지정한 씬을 찾을 수 없습니다. 사용 가능한 씬 예: ${emotionSet.emotions
+          .slice(0, 10)
+          .map((item) => item.name)
+          .join(', ')}`,
+      );
+    }
+
+    const decoded = await readExternalImageBuffer({
+      filePath: args.filePath,
+      imageBase64: args.imageBase64,
+    });
+    const png = await sharp(decoded.buffer).png().toBuffer();
+    const storageFormat = next.settings.storageFormat ?? 'png';
+    const stored = await encodeForStorage(png, storageFormat);
+
+    const existingRecords = await this.deps.library.listGenerations(project.id);
+    const sameSceneCount = existingRecords.filter((item) => item.emotionId === emotion.id).length;
+    const generationId = randomUUID();
+    const createdAt = new Date().toISOString();
+    const stem = sanitizeFilenameStem(
+      `${emotion.name}_ext_${String(sameSceneCount + 1).padStart(2, '0')}`,
+    );
+    const kind: GenerationKind = 'txt2img';
+    const outputPath = await uniquePath(
+      this.deps.library.emotionOutputDir(project.id, kind, emotion.name),
+      stem,
+      stored.extension,
+    );
+    const thumbPath = path.join(
+      this.deps.library.projectDir(project.id),
+      'thumbs',
+      `${generationId}.webp`,
+    );
+    await atomicWrite(outputPath, stored.buffer);
+    await atomicWrite(thumbPath, await makeThumbnail(png));
+
+    const firstChar = resolved.characters[0];
+    const generationSettings = resolved.preset?.generation ?? DEFAULT_GENERATION_SETTINGS;
+    const sourceLabel = args.sourceLabel || '외부 생성 (MCP)';
+    const record: GenerationRecord = {
+      id: generationId,
+      kind,
+      projectId: project.id,
+      emotionId: emotion.id,
+      emotionName: emotion.name,
+      createdAt,
+      file: this.deps.library.toProjectRelative(project.id, outputPath),
+      thumbFile: this.deps.library.toProjectRelative(project.id, thumbPath),
+      width: decoded.width,
+      height: decoded.height,
+      seed: 0,
+      variantIndex: sameSceneCount + 1,
+      presetName: sourceLabel,
+      characterName: firstChar?.character.name ?? project.name,
+      promptSetName: firstChar?.promptSet.name ?? '',
+      emotionSetName: emotionSet.name,
+      referenceName: resolved.reference?.name ?? '',
+      prompt: args.prompt ?? emotion.prompt,
+      negativePrompt: emotion.negative ?? '',
+      characterPrompt: firstChar?.promptSet.positive ?? '',
+      characterNegativePrompt: firstChar?.promptSet.negative ?? '',
+      emotionPrompt: emotion.prompt,
+      ...(emotion.negative ? { emotionNegative: emotion.negative } : {}),
+      settings: structuredClone(generationSettings),
+      anlasSpent: 0,
+      anlasEstimate: 0,
+    };
+
+    await this.deps.library.addGeneration(record);
+    this.deps.onGenerationAdded?.(record);
+
+    let afterLibrary: LibraryData | undefined;
+    if (args.setFavorite) {
+      project.favorites[emotion.id] = record.id;
+      project.updatedAt = createdAt;
+      await this.deps.library.save(next);
+      afterLibrary = next;
+    }
+
+    return {
+      projectId: project.id,
+      projectName: project.name,
+      ...(afterLibrary ? { beforeLibrary: before, afterLibrary } : {}),
+      data: {
+        projectId: project.id,
+        emotionId: emotion.id,
+        emotionName: emotion.name,
+        generationId: record.id,
+        file: record.file,
+        width: record.width,
+        height: record.height,
+        sourceLabel,
+        favorite: args.setFavorite,
+      },
+      summary: `작업 「${project.name}」 씬 「${emotion.name}」에 외부 이미지를 등록했습니다${args.setFavorite ? ' (대표 지정)' : ''}.`,
+    };
+  }
+
+  private async addRisuAsset(args: z.infer<typeof addRisuAssetArgsSchema>) {
+    if (!this.deps.risu?.getSummary() || !this.deps.risu.addAssetFromBuffer) {
+      throw new Error('현재 Risu 카드 탭에 열려 있는 카드가 없습니다. 먼저 카드를 여십시오.');
+    }
+    const decoded = await readExternalImageBuffer({
+      filePath: args.filePath,
+      imageBase64: args.imageBase64,
+    });
+    const added = await this.deps.risu.addAssetFromBuffer({
+      buffer: decoded.buffer,
+      assetName: args.assetName,
+      format: args.format,
+      quality: args.quality,
+      conflictMode: args.conflictMode,
+      setAsPortrait: args.setAsPortrait,
+    });
+    const totalImageAssets = added.summary.assets.filter((item) => item.isImage).length;
+    return {
+      data: {
+        cardName: added.summary.fields.name || added.summary.sourceName,
+        assetId: added.assetId,
+        assetName: added.assetName,
+        format: added.format,
+        width: decoded.width,
+        height: decoded.height,
+        byteSize: added.byteSize,
+        replaced: added.replaced,
+        isPortrait: added.isPortrait,
+        cbsTag: `{{img::${added.assetName}}}`,
+        totalImageAssets,
+      },
+      summary: `Risu 카드 「${added.summary.fields.name || added.summary.sourceName}」에 에셋 「${added.assetName}」을(를) ${added.replaced ? '교체' : '추가'}했습니다.`,
     };
   }
 }

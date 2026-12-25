@@ -77,7 +77,9 @@ export function McpToolsPlayground() {
   const isBlockedByPolicy = (tool: McpToolInfo) =>
     (tool.kind === 'write' && !mcp.allowWrite) ||
     (tool.kind === 'generate' && !mcp.allowGenerate) ||
-    ((tool.name === 'get_open_risu_card' || tool.name === 'update_open_risu_card') &&
+    ((tool.name === 'get_open_risu_card' ||
+      tool.name === 'update_open_risu_card' ||
+      tool.name === 'add_risu_asset') &&
       !mcp.allowRisuCardRead);
 
   const runReadTest = async () => {

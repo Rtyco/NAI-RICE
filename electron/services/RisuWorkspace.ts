@@ -480,6 +480,94 @@ export class RisuWorkspace {
     return this.toSummary(session);
   }
 
+  async addAssetFromBuffer(input: {
+    buffer: Buffer;
+    assetName: string;
+    format?: ExportFormat;
+    quality?: number;
+    conflictMode?: 'replace' | 'rename';
+    setAsPortrait?: boolean;
+  }): Promise<{
+    summary: RisuCardSummary;
+    assetId: string;
+    assetName: string;
+    format: ExportFormat;
+    byteSize: number;
+    replaced: boolean;
+    isPortrait: boolean;
+  }> {
+    const session = this.requireSession();
+    const format: ExportFormat = input.format ?? 'webp';
+    const quality = input.quality ?? 90;
+    const conflictMode = input.conflictMode ?? 'replace';
+    const converted = new Uint8Array(await exportImage(input.buffer, format, quality));
+    const cleanName = sanitizeFilenameStem(input.assetName);
+    const taken = this.takenZipPaths(session);
+
+    if (input.setAsPortrait) {
+      this.setPortraitBytes(converted, format);
+    }
+
+    const existing = session.assets.find(
+      (asset) => asset.type !== 'icon' && asset.name.toLowerCase() === cleanName.toLowerCase(),
+    );
+    if (existing && conflictMode === 'replace') {
+      if (existing.zipPath) session.removedZipPaths.add(existing.zipPath.toLowerCase());
+      const nextPath = uniqueZipPath(taken, 'assets/other/images', cleanName, format);
+      session.removedZipPaths.delete(nextPath.toLowerCase());
+      existing.ext = format;
+      existing.zipPath = nextPath;
+      existing.uri = `embeded://${nextPath}`;
+      existing.isImage = true;
+      existing.byteSize = converted.length;
+      existing.source = 'replaced';
+      session.assetBytes.set(existing.id, converted);
+      session.thumbCache.delete(existing.id);
+      session.dirty = true;
+      this.emit();
+      return {
+        summary: this.toSummary(session),
+        assetId: existing.id,
+        assetName: existing.name,
+        format,
+        byteSize: converted.length,
+        replaced: true,
+        isPortrait: Boolean(input.setAsPortrait),
+      };
+    }
+
+    const existingNames = new Set(session.assets.map((item) => item.name.toLowerCase()));
+    let finalName = cleanName;
+    for (let suffix = 2; existingNames.has(finalName.toLowerCase()); suffix += 1) {
+      finalName = `${cleanName}_${suffix}`;
+    }
+    const zipPath = uniqueZipPath(taken, 'assets/other/images', finalName, format);
+    const id = `asset-ext-${randomUUID()}`;
+    session.assets.push({
+      id,
+      name: finalName,
+      type: 'x-risu-asset',
+      ext: format,
+      uri: `embeded://${zipPath}`,
+      zipPath,
+      isImage: true,
+      byteSize: converted.length,
+      source: 'added',
+    });
+    session.assetBytes.set(id, converted);
+    session.dirty = true;
+    this.emit();
+    return {
+      summary: this.toSummary(session),
+      assetId: id,
+      assetName: finalName,
+      format,
+      byteSize: converted.length,
+      replaced: false,
+      isPortrait: Boolean(input.setAsPortrait),
+    };
+  }
+
   async replacePortraitFromDialog(): Promise<RisuCardSummary | null> {
     this.requireSession();
     const picked = await this.dialog.showOpenDialog({

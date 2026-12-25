@@ -155,6 +155,8 @@ async function createServices(): Promise<AppServices> {
     account,
     risu,
     onLibraryChanged: (change) => broadcast('mcp:library-changed', change),
+    onGenerationAdded: (record) =>
+      broadcast('generation:record-added', toGenerationSummary(record)),
     onActivity: (entry) => broadcast('mcp:activity', entry),
   });
   const mcp = new McpServer({
