@@ -5,9 +5,6 @@
   display: grid;
   grid-template-columns: var(--library-list-column, 260px) minmax(0, 1fr);
 }
-.library-view.list-hidden {
-  grid-template-columns: 0 minmax(0, 1fr);
-}
 /* 숨긴 목록이 빠져도 편집기가 첫 칸으로 당겨지지 않게 칸을 정해 둔다. */
 .library-view > .library-list {
   grid-column: 1;

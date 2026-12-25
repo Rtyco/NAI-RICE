@@ -172,12 +172,6 @@
   background: var(--accent-bg);
   color: var(--text);
 }
-.ai-token-pill {
-  flex: none;
-  color: var(--faint);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
 
 .ai-style-popover {
   flex: none;
@@ -305,10 +299,6 @@
 }
 .ai-setup-card b {
   font-size: 12.5px;
-}
-.ai-empty-quiet {
-  margin: 24px 0;
-  text-align: center;
 }
 .ai-starter-list {
   display: flex;
@@ -574,14 +564,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.ai-auto-read {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11.5px;
-  color: var(--muted);
-  cursor: pointer;
 }
 
 .ai-drawer-drop-overlay {

@@ -1,0 +1,158 @@
+import { RISU_CARD_TOOL_NAMES } from '../../core/ai/toolCatalog';
+import type { McpSettings } from '../../core/ai/types';
+import { setMcpTab } from '../mcpStore';
+import { confirmRisuCardAiWarning } from '../risuWarning';
+import { NumberField, Toggle } from './ui';
+
+export function McpGuardrailsSection({
+  mcp,
+  onPatch,
+  variant,
+}: {
+  mcp: McpSettings;
+  onPatch: (patch: Partial<McpSettings>) => void;
+  variant: 'console' | 'settings';
+}) {
+  const toggleAllowGenerate = (allowGenerate: boolean) =>
+    onPatch({
+      allowGenerate,
+      ...(allowGenerate
+        ? { disabledTools: mcp.disabledTools.filter((t) => t !== 'enqueue_scenes') }
+        : {}),
+    });
+
+  const toggleAllowRisuCardRead = (allowRisuCardRead: boolean) => {
+    if (!allowRisuCardRead) {
+      onPatch({ allowRisuCardRead: false });
+      return;
+    }
+    void confirmRisuCardAiWarning({ channel: 'mcp', force: true }).then((ok) => {
+      if (ok) {
+        onPatch({
+          allowRisuCardRead: true,
+          disabledTools: mcp.disabledTools.filter((t) => !RISU_CARD_TOOL_NAMES.has(t)),
+        });
+      }
+    });
+  };
+
+  if (variant === 'settings') {
+    return (
+      <>
+        <Toggle
+          label="Opus 무료 범위만 허용"
+          checked={mcp.freeOnly}
+          onChange={(freeOnly) => onPatch({ freeOnly })}
+        />
+        <Toggle
+          label="큐 등록 시 일시 중지"
+          checked={mcp.pauseOnEnqueue}
+          onChange={(pauseOnEnqueue) => onPatch({ pauseOnEnqueue })}
+        />
+        <Toggle
+          label="라이브러리 쓰기 허용"
+          checked={mcp.allowWrite}
+          onChange={(allowWrite) => onPatch({ allowWrite })}
+        />
+        <Toggle
+          label="생성 큐 등록 허용"
+          checked={mcp.allowGenerate}
+          onChange={toggleAllowGenerate}
+        />
+        <Toggle
+          label="열린 Risu 카드 읽기 허용"
+          checked={mcp.allowRisuCardRead}
+          onChange={toggleAllowRisuCardRead}
+        />
+        <div className="two-column-fields">
+          <NumberField
+            label="1회 최대 생성 수"
+            value={mcp.maxBatchCount}
+            min={1}
+            max={200}
+            integer
+            suffix="장"
+            onChange={(maxBatchCount) => onPatch({ maxBatchCount })}
+          />
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="mcp-guardrail-list">
+      <div className={`mcp-guardrail-row ${mcp.freeOnly ? '' : 'warn'}`}>
+        <Toggle
+          label="Opus 무료 범위만 허용"
+          checked={mcp.freeOnly}
+          onChange={(freeOnly) => onPatch({ freeOnly })}
+        />
+        <span className={`pill ${mcp.freeOnly ? 'safe' : 'warn'}`}>
+          {mcp.freeOnly ? '≤1024 · ≤28스텝' : '유료 허용'}
+        </span>
+      </div>
+
+      <div className="mcp-guardrail-row">
+        <Toggle
+          label="큐 등록 시 일시 중지"
+          checked={mcp.pauseOnEnqueue}
+          onChange={(pauseOnEnqueue) => onPatch({ pauseOnEnqueue })}
+        />
+        <span className="pill">{mcp.pauseOnEnqueue ? '승인 대기' : '즉시 생성'}</span>
+      </div>
+
+      <div className="mcp-guardrail-row">
+        <Toggle
+          label="라이브러리 쓰기 허용"
+          checked={mcp.allowWrite}
+          onChange={(allowWrite) => onPatch({ allowWrite })}
+        />
+        <span className="pill">{mcp.allowWrite ? '허용' : '차단'}</span>
+      </div>
+
+      <div className="mcp-guardrail-row">
+        <Toggle
+          label="생성 큐 등록 허용"
+          checked={mcp.allowGenerate}
+          onChange={toggleAllowGenerate}
+        />
+        <span className="pill">{mcp.allowGenerate ? '허용' : '차단'}</span>
+      </div>
+
+      <div className={`mcp-guardrail-row ${mcp.allowRisuCardRead ? 'warn' : ''}`}>
+        <Toggle
+          label="열린 Risu 카드 읽기 허용"
+          checked={mcp.allowRisuCardRead}
+          onChange={toggleAllowRisuCardRead}
+        />
+        <span className={`pill ${mcp.allowRisuCardRead ? 'warn' : ''}`}>
+          {mcp.allowRisuCardRead ? '허용 (주의)' : '차단'}
+        </span>
+      </div>
+
+      {mcp.disabledTools.length > 0 && (
+        <div className="mcp-guardrail-row">
+          <span className="mcp-disabled-summary">
+            개별 차단된 도구 <b>{mcp.disabledTools.length}개</b>
+          </span>
+          <button type="button" className="link-button" onClick={() => setMcpTab('tools')}>
+            도구 테스트에서 관리
+          </button>
+        </div>
+      )}
+
+      <div className="mcp-batch-limit">
+        <NumberField
+          label="1회 최대 생성 수"
+          value={mcp.maxBatchCount}
+          min={1}
+          max={200}
+          integer
+          suffix="장"
+          disabled={!mcp.allowGenerate}
+          onChange={(maxBatchCount) => onPatch({ maxBatchCount })}
+        />
+      </div>
+    </div>
+  );
+}

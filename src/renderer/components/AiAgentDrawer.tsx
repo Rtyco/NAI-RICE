@@ -15,6 +15,7 @@ import {
 import { estimateTextTokens, formatCompactTokens, formatUsd } from '../../core/ai/agentMetrics';
 import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
+import { MCP_ACTIVITY_KIND_LABEL } from '../../core/ai/toolCatalog';
 import type {
   AgentAutoScope,
   AgentContextRefItem,
@@ -62,13 +63,7 @@ import { Modal } from './Dialogs';
 import { openDialog } from './dialogStack';
 import { Icon } from './Icon';
 
-const KIND_LABEL: Record<McpActivityKind, string> = {
-  read: '읽기',
-  write: '쓰기',
-  generate: '생성',
-  export: '내보내기',
-  error: '오류',
-};
+const KIND_LABEL = MCP_ACTIVITY_KIND_LABEL;
 
 const STEP_STATUS_LABEL: Record<AgentToolStep['status'], string> = {
   pending: '승인 대기',

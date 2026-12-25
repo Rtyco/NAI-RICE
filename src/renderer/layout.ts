@@ -191,10 +191,6 @@ export function setWorkspaceMode(workspaceMode: WorkspaceMode): void {
   set({ workspaceMode, peek: undefined, peekPinned: false, peekPart: undefined });
 }
 
-export function toggleWorkspaceMode(): void {
-  setWorkspaceMode(get().workspaceMode === 'mcp' ? 'normal' : 'mcp');
-}
-
 /** 결과 화면(씬 상세·자유 생성)과 인페인트 편집에만 입력 패널이 있다. */
 export const hasSidePanel = ({ view, detailEmotionId }: StoreState) =>
   view.kind === 'free' ||

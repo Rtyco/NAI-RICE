@@ -1,5 +1,6 @@
 import { MCP_CLIENTS } from '../../../core/ai/types';
 import { Icon } from '../../components/Icon';
+import { McpGuardrailsSection } from '../../components/McpGuardrailsSection';
 import { Card, NumberField, Toggle } from '../../components/ui';
 import { setWorkspaceMode } from '../../layout';
 import {
@@ -11,11 +12,8 @@ import {
   useMcpStore,
 } from '../../mcpStore';
 import { confirmMcpRiskWarning, resetMcpRiskSessionAck } from '../../mcpWarning';
-import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { setSettingsOpen, useLibrary } from '../../store';
 import { patchSettings } from './patchSettings';
-
-const RISU_TOOLS = new Set(['get_open_risu_card', 'update_open_risu_card', 'add_risu_asset']);
 
 export function McpTab() {
   const mcp = useLibrary().settings.mcp;
@@ -159,62 +157,7 @@ export function McpTab() {
       </Card>
 
       <Card title="권한 · 비용 제한">
-        <Toggle
-          label="Opus 무료 범위만 허용"
-          checked={mcp.freeOnly}
-          onChange={(freeOnly) => patch({ freeOnly })}
-        />
-        <Toggle
-          label="큐 등록 시 일시 중지"
-          checked={mcp.pauseOnEnqueue}
-          onChange={(pauseOnEnqueue) => patch({ pauseOnEnqueue })}
-        />
-        <Toggle
-          label="라이브러리 쓰기 허용"
-          checked={mcp.allowWrite}
-          onChange={(allowWrite) => patch({ allowWrite })}
-        />
-        <Toggle
-          label="생성 큐 등록 허용"
-          checked={mcp.allowGenerate}
-          onChange={(allowGenerate) =>
-            patch({
-              allowGenerate,
-              ...(allowGenerate
-                ? { disabledTools: mcp.disabledTools.filter((t) => t !== 'enqueue_scenes') }
-                : {}),
-            })
-          }
-        />
-        <Toggle
-          label="열린 Risu 카드 읽기 허용"
-          checked={mcp.allowRisuCardRead}
-          onChange={(allowRisuCardRead) => {
-            if (!allowRisuCardRead) {
-              patch({ allowRisuCardRead: false });
-              return;
-            }
-            void confirmRisuCardAiWarning({ channel: 'mcp', force: true }).then((ok) => {
-              if (ok) {
-                patch({
-                  allowRisuCardRead: true,
-                  disabledTools: mcp.disabledTools.filter((t) => !RISU_TOOLS.has(t)),
-                });
-              }
-            });
-          }}
-        />
-        <div className="two-column-fields">
-          <NumberField
-            label="1회 최대 생성 수"
-            value={mcp.maxBatchCount}
-            min={1}
-            max={200}
-            integer
-            suffix="장"
-            onChange={(maxBatchCount) => patch({ maxBatchCount })}
-          />
-        </div>
+        <McpGuardrailsSection mcp={mcp} onPatch={patch} variant="settings" />
       </Card>
     </>
   );

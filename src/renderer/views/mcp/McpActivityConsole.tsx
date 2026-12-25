@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import type { McpActivityEntry, McpActivityKind } from '../../../core/ai/types';
+import { MCP_ACTIVITY_KIND_LABEL } from '../../../core/ai/toolCatalog';
+import type { McpActivityEntry } from '../../../core/ai/types';
 import { isActive } from '../../../core/jobs/JobLifecycle';
 import { Icon } from '../../components/Icon';
 import { PanelResizer } from '../../components/PanelResizer';
@@ -25,13 +26,7 @@ import { loadGenerations, projectMedia, toast, useStore } from '../../store';
 type ActivityFilter = 'all' | 'changes' | 'errors';
 type InspectorTab = 'summary' | 'input' | 'output';
 
-const KIND_LABEL: Record<McpActivityKind, string> = {
-  read: '읽기',
-  write: '쓰기',
-  generate: '생성',
-  export: '내보내기',
-  error: '오류',
-};
+const KIND_LABEL = MCP_ACTIVITY_KIND_LABEL;
 
 function formatClock(iso: string): string {
   const date = new Date(iso);

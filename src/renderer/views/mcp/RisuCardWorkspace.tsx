@@ -34,16 +34,10 @@ import {
   useRisuStore,
 } from '../../risuStore';
 import { toast, useStore } from '../../store';
+import { formatBytes } from '../../lib/bytes';
 import { RisuPackScenesDialog } from './RisuPackScenesDialog';
 
 type RisuSubTab = 'basic' | 'lorebook' | 'assets';
-
-function formatBytes(bytes: number): string {
-  if (!bytes) return '';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: boolean }) {
   const thumb = useRisuStore((state) => state.thumbs[asset.id]);

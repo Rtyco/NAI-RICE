@@ -1,10 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import type {
-  McpActivityKind,
-  McpSettings,
-  McpToolInfo,
-  McpToolTestResult,
-} from '../../../core/ai/types';
+import { MCP_ACTIVITY_KIND_LABEL, RISU_CARD_TOOL_NAMES } from '../../../core/ai/toolCatalog';
+import type { McpSettings, McpToolInfo, McpToolTestResult } from '../../../core/ai/types';
 import { showContextMenu } from '../../components/contextMenuStore';
 import { Icon } from '../../components/Icon';
 import { mcpApi } from '../../desktop';
@@ -13,15 +9,8 @@ import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { toast, useStore } from '../../store';
 import { patchSettings } from '../settings/patchSettings';
 
-const KIND_LABEL: Record<McpActivityKind, string> = {
-  read: '읽기',
-  write: '쓰기',
-  generate: '생성',
-  export: '내보내기',
-  error: '오류',
-};
-
-const RISU_TOOLS = new Set(['get_open_risu_card', 'update_open_risu_card', 'add_risu_asset']);
+const KIND_LABEL = MCP_ACTIVITY_KIND_LABEL;
+const RISU_TOOLS = RISU_CARD_TOOL_NAMES;
 
 const LIBRARY_SECTIONS = [
   { value: '', label: '전체' },

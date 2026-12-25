@@ -103,8 +103,6 @@ export const SECTIONS: Array<{
   },
 ];
 
-export const PROJECT_SECTIONS = SECTIONS.filter((section) => section.projectPart);
-
 /** 캐릭터 레퍼런스·바이브는 그림이 `pictures/`에 있어 전체 백업으로만 옮긴다. 작업은 자체 내보내기를 쓴다. */
 export function exportable(section: LibraryViewSection): boolean {
   return section !== 'projects' && section !== 'characterReferences' && section !== 'vibes';

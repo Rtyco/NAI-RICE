@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import sharp, { type Metadata } from 'sharp';
 import { z } from 'zod';
+import { RISU_CARD_TOOL_NAMES } from '../../src/core/ai/toolCatalog';
 import type {
   McpActivityEntry,
   McpActivityKind,
@@ -1312,12 +1313,7 @@ export class AiTools {
       if (kind === 'export' && !policy.allowExport) {
         throw new Error(`내보내기 도구가 꺼져 있습니다. ${channelLabel} 설정에서 허용하십시오.`);
       }
-      if (
-        (name === 'get_open_risu_card' ||
-          name === 'update_open_risu_card' ||
-          name === 'add_risu_asset') &&
-        !policy.allowRisuCardRead
-      ) {
+      if (RISU_CARD_TOOL_NAMES.has(name) && !policy.allowRisuCardRead) {
         throw new Error(
           '열린 Risu 카드 접근이 꺼져 있습니다. MCP 연결 · 권한에서 허용한 뒤 다시 시도하십시오.',
         );
