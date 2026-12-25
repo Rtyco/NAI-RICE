@@ -44,6 +44,8 @@ export type AgentSettings = {
   autoApproveGenerate: boolean;
   /** 내보내기 도구 자동 승인 */
   autoApproveExport: boolean;
+  /** 켜면 넓은 요청 시 단계 선택 계획 카드를 먼저 띄운다 */
+  planMode: boolean;
   /** 라이브러리 쓰기 도구 허용 (외부 MCP와 별도 제어) */
   allowWrite: boolean;
   /** 생성 큐 등록 도구 허용 (외부 MCP와 별도 제어) */
@@ -85,6 +87,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   autoApproveWrite: false,
   autoApproveGenerate: false,
   autoApproveExport: false,
+  planMode: false,
   allowWrite: true,
   allowGenerate: true,
   allowExport: true,
@@ -454,6 +457,48 @@ export type AgentMessage = {
   error?: string;
 };
 
+export type AgentAutoScope = 'read' | 'write' | 'generate' | 'export';
+
+export type AgentPlanStage = {
+  id: string;
+  label: string;
+  summary?: string;
+  scopes: AgentAutoScope[];
+  recommended?: boolean;
+};
+
+export type AgentPlanQuestion = {
+  id: string;
+  label: string;
+  options: string[];
+  defaultOption?: string;
+  multi?: boolean;
+};
+
+export type AgentPendingPlan = {
+  planId: string;
+  stepId: string;
+  messageId: string;
+  title: string;
+  stages: AgentPlanStage[];
+  questions: AgentPlanQuestion[];
+};
+
+export type AgentPlanResponse = {
+  planId: string;
+  cancelled?: boolean;
+  stageId?: string;
+  autoRun?: boolean;
+  answers?: Record<string, string[]>;
+  note?: string;
+};
+
+export type AgentActivePlan = {
+  title: string;
+  stageLabel: string;
+  autoScopes: AgentAutoScope[];
+};
+
 export type AgentPendingApproval = {
   stepId: string;
   messageId: string;
@@ -474,6 +519,8 @@ export type AgentSessionState = {
   stepCount: number;
   maxSteps: number;
   pendingApproval?: AgentPendingApproval;
+  pendingPlan?: AgentPendingPlan;
+  activePlan?: AgentActivePlan;
   totalUsage: AgentTokenUsage;
   metrics?: AgentSessionMetrics;
   conversationTurns?: number;

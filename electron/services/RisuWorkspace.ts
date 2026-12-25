@@ -159,6 +159,47 @@ export class RisuWorkspace {
     return this.toSummary(this.session);
   }
 
+  createFromDraft(draft: {
+    name: string;
+    fields?: Partial<RisuEditableFields>;
+    lorebookName?: string;
+    loreEntries?: Array<{
+      name: string;
+      keys?: string[];
+      content: string;
+      enabled?: boolean;
+      constant?: boolean;
+    }>;
+  }): RisuCardSummary {
+    const cleanName = draft.name.trim() || draft.fields?.name?.trim() || '새 Risu 캐릭터';
+    this.createNew(cleanName);
+    const session = this.requireSession();
+    if (draft.fields) {
+      session.fields = {
+        ...session.fields,
+        ...structuredClone(draft.fields),
+        name: draft.fields.name?.trim() || cleanName,
+      };
+    }
+    if (draft.lorebookName?.trim()) {
+      session.lorebookName = draft.lorebookName.trim();
+    }
+    if (draft.loreEntries?.length) {
+      session.loreEntries = draft.loreEntries.map((entry, idx) => ({
+        uid: `draft:${idx}:${randomUUID()}`,
+        name: entry.name.trim() || `항목 ${idx + 1}`,
+        keys: entry.keys?.length ? [...entry.keys] : entry.name.trim() ? [entry.name.trim()] : [],
+        content: entry.content,
+        enabled: entry.enabled !== false,
+        constant: entry.constant === true,
+        insertionOrder: (idx + 1) * 10,
+      }));
+    }
+    session.dirty = true;
+    this.emit();
+    return this.toSummary(session);
+  }
+
   async openFromDialog(): Promise<RisuCardSummary | null> {
     const picked = await this.dialog.showOpenDialog({
       title: 'Risu 캐릭터 카드 열기',

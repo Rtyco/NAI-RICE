@@ -165,6 +165,33 @@ const agentSendSchema = z.object({
     .optional(),
   mentions: z.array(agentMentionRefSchema).max(20).optional(),
   mentionContext: z.string().max(40_000).optional(),
+  planMode: z.boolean().optional(),
+});
+
+const agentPlanResponseSchema = z.object({
+  planId: z.string().min(1),
+  cancelled: z.boolean().optional(),
+  stageId: z.string().optional(),
+  autoRun: z.boolean().optional(),
+  answers: z.record(z.string(), z.array(z.string())).optional(),
+  note: z.string().max(2000).optional(),
+});
+
+const risuCardDraftSchema = z.object({
+  name: z.string(),
+  fields: risuFieldsSchema.partial().optional(),
+  lorebookName: z.string().optional(),
+  loreEntries: z
+    .array(
+      z.object({
+        name: z.string(),
+        keys: z.array(z.string()).optional(),
+        content: z.string(),
+        enabled: z.boolean().optional(),
+        constant: z.boolean().optional(),
+      }),
+    )
+    .optional(),
 });
 
 const agentEditUserSchema = z.object({
@@ -595,6 +622,9 @@ export function registerIpc(services: AppServices): void {
   ipcMain.handle('agent:approve', (_event, stepId: unknown, approved: unknown) => {
     aiAgent.resolveApproval(z.string().min(1).parse(stepId), z.boolean().parse(approved));
   });
+  ipcMain.handle('agent:resolve-plan', (_event, response: unknown) => {
+    aiAgent.resolvePlan(agentPlanResponseSchema.parse(response));
+  });
   ipcMain.handle('agent:stop', () => {
     aiAgent.stop();
   });
@@ -617,6 +647,9 @@ export function registerIpc(services: AppServices): void {
   });
   ipcMain.handle('risu:create-new', (_event, name?: unknown) =>
     risu.createNew(z.string().optional().parse(name)),
+  );
+  ipcMain.handle('risu:create-from-draft', (_event, draft: unknown) =>
+    risu.createFromDraft(risuCardDraftSchema.parse(draft)),
   );
   ipcMain.handle('risu:close', () => {
     risu.close();

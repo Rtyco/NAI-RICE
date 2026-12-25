@@ -11,6 +11,10 @@ import type {
   McpToolTestResult,
   ToolExecutionPolicy,
 } from '../../src/core/ai/types';
+import {
+  buildRisuDraftFromCharacter,
+  buildRisuDraftFromFolder,
+} from '../../src/core/risu/RisuSheetBridge';
 import type { RisuCardSummary, RisuEditableFields } from '../../src/core/risu/types';
 import type {
   CharacterProfile,
@@ -26,7 +30,9 @@ import type {
   Project,
   QueueSnapshot,
   Reference,
+  RisuSheetDraft,
   SceneOption,
+  SheetLoreEntry,
 } from '../../src/core/domain/types';
 import { buildJobs, buildTxt2ImgJobs, type JobCharacter } from '../../src/core/jobs/JobBuilder';
 import { isActive } from '../../src/core/jobs/JobLifecycle';
@@ -61,6 +67,8 @@ import type {
   McpExternalLibraryChange,
   PreparedImage,
   PreparedInputs,
+  RisuPackScenesRequest,
+  RisuPackScenesResult,
   TokenStatus,
 } from '../../src/shared/ipc';
 import { atomicWrite, exists, KeyedMutex, uniquePath } from './fsUtils';
@@ -114,6 +122,19 @@ export type AiToolsRequestsPort = {
 
 export type AiToolsRisuPort = {
   getSummary(): RisuCardSummary | null;
+  createFromDraft?(draft: {
+    name: string;
+    fields?: Partial<RisuEditableFields>;
+    lorebookName?: string;
+    loreEntries?: Array<{
+      name: string;
+      keys?: string[];
+      content: string;
+      enabled?: boolean;
+      constant?: boolean;
+    }>;
+  }): RisuCardSummary;
+  packProjectScenes?(request: RisuPackScenesRequest): Promise<RisuPackScenesResult>;
   patchFromAgent(patch: {
     fields?: Partial<RisuEditableFields>;
     upsertLoreEntries?: Array<{
@@ -298,6 +319,27 @@ const updateProjectArgsSchema = z.object({
   excludedEmotionIds: z.array(z.string().min(1)).optional(),
 });
 
+const sheetLoreInputSchema = z.object({
+  id: z.string().min(1).optional(),
+  name: z.string().trim().min(1).max(160),
+  keys: z.array(z.string().max(120)).max(30).default([]),
+  content: z.string().max(8000),
+  enabled: z.boolean().optional(),
+  constant: z.boolean().optional(),
+});
+
+const risuDraftInputSchema = z.object({
+  creator: z.string().max(120).optional(),
+  tags: z.array(z.string().max(80)).max(40).optional(),
+  scenario: z.string().max(6000).optional(),
+  firstMessage: z.string().max(12000).optional(),
+  alternateGreetings: z.array(z.string().max(12000)).max(20).optional(),
+  systemPrompt: z.string().max(8000).optional(),
+  creatorNotes: z.string().max(4000).optional(),
+  lorebookName: z.string().max(160).optional(),
+  loreEntries: z.array(sheetLoreInputSchema).max(100).optional(),
+});
+
 const characterProfileInputSchema = z.object({
   summary: z.string().max(1000).optional(),
   appearance: z.string().max(4000).optional(),
@@ -306,6 +348,7 @@ const characterProfileInputSchema = z.object({
   preferredPresetId: z.string().max(120).optional(),
   preferredEmotionSetId: z.string().max(120).optional(),
   sourceCardName: z.string().max(200).optional(),
+  risuDraft: risuDraftInputSchema.nullable().optional(),
 });
 
 const upsertCharacterArgsSchema = z.object({
@@ -334,7 +377,19 @@ const upsertFolderBriefArgsSchema = z.object({
   preferredPresetId: z.string().max(120).optional(),
   preferredEmotionSetId: z.string().max(120).optional(),
   sourceCardName: z.string().max(200).optional(),
+  risuDraft: risuDraftInputSchema.nullable().optional(),
   clear: z.boolean().default(false),
+});
+
+const buildRisuCardFromSheetArgsSchema = z.object({
+  characterId: z.string().min(1).optional(),
+  characterName: z.string().trim().min(1).optional(),
+  folder: z.string().trim().min(1).optional(),
+  projectId: z.string().min(1).optional(),
+  packScenes: z.boolean().default(false),
+  format: z.enum(['webp', 'png', 'avif']).default('webp'),
+  quality: z.number().int().min(1).max(100).default(90),
+  maxScenes: z.number().int().min(1).max(80).default(30),
 });
 
 const slotOptionInputSchema = z.object({
@@ -623,7 +678,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         },
         profile: {
           type: ['object', 'null'],
-          description: '로어북·카드 분석 결과와 권장 구성을 보관하는 캐릭터 시트 (null이면 삭제)',
+          description:
+            '로어북·카드 분석 결과, 권장 구성, 선택적 Risu 카드 초안(risuDraft)을 보관하는 캐릭터 시트 (null이면 삭제)',
           properties: {
             summary: { type: 'string' },
             appearance: { type: 'string' },
@@ -632,6 +688,36 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             preferredPresetId: { type: 'string' },
             preferredEmotionSetId: { type: 'string' },
             sourceCardName: { type: 'string' },
+            risuDraft: {
+              type: ['object', 'null'],
+              description: 'Risu 카드 초안(시나리오·첫 대사·태그·로어북)',
+              properties: {
+                creator: { type: 'string' },
+                tags: { type: 'array', items: { type: 'string' } },
+                scenario: { type: 'string' },
+                firstMessage: { type: 'string' },
+                alternateGreetings: { type: 'array', items: { type: 'string' } },
+                systemPrompt: { type: 'string' },
+                creatorNotes: { type: 'string' },
+                lorebookName: { type: 'string' },
+                loreEntries: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['name', 'content'],
+                    properties: {
+                      id: { type: 'string' },
+                      name: { type: 'string' },
+                      keys: { type: 'array', items: { type: 'string' } },
+                      content: { type: 'string' },
+                      enabled: { type: 'boolean' },
+                      constant: { type: 'boolean' },
+                    },
+                  },
+                },
+              },
+              additionalProperties: false,
+            },
           },
           additionalProperties: false,
         },
@@ -643,7 +729,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'upsert_folder_brief',
     description:
-      '작업 폴더(시리즈, 예: 라피스) 단위의 공통 시트(세계관·공통 화풍·금지 사항·권장 생성 설정/씬 모음)를 저장하거나 삭제합니다.',
+      '작업 폴더(시리즈, 예: 라피스) 단위의 공통 시트(세계관·공통 화풍·금지 사항·권장 구성·선택적 시리즈 Risu 초안/공통 로어북)를 저장하거나 삭제합니다.',
     inputSchema: {
       type: 'object',
       required: ['folder'],
@@ -655,6 +741,36 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         preferredPresetId: { type: 'string', description: '권장 생성 설정 ID' },
         preferredEmotionSetId: { type: 'string', description: '권장 씬 모음 ID' },
         sourceCardName: { type: 'string', description: '참고한 원본 Risu 카드 이름' },
+        risuDraft: {
+          type: ['object', 'null'],
+          description: '시리즈 Risu 카드 초안 및 공통 로어북',
+          properties: {
+            creator: { type: 'string' },
+            tags: { type: 'array', items: { type: 'string' } },
+            scenario: { type: 'string' },
+            firstMessage: { type: 'string' },
+            alternateGreetings: { type: 'array', items: { type: 'string' } },
+            systemPrompt: { type: 'string' },
+            creatorNotes: { type: 'string' },
+            lorebookName: { type: 'string' },
+            loreEntries: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['name', 'content'],
+                properties: {
+                  id: { type: 'string' },
+                  name: { type: 'string' },
+                  keys: { type: 'array', items: { type: 'string' } },
+                  content: { type: 'string' },
+                  enabled: { type: 'boolean' },
+                  constant: { type: 'boolean' },
+                },
+              },
+            },
+          },
+          additionalProperties: false,
+        },
         clear: { type: 'boolean', default: false, description: 'true면 해당 폴더 시트 삭제' },
       },
       additionalProperties: false,
@@ -903,6 +1019,33 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           default: false,
           description: 'true면 대표 초상화로도 함께 지정',
         },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: 'build_risu_card_from_sheet',
+    description:
+      '캐릭터 시트(characterId/characterName) 또는 시리즈 시트(folder)의 설정·로어북으로 새 Risu 카드 초안을 만들어 「Risu 카드」 탭에 엽니다. packScenes=true와 projectId를 지정하면 생성된 대표 씬 이미지도 함께 에셋으로 패킹합니다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        characterId: { type: 'string', description: '단일 캐릭터 카드 기준 ID' },
+        characterName: { type: 'string', description: '단일 캐릭터 카드 기준 이름' },
+        folder: {
+          type: 'string',
+          description: '다인·시리즈 카드 기준 폴더 이름 (characterId 미지정 시 사용)',
+        },
+        projectId: { type: 'string', description: 'packScenes=true일 때 이미지를 가져올 작업 ID' },
+        packScenes: {
+          type: 'boolean',
+          default: false,
+          description: 'true면 연결된 작업의 대표 씬 이미지를 카드 에셋으로 함께 담음',
+        },
+        format: { type: 'string', enum: ['webp', 'png', 'avif'], default: 'webp' },
+        quality: { type: 'integer', minimum: 1, maximum: 100, default: 90 },
+        maxScenes: { type: 'integer', minimum: 1, maximum: 80, default: 30 },
       },
       additionalProperties: false,
     },
@@ -1295,6 +1438,8 @@ export class AiTools {
         return this.importSceneResult(importSceneResultArgsSchema.parse(rawArgs));
       case 'add_risu_asset':
         return this.addRisuAsset(addRisuAssetArgsSchema.parse(rawArgs));
+      case 'build_risu_card_from_sheet':
+        return this.buildRisuCardFromSheet(buildRisuCardFromSheetArgsSchema.parse(rawArgs));
       default:
         throw new Error(`알 수 없는 MCP 도구입니다: ${name}`);
     }
@@ -1811,12 +1956,68 @@ export class AiTools {
       throw new Error('새 캐릭터를 만들 때는 promptSets가 최소 1개 필요합니다.');
     }
 
+    const mergeRisuDraft = (
+      current: RisuSheetDraft | undefined,
+      incoming: z.infer<typeof risuDraftInputSchema> | null | undefined,
+      replace: boolean,
+    ): RisuSheetDraft | undefined => {
+      if (incoming === undefined) return current;
+      if (incoming === null) return undefined;
+      let loreEntries: SheetLoreEntry[] | undefined = replace
+        ? undefined
+        : current?.loreEntries
+          ? structuredClone(current.loreEntries)
+          : undefined;
+      if (incoming.loreEntries !== undefined) {
+        const mapped: SheetLoreEntry[] = incoming.loreEntries.map((item) => ({
+          id: item.id ?? newId(),
+          name: item.name,
+          keys: item.keys,
+          content: item.content,
+          ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
+          ...(item.constant !== undefined ? { constant: item.constant } : {}),
+        }));
+        if (replace || !loreEntries?.length) {
+          loreEntries = mapped;
+        } else {
+          for (const entry of mapped) {
+            const match = loreEntries.find(
+              (item) =>
+                item.id === entry.id || item.name.toLowerCase() === entry.name.toLowerCase(),
+            );
+            if (match) {
+              Object.assign(match, entry, { id: match.id });
+            } else {
+              loreEntries.push(entry);
+            }
+          }
+        }
+      }
+      return {
+        ...(replace ? {} : current),
+        ...(incoming.creator !== undefined ? { creator: incoming.creator } : {}),
+        ...(incoming.tags !== undefined ? { tags: incoming.tags } : {}),
+        ...(incoming.scenario !== undefined ? { scenario: incoming.scenario } : {}),
+        ...(incoming.firstMessage !== undefined ? { firstMessage: incoming.firstMessage } : {}),
+        ...(incoming.alternateGreetings !== undefined
+          ? { alternateGreetings: incoming.alternateGreetings }
+          : {}),
+        ...(incoming.systemPrompt !== undefined ? { systemPrompt: incoming.systemPrompt } : {}),
+        ...(incoming.creatorNotes !== undefined ? { creatorNotes: incoming.creatorNotes } : {}),
+        ...(incoming.lorebookName !== undefined ? { lorebookName: incoming.lorebookName } : {}),
+        ...(loreEntries !== undefined ? { loreEntries } : {}),
+      };
+    };
+
     const mergeProfile = (current: CharacterProfile | undefined) => {
       if (args.profile === undefined) return current;
       if (args.profile === null) return undefined;
+      const { risuDraft: incomingDraft, ...restProfile } = args.profile;
+      const nextDraft = mergeRisuDraft(current?.risuDraft, incomingDraft, args.mode === 'replace');
       return cleanCharacterProfile({
         ...(args.mode === 'replace' ? {} : current),
-        ...args.profile,
+        ...restProfile,
+        ...(nextDraft !== undefined ? { risuDraft: nextDraft } : { risuDraft: undefined }),
         updatedAt: new Date().toISOString(),
       });
     };
@@ -1888,6 +2089,45 @@ export class AiTools {
       };
     }
     const existing = next.folderBriefs?.[folder];
+    let nextDraft = existing?.risuDraft;
+    if (args.risuDraft === null) {
+      nextDraft = undefined;
+    } else if (args.risuDraft !== undefined) {
+      const incoming = args.risuDraft;
+      const mergedLore: SheetLoreEntry[] | undefined =
+        incoming.loreEntries !== undefined
+          ? [
+              ...(existing?.risuDraft?.loreEntries ?? []).filter(
+                (old) =>
+                  !incoming.loreEntries!.some(
+                    (inc) => inc.id === old.id || inc.name.toLowerCase() === old.name.toLowerCase(),
+                  ),
+              ),
+              ...incoming.loreEntries.map((item) => ({
+                id: item.id ?? newId(),
+                name: item.name,
+                keys: item.keys,
+                content: item.content,
+                ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
+                ...(item.constant !== undefined ? { constant: item.constant } : {}),
+              })),
+            ]
+          : existing?.risuDraft?.loreEntries;
+      nextDraft = {
+        ...existing?.risuDraft,
+        ...(incoming.creator !== undefined ? { creator: incoming.creator } : {}),
+        ...(incoming.tags !== undefined ? { tags: incoming.tags } : {}),
+        ...(incoming.scenario !== undefined ? { scenario: incoming.scenario } : {}),
+        ...(incoming.firstMessage !== undefined ? { firstMessage: incoming.firstMessage } : {}),
+        ...(incoming.alternateGreetings !== undefined
+          ? { alternateGreetings: incoming.alternateGreetings }
+          : {}),
+        ...(incoming.systemPrompt !== undefined ? { systemPrompt: incoming.systemPrompt } : {}),
+        ...(incoming.creatorNotes !== undefined ? { creatorNotes: incoming.creatorNotes } : {}),
+        ...(incoming.lorebookName !== undefined ? { lorebookName: incoming.lorebookName } : {}),
+        ...(mergedLore !== undefined ? { loreEntries: mergedLore } : {}),
+      };
+    }
     const merged = {
       ...existing,
       ...(args.summary !== undefined ? { summary: args.summary } : {}),
@@ -1900,6 +2140,7 @@ export class AiTools {
         ? { preferredEmotionSetId: args.preferredEmotionSetId }
         : {}),
       ...(args.sourceCardName !== undefined ? { sourceCardName: args.sourceCardName } : {}),
+      ...(args.risuDraft !== undefined ? { risuDraft: nextDraft } : {}),
       updatedAt: new Date().toISOString(),
     };
     next = setFolderBrief(next, folder, merged);
@@ -2523,6 +2764,104 @@ export class AiTools {
         totalImageAssets,
       },
       summary: `Risu 카드 「${added.summary.fields.name || added.summary.sourceName}」에 에셋 「${added.assetName}」을(를) ${added.replaced ? '교체' : '추가'}했습니다.`,
+    };
+  }
+
+  private async buildRisuCardFromSheet(args: z.infer<typeof buildRisuCardFromSheetArgsSchema>) {
+    if (!this.deps.risu?.createFromDraft) {
+      throw new Error('현재 환경에서는 Risu 카드 초안 생성을 지원하지 않습니다.');
+    }
+    const library = await this.deps.library.readCurrent();
+    const character = args.characterId
+      ? library.characters.find((item) => item.id === args.characterId)
+      : args.characterName
+        ? library.characters.find((item) => item.name === args.characterName)
+        : undefined;
+
+    if (!character && !args.folder) {
+      throw new Error('characterId, characterName 또는 folder 중 하나를 지정하십시오.');
+    }
+
+    let sourceKind: 'character' | 'folder';
+    let draft;
+    if (character) {
+      sourceKind = 'character';
+      const brief = character.folder ? library.folderBriefs?.[character.folder] : undefined;
+      draft = buildRisuDraftFromCharacter(character, brief);
+    } else {
+      sourceKind = 'folder';
+      const folder = args.folder!;
+      const brief = library.folderBriefs?.[folder];
+      const memberCharIds = new Set<string>();
+      for (const proj of library.projects) {
+        if (proj.folder === folder) {
+          for (const slot of proj.characters) memberCharIds.add(slot.characterId);
+        }
+      }
+      const memberChars = library.characters.filter(
+        (item) => item.folder === folder || memberCharIds.has(item.id),
+      );
+      if (!brief && !memberChars.length) {
+        throw new Error(`폴더 「${folder}」에 시리즈 시트나 캐릭터가 없습니다.`);
+      }
+      draft = buildRisuDraftFromFolder(folder, brief, memberChars);
+    }
+
+    let summary = this.deps.risu.createFromDraft(draft);
+    let packedScenes = 0;
+    let cbsTags: string[] = [];
+
+    if (args.packScenes && this.deps.risu.packProjectScenes) {
+      const targetProject = args.projectId
+        ? library.projects.find((item) => item.id === args.projectId)
+        : character
+          ? library.projects.find((item) =>
+              item.characters.some((slot) => slot.characterId === character.id),
+            )
+          : library.projects.find((item) => item.folder === args.folder);
+      if (targetProject) {
+        const emotionSet = library.emotionSets.find(
+          (item) => item.id === targetProject.emotionSetId,
+        );
+        const records = await this.deps.library.listGenerations(targetProject.id);
+        if (emotionSet && records.length) {
+          const picks = pickExportRecords(
+            emotionSet.emotions,
+            records,
+            targetProject.favorites,
+            targetProject.comboFavorites,
+            'favorite',
+            'scene',
+          ).slice(0, args.maxScenes);
+          if (picks.length) {
+            const packed = await this.deps.risu.packProjectScenes({
+              projectId: targetProject.id,
+              items: picks.map((pick) => ({
+                generationId: pick.record.id,
+                assetName: sanitizeFilenameStem(pick.emotion.name),
+              })),
+              format: args.format,
+              quality: args.quality,
+              conflictMode: 'replace',
+              setFirstAsPortrait: true,
+            });
+            summary = packed.summary;
+            packedScenes = packed.addedCount + packed.replacedCount;
+            cbsTags = packed.assetNames.map((name) => `{{img::${name}}}`);
+          }
+        }
+      }
+    }
+
+    return {
+      data: {
+        cardName: summary.fields.name,
+        sourceKind,
+        loreCount: summary.loreEntries.length,
+        packedScenes,
+        ...(cbsTags.length ? { cbsTags } : {}),
+      },
+      summary: `Risu 카드 「${summary.fields.name}」 초안을 생성했습니다 (로어북 ${summary.loreEntries.length}개${packedScenes ? `, 씬 이미지 ${packedScenes}장 포함` : ''}).`,
     };
   }
 }

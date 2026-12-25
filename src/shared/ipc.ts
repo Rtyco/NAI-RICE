@@ -3,6 +3,7 @@ import type {
   AgentKeyStatus,
   AgentMentionRef,
   AgentModelListResult,
+  AgentPlanResponse,
   AgentProviderKind,
   AgentSessionState,
   AgentSessionSummary,
@@ -557,6 +558,7 @@ export type AgentSendRequest = {
   card?: RisuCardAttachment;
   mentions?: AgentMentionRef[];
   mentionContext?: string;
+  planMode?: boolean;
 };
 
 export type AgentApi = {
@@ -607,6 +609,7 @@ export type AgentApi = {
   agentExportMarkdown: () => Promise<string>;
   agentCompact: (focus?: string) => Promise<AgentSessionState>;
   agentApprove: (stepId: string, approved: boolean) => Promise<void>;
+  agentResolvePlan: (response: AgentPlanResponse) => Promise<void>;
   agentStop: () => Promise<void>;
   agentReset: () => Promise<AgentSessionState>;
   onAgentState: (listener: (state: AgentSessionState) => void) => () => void;
@@ -636,12 +639,26 @@ export type RisuAssetFull = {
   mime: string;
 };
 
+export type RisuCardDraftInput = {
+  name: string;
+  fields?: Partial<RisuEditableFields>;
+  lorebookName?: string;
+  loreEntries?: Array<{
+    name: string;
+    keys?: string[];
+    content: string;
+    enabled?: boolean;
+    constant?: boolean;
+  }>;
+};
+
 export type RisuApi = {
   risuGetSummary: () => Promise<RisuCardSummary | null>;
   risuOpenDialog: () => Promise<RisuCardSummary | null>;
   risuOpenPath: (filePath: string) => Promise<RisuCardSummary>;
   risuOpenBytes: (filename: string, bytes: Uint8Array) => Promise<RisuCardSummary>;
   risuCreateNew: (name?: string) => Promise<RisuCardSummary>;
+  risuCreateFromDraft: (draft: RisuCardDraftInput) => Promise<RisuCardSummary>;
   risuClose: () => Promise<void>;
   risuUpdateFields: (fields: RisuEditableFields) => Promise<RisuCardSummary>;
   risuUpdateLorebook: (

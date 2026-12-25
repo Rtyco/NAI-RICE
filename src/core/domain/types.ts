@@ -93,6 +93,28 @@ export type CharacterPromptSet = {
   negative: string;
 };
 
+export type SheetLoreEntry = {
+  id: string;
+  name: string;
+  keys: string[];
+  content: string;
+  enabled?: boolean;
+  constant?: boolean;
+};
+
+/** 캐릭터 시트·시리즈 시트에 선택적으로 보관하는 Risu 카드·로어북 초안 */
+export type RisuSheetDraft = {
+  creator?: string;
+  tags?: string[];
+  scenario?: string;
+  firstMessage?: string;
+  alternateGreetings?: string[];
+  systemPrompt?: string;
+  creatorNotes?: string;
+  lorebookName?: string;
+  loreEntries?: SheetLoreEntry[];
+};
+
 export type CharacterProfile = {
   /** 한 줄 역할·성격 요약 */
   summary?: string;
@@ -108,6 +130,8 @@ export type CharacterProfile = {
   preferredEmotionSetId?: string;
   /** 참고한 원본 Risu 카드 이름 */
   sourceCardName?: string;
+  /** 선택적 Risu 카드 초안 · 로어북 */
+  risuDraft?: RisuSheetDraft;
   updatedAt?: string;
 };
 
@@ -124,6 +148,8 @@ export type FolderBrief = {
   preferredEmotionSetId?: string;
   /** 참고한 원본 Risu 카드 이름 */
   sourceCardName?: string;
+  /** 선택적 시리즈 Risu 카드 초안 · 공통 로어북 */
+  risuDraft?: RisuSheetDraft;
   updatedAt?: string;
 };
 

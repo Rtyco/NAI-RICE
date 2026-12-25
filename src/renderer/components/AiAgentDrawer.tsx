@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { matchSlashCommands, type AgentSlashCommandDef } from '../../core/ai/agentCommands';
+import {
+  AGENT_SLASH_COMMANDS,
+  matchSlashCommands,
+  type AgentSlashCommandDef,
+} from '../../core/ai/agentCommands';
 import { TARGET_KIND_LABEL } from '../../core/ai/agentLinks';
 import {
   extractMentionQuery,
@@ -12,8 +16,10 @@ import { estimateTextTokens, formatCompactTokens, formatUsd } from '../../core/a
 import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
 import type {
+  AgentAutoScope,
   AgentContextRefItem,
   AgentMessage,
+  AgentPendingPlan,
   AgentPromptStyle,
   AgentSettings,
   AgentToolStep,
@@ -35,6 +41,7 @@ import {
   refreshAgentSessions,
   regenerateAgentMessage,
   removeAttachedMention,
+  resolveAgentPlan,
   resumeQueueFromAgent,
   rewindAgentToMessage,
   runAgentSlashCommand,
@@ -317,6 +324,147 @@ const AUTO_APPROVE_KEY_BY_KIND: Partial<
   generate: { key: 'autoApproveGenerate', label: '생성 자동 승인' },
   export: { key: 'autoApproveExport', label: '내보내기 자동 승인' },
 };
+
+const SCOPE_LABEL: Record<AgentAutoScope, string> = {
+  read: '읽기',
+  write: '쓰기',
+  generate: '생성 큐',
+  export: '내보내기',
+};
+
+function AgentPlanCard({ plan }: { plan: AgentPendingPlan }) {
+  const defaultStage = plan.stages.find((item) => item.recommended)?.id ?? plan.stages[0]?.id ?? '';
+  const [stageId, setStageId] = useState(defaultStage);
+  const [answers, setAnswers] = useState<Record<string, string[]>>(() => {
+    const init: Record<string, string[]> = {};
+    for (const q of plan.questions) {
+      if (q.defaultOption && q.options.includes(q.defaultOption)) {
+        init[q.id] = [q.defaultOption];
+      } else if (!q.multi && q.options[0]) {
+        init[q.id] = [q.options[0]];
+      }
+    }
+    return init;
+  });
+  const [note, setNote] = useState('');
+
+  const toggleOption = (qId: string, option: string, multi?: boolean) => {
+    setAnswers((prev) => {
+      const current = prev[qId] ?? [];
+      if (!multi) return { ...prev, [qId]: [option] };
+      const exists = current.includes(option);
+      const next = exists ? current.filter((item) => item !== option) : [...current, option];
+      return { ...prev, [qId]: next };
+    });
+  };
+
+  const submitPlan = (autoRun: boolean) => {
+    void resolveAgentPlan({
+      planId: plan.planId,
+      stageId,
+      autoRun,
+      answers,
+      ...(note.trim() ? { note: note.trim() } : {}),
+    });
+  };
+
+  return (
+    <section className="ai-plan-card" role="region" aria-label="단계 선택 계획">
+      <div className="ai-plan-head">
+        <span className="pill safe">계획 확인</span>
+        <b>{plan.title}</b>
+      </div>
+
+      <div className="ai-plan-stages" role="radiogroup" aria-label="목표 단계">
+        {plan.stages.map((stage) => {
+          const picked = stageId === stage.id;
+          const visibleScopes = stage.scopes.filter((sc) => sc !== 'read');
+          return (
+            <label key={stage.id} className={`ai-plan-stage ${picked ? 'active' : ''}`}>
+              <input
+                type="radio"
+                name={`plan-stage-${plan.planId}`}
+                checked={picked}
+                onChange={() => setStageId(stage.id)}
+              />
+              <div className="ai-plan-stage-body">
+                <div className="ai-plan-stage-title">
+                  <span>{stage.label}</span>
+                  {stage.recommended && <span className="pill safe">권장</span>}
+                  {visibleScopes.map((sc) => (
+                    <span key={sc} className={`pill kind-${sc}`}>
+                      {SCOPE_LABEL[sc]}
+                    </span>
+                  ))}
+                </div>
+                {stage.summary && <small>{stage.summary}</small>}
+              </div>
+            </label>
+          );
+        })}
+      </div>
+
+      {plan.questions.length > 0 && (
+        <div className="ai-plan-questions">
+          {plan.questions.map((q) => {
+            const selected = answers[q.id] ?? [];
+            return (
+              <div key={q.id} className="ai-plan-q">
+                <span className="ai-plan-q-label">{q.label}</span>
+                <div className="ai-plan-opts">
+                  {q.options.map((opt) => {
+                    const active = selected.includes(opt);
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        className={`ai-plan-opt ${active ? 'active' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => toggleOption(q.id, opt, q.multi)}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <input
+        type="text"
+        className="ai-plan-note"
+        value={note}
+        placeholder="추가 조건 (선택)…"
+        onChange={(event) => setNote(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            submitPlan(true);
+          }
+        }}
+      />
+
+      <div className="agent-step-actions">
+        <button type="button" className="accent with-icon" onClick={() => submitPlan(true)}>
+          <Icon name="check-square" size={13} /> 이 단계까지 자동 실행
+        </button>
+        <button type="button" onClick={() => submitPlan(false)}>
+          단계마다 확인
+        </button>
+        <button
+          type="button"
+          className="danger-quiet"
+          onClick={() => void resolveAgentPlan({ planId: plan.planId, cancelled: true })}
+        >
+          취소
+        </button>
+      </div>
+    </section>
+  );
+}
 
 function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boolean }) {
   const [expanded, setExpanded] = useState(isPending);
@@ -872,7 +1020,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   useEffect(() => {
     const el = feedRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [feedMessages.length, session.pendingApproval, session.running]);
+  }, [feedMessages.length, session.pendingApproval, session.pendingPlan, session.running]);
 
   if (!agent) return null;
 
@@ -1129,16 +1277,35 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
     if (file) void attachRisuCardFile(file);
   };
 
+  const insertIntoComposer = (text: string) => {
+    setDraft(text);
+    setCursorPos(text.length);
+    setSlashDismissed(true);
+    setSlashIndex(0);
+    setMentionDismissed(true);
+    setMentionIndex(0);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(text.length, text.length);
+    });
+  };
+
   const charStyleLabel = promptStyleOption(agent.characterPromptStyle).shortLabel;
   const sceneStyleLabel = promptStyleOption(agent.scenePromptStyle).shortLabel;
   const cacheActive =
     session.metrics?.cache.status === 'hit' || session.metrics?.cache.status === 'write';
-  const cardPrompts = attachedCard
+  const starterExamples = attachedCard
     ? [
-        `「${attachedCard.name}」 카드로 캐릭터 프롬프트와 씬 10종 세트를 만들어 줘.`,
-        `「${attachedCard.name}」의 외형·의상 Danbooru 태그를 정리해 줘.`,
+        `/plan 「${attachedCard.name}」 카드로 캐릭터 시트 · 씬 모음 · 작업까지 구성해 줘`,
+        `「${attachedCard.name}」의 외형 · 의상 Danbooru 태그를 정리해 줘`,
       ]
-    : [];
+    : [
+        '/plan 새 캐릭터와 씬 모음 · 작업까지 한 번에 만들어 줘',
+        '/plan 새 캐릭터 + 로어북 + Risu 카드 초안까지 만들어 줘',
+        '현재 작업 씬 프롬프트의 중복 · 상충 태그를 정리해 줘',
+      ];
 
   const shownPopover = open ? openPopover : 'none';
 
@@ -1388,21 +1555,44 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
                   </button>
                 </div>
               </div>
-            ) : cardPrompts.length > 0 ? (
-              <div className="ai-starter-list">
-                {cardPrompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="ai-starter-btn"
-                    onClick={() => void sendAgentMessage(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
             ) : (
-              <p className="hint ai-empty-quiet">요청, @참조 또는 /명령어를 입력하십시오.</p>
+              <>
+                <section className="ai-empty-section">
+                  <span className="ai-empty-label">
+                    {attachedCard ? `「${attachedCard.name}」 예시 요청` : '예시 요청'}
+                  </span>
+                  <div className="ai-starter-list">
+                    {starterExamples.map((example) => (
+                      <button
+                        key={example}
+                        type="button"
+                        className="ai-starter-btn"
+                        title="입력창에 채우기"
+                        onClick={() => insertIntoComposer(example)}
+                      >
+                        {example}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <section className="ai-empty-section">
+                  <span className="ai-empty-label">명령어</span>
+                  <div className="ai-cmd-grid">
+                    {AGENT_SLASH_COMMANDS.map((cmd) => (
+                      <button
+                        key={cmd.id}
+                        type="button"
+                        className="ai-cmd-chip"
+                        title={`${cmd.name}${cmd.args ? ` ${cmd.args}` : ''} 입력`}
+                        onClick={() => insertIntoComposer(cmd.insertText)}
+                      >
+                        <code>{cmd.name}</code>
+                        <span>{cmd.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </>
             )}
           </div>
         ) : (
@@ -1430,11 +1620,16 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
           })
         )}
 
-        {session.running && !session.pendingApproval && (
+        {session.pendingPlan && (
+          <AgentPlanCard key={session.pendingPlan.planId} plan={session.pendingPlan} />
+        )}
+
+        {session.running && !session.pendingApproval && !session.pendingPlan && (
           <div className="ai-running-indicator">
             <span className="mcp-dot running" />
             <span>
               응답 중… ({session.stepCount}/{session.maxSteps})
+              {session.activePlan ? ` · ${session.activePlan.stageLabel}` : ''}
             </span>
           </div>
         )}
@@ -1658,6 +1853,15 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
           >
             <Icon name="shield" size={12} />
             <span>{autoApproveSummary}</span>
+          </button>
+          <button
+            type="button"
+            className={`ai-plan-toggle ${agent.planMode ? 'active' : ''}`}
+            aria-pressed={agent.planMode}
+            title="단계 선택 계획 모드 (/plan)"
+            onClick={() => patchAgent({ planMode: !agent.planMode }, true)}
+          >
+            계획{agent.planMode ? ' 켬' : ''}
           </button>
           <div className="header-spacer" />
           {draftTokensEstimate > 0 && !session.running && (

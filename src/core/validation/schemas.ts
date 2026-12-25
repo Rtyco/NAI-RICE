@@ -108,6 +108,30 @@ const optionalTrimmedString = z
   .transform((value) => value.trim() || undefined)
   .optional();
 
+const sheetLoreEntrySchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  keys: z.array(z.string()).default([]),
+  content: z.string(),
+  enabled: z.boolean().optional(),
+  constant: z.boolean().optional(),
+});
+
+export const risuSheetDraftSchema = z
+  .object({
+    creator: optionalTrimmedString,
+    tags: z.array(z.string()).optional(),
+    scenario: optionalTrimmedString,
+    firstMessage: optionalTrimmedString,
+    alternateGreetings: z.array(z.string()).optional(),
+    systemPrompt: optionalTrimmedString,
+    creatorNotes: optionalTrimmedString,
+    lorebookName: optionalTrimmedString,
+    loreEntries: z.array(sheetLoreEntrySchema).optional(),
+  })
+  .optional()
+  .catch(undefined);
+
 export const characterProfileSchema = z
   .object({
     summary: optionalTrimmedString,
@@ -117,6 +141,7 @@ export const characterProfileSchema = z
     preferredPresetId: optionalTrimmedString,
     preferredEmotionSetId: optionalTrimmedString,
     sourceCardName: optionalTrimmedString,
+    risuDraft: risuSheetDraftSchema,
     updatedAt: z.string().optional(),
   })
   .optional()
@@ -129,6 +154,7 @@ export const folderBriefSchema = z.object({
   preferredPresetId: optionalTrimmedString,
   preferredEmotionSetId: optionalTrimmedString,
   sourceCardName: optionalTrimmedString,
+  risuDraft: risuSheetDraftSchema,
   updatedAt: z.string().optional(),
 });
 
@@ -608,6 +634,10 @@ export const agentSettingsSchema = z.object({
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.autoApproveExport)
     .default(DEFAULT_AGENT_SETTINGS.autoApproveExport),
+  planMode: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.planMode)
+    .default(DEFAULT_AGENT_SETTINGS.planMode),
   allowWrite: z
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.allowWrite)

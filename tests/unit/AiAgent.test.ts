@@ -3,9 +3,16 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AiAgentService } from '../../electron/services/AiAgent';
+import { AiAgentService, ASK_PLAN_TOOL_DEFINITION } from '../../electron/services/AiAgent';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
 import { AiTools, MCP_TOOL_DEFINITIONS } from '../../electron/services/AiTools';
+import { RisuWorkspace } from '../../electron/services/RisuWorkspace';
+import {
+  buildRisuDraftFromCharacter,
+  buildRisuDraftFromFolder,
+  mergeRisuCardIntoFolderBrief,
+  mergeRisuCardIntoProfile,
+} from '../../src/core/risu/RisuSheetBridge';
 import {
   formatContextReport,
   formatSlashHelp,
@@ -652,7 +659,12 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     });
     expect(parseAgentSlashCommand('/unknown')).toEqual({ kind: 'unknown', command: '/unknown' });
 
-    expect(matchSlashCommands('/').length).toBe(6);
+    expect(parseAgentSlashCommand('/plan 새 캐릭터 만들어 줘')).toEqual({
+      kind: 'plan',
+      request: '새 캐릭터 만들어 줘',
+    });
+    expect(parseAgentSlashCommand('/grill')).toEqual({ kind: 'plan' });
+    expect(matchSlashCommands('/').length).toBe(7);
     expect(matchSlashCommands('/co').map((item) => item.id)).toEqual(['compact', 'context']);
     expect(matchSlashCommands('/compact 초점')).toEqual([]);
     expect(formatSlashHelp()).toContain('/compact');
@@ -1105,8 +1117,8 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       }
     };
 
-    expect(MCP_TOOL_DEFINITIONS.length).toBe(18);
-    for (const def of MCP_TOOL_DEFINITIONS) {
+    expect(MCP_TOOL_DEFINITIONS.length).toBe(19);
+    for (const def of [...MCP_TOOL_DEFINITIONS, ASK_PLAN_TOOL_DEFINITION]) {
       const g = toGeminiSchema(def.inputSchema);
       expect(g.type).toBe('OBJECT');
       checkGeminiNode(g, `gemini:${def.name}`);
@@ -1511,5 +1523,303 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       .find((s) => s.id === 'c-denied-write');
     expect(deniedWrite?.status).toBe('error');
     expect(deniedWrite?.error).toContain('쓰기 권한이 꺼져 있습니다');
+  });
+
+  it('runs ask_plan with run-scoped auto-approve only for chosen stage scopes without mutating global settings', async () => {
+    const { tools, getLibrary } = createFakeTools();
+    let turn = 0;
+    const seenPlans: string[] = [];
+    const seenApprovals: string[] = [];
+
+    const mockFetch = vi.fn(async () => {
+      turn += 1;
+      if (turn === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '어느 단계까지 진행할지 선택해 주십시오.',
+                  tool_calls: [
+                    {
+                      id: 'c-plan',
+                      type: 'function',
+                      function: {
+                        name: 'ask_plan',
+                        arguments: JSON.stringify({
+                          title: '세라 캐릭터 제작 범위',
+                          stages: [
+                            {
+                              id: 'stage-char',
+                              label: '캐릭터 시트 + 프롬프트만',
+                              scopes: ['read', 'write'],
+                            },
+                            {
+                              id: 'stage-project',
+                              label: '캐릭터 + 씬 + 작업까지',
+                              scopes: ['read', 'write'],
+                              recommended: true,
+                            },
+                            {
+                              id: 'stage-gen',
+                              label: '생성 큐 등록까지',
+                              scopes: ['read', 'write', 'generate'],
+                            },
+                          ],
+                          questions: [
+                            {
+                              id: 'style',
+                              label: '분위기',
+                              options: ['애니풍', '수채화'],
+                              defaultOption: '애니풍',
+                            },
+                          ],
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 100, completion_tokens: 30 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (turn === 2) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '선택된 2단계까지 작성합니다.',
+                  tool_calls: [
+                    {
+                      id: 'c-char',
+                      type: 'function',
+                      function: {
+                        name: 'upsert_character',
+                        arguments: JSON.stringify({
+                          name: '세라',
+                          promptSets: [
+                            { name: '기본', positive: '1girl, golden hair', negative: '' },
+                          ],
+                          profile: {
+                            summary: '도서관 사서',
+                            appearance: '금발 단발, 안경',
+                            risuDraft: {
+                              scenario: '고서적 도서관에서 처음 만난다.',
+                              firstMessage: '어서 오십시오. 찾으시는 책이 있나요?',
+                              loreEntries: [
+                                {
+                                  name: '금서 보관실',
+                                  keys: ['금서', '보관실'],
+                                  content: '출입이 제한된 지하 서고.',
+                                },
+                              ],
+                            },
+                          },
+                        }),
+                      },
+                    },
+                    {
+                      id: 'c-proj',
+                      type: 'function',
+                      function: {
+                        name: 'create_project',
+                        arguments: JSON.stringify({ name: '세라 작업', characterName: '세라' }),
+                      },
+                    },
+                    {
+                      id: 'c-gen',
+                      type: 'function',
+                      function: {
+                        name: 'enqueue_scenes',
+                        arguments: JSON.stringify({ projectId: getLibrary().projects[0].id }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 150, completion_tokens: 50 },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '세라 구성을 마쳤습니다.' } }],
+          usage: { prompt_tokens: 180, completion_tokens: 15 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const settings: AgentSettings = {
+      ...DEFAULT_AGENT_SETTINGS,
+      planMode: true,
+      autoApproveRead: true,
+      autoApproveWrite: false,
+      autoApproveGenerate: false,
+      allowWrite: true,
+      allowGenerate: true,
+    };
+
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => undefined },
+      getSettings: () => ({ agent: settings, mcp: DEFAULT_MCP_SETTINGS }),
+      fetchImpl: mockFetch,
+      onStateChanged: (state) => {
+        if (state.pendingPlan && !seenPlans.includes(state.pendingPlan.planId)) {
+          seenPlans.push(state.pendingPlan.planId);
+          queueMicrotask(() =>
+            agent.resolvePlan({
+              planId: state.pendingPlan!.planId,
+              stageId: 'stage-project',
+              autoRun: true,
+              answers: { style: ['수채화'] },
+            }),
+          );
+        }
+        if (state.pendingApproval && !seenApprovals.includes(state.pendingApproval.stepId)) {
+          seenApprovals.push(state.pendingApproval.stepId);
+          queueMicrotask(() => agent.resolveApproval(state.pendingApproval!.stepId, false));
+        }
+      },
+    });
+
+    const finalState = await agent.sendMessage({ text: '세라 캐릭터 만들어 줘' });
+    expect(seenPlans.length).toBe(1);
+    // stage-project(read+write) 범위 안의 쓰기는 자동 실행되고, 범위 밖의 enqueue_scenes(generate)만 수동 승인을 요구한다.
+    expect(seenApprovals).toEqual(['c-gen']);
+    expect(settings.autoApproveWrite).toBe(false);
+    expect(finalState.pendingPlan).toBeUndefined();
+    expect(finalState.activePlan).toBeUndefined();
+
+    const savedChar = getLibrary().characters.find((c) => c.name === '세라');
+    expect(savedChar?.profile?.risuDraft?.loreEntries?.[0]?.name).toBe('금서 보관실');
+  });
+
+  it('bridges character/folder sheets to Risu cards bidirectionally and via build_risu_card_from_sheet tool', async () => {
+    const library = createDefaultLibrary();
+    const risu = new RisuWorkspace(
+      {
+        root: os.tmpdir(),
+        listGenerations: async () => [],
+        resolveProjectReal: async () => {
+          throw new Error('unused');
+        },
+        findGeneration: async () => {
+          throw new Error('unused');
+        },
+        readReferenceImages: async () => null,
+        readImageDataUrl: async () => '',
+      },
+      {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+      },
+    );
+    let currentLib = library;
+    const tools = new AiTools({
+      library: {
+        root: os.tmpdir(),
+        readCurrent: async () => structuredClone(currentLib),
+        save: async (next) => {
+          currentLib = structuredClone(next);
+        },
+        listGenerations: async () => [],
+        resolveProjectReal: async () => {
+          throw new Error('unused');
+        },
+        prepareInputs: async () => {
+          throw new Error('unused');
+        },
+        prepareAidInput: async () => {
+          throw new Error('unused');
+        },
+      },
+      queue: {
+        getSnapshot: () => ({ paused: false, jobs: [], updatedAt: new Date().toISOString() }),
+        pause: async () => ({ paused: true, jobs: [], updatedAt: new Date().toISOString() }),
+      },
+      requests: {
+        estimate: async () => 0,
+        enqueue: async () => ({
+          snapshot: { paused: true, jobs: [], updatedAt: new Date().toISOString() },
+          added: 0,
+        }),
+      },
+      account: { latest: undefined },
+      risu,
+    });
+
+    await tools.callTool('upsert_folder_brief', {
+      folder: '아카데미',
+      summary: '마법 학원 세계관',
+      risuDraft: {
+        creator: 'amagi',
+        tags: ['academy', 'fantasy'],
+        loreEntries: [{ name: '마력 등급', keys: ['마력'], content: '1~9서클 체계' }],
+      },
+    });
+    const charRes = await tools.callTool('upsert_character', {
+      name: '유나',
+      folder: '아카데미',
+      promptSets: [{ name: '교복', positive: '1girl, navy blazer', negative: '' }],
+      profile: {
+        summary: '학생회장',
+        appearance: '흑발 장발, 금안',
+        personality: '엄격하지만 다정함',
+        risuDraft: {
+          firstMessage: '규칙을 지켜 주십시오.',
+          loreEntries: [{ name: '학생회실', keys: ['학생회'], content: '본관 3층' }],
+        },
+      },
+    });
+    const charId = (charRes.data as { characterId: string }).characterId;
+
+    // 단일 캐릭터 시트 → Risu 카드 생성
+    const singleCard = await tools.callTool('build_risu_card_from_sheet', {
+      characterId: charId,
+    });
+    expect(singleCard.isError).toBeFalsy();
+    const openSingle = risu.getSummary()!;
+    expect(openSingle.fields.name).toBe('유나');
+    expect(openSingle.fields.firstMessage).toBe('규칙을 지켜 주십시오.');
+    expect(openSingle.loreEntries.map((e) => e.name)).toContain('학생회실');
+    expect(openSingle.loreEntries.map((e) => e.name)).toContain('마력 등급');
+
+    // 다인/시리즈 폴더 → Risu 카드 생성 (소속 캐릭터가 로어북 엔트리로 자동 변환)
+    const folderCard = await tools.callTool('build_risu_card_from_sheet', {
+      folder: '아카데미',
+    });
+    expect(folderCard.isError).toBeFalsy();
+    const openFolder = risu.getSummary()!;
+    expect(openFolder.fields.name).toBe('아카데미');
+    expect(openFolder.fields.description).toContain('유나');
+    expect(openFolder.loreEntries.map((e) => e.name)).toContain('유나');
+    expect(openFolder.loreEntries.map((e) => e.name)).toContain('마력 등급');
+
+    // 순수 변환기 양방향 복원 검증
+    const charObj = currentLib.characters.find((c) => c.id === charId)!;
+    const directChar = buildRisuDraftFromCharacter(charObj, currentLib.folderBriefs?.['아카데미']);
+    expect(directChar.fields.creator).toBe('amagi');
+    const directFolder = buildRisuDraftFromFolder(
+      '아카데미',
+      currentLib.folderBriefs?.['아카데미'],
+      [charObj],
+    );
+    expect(directFolder.loreEntries.some((e) => e.name === '유나')).toBe(true);
+
+    const syncedProfile = mergeRisuCardIntoProfile(openSingle, charObj.profile);
+    expect(syncedProfile?.risuDraft?.firstMessage).toBe('규칙을 지켜 주십시오.');
+    const syncedBrief = mergeRisuCardIntoFolderBrief(
+      openFolder,
+      currentLib.folderBriefs?.['아카데미'],
+    );
+    expect(syncedBrief?.risuDraft?.loreEntries?.some((e) => e.name === '마력 등급')).toBe(true);
   });
 });

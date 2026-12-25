@@ -20,6 +20,7 @@ import {
 } from '../../src/core/ai/agentSecurity';
 import { toAnthropicSchema, toGeminiSchema, toOpenAiSchema } from '../../src/core/ai/toolSchema';
 import type {
+  AgentAutoScope,
   AgentCacheStatus,
   AgentContextRefItem,
   AgentContextSummary,
@@ -29,6 +30,10 @@ import type {
   AgentMessage,
   AgentModelListResult,
   AgentModelOption,
+  AgentPendingPlan,
+  AgentPlanQuestion,
+  AgentPlanResponse,
+  AgentPlanStage,
   AgentSessionMetrics,
   AgentSessionState,
   AgentSessionSummary,
@@ -57,6 +62,137 @@ const REQUEST_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 15_000;
 const ANTHROPIC_CACHE_TTL_SEC = 300;
 const IMAGE_TOKENS_ESTIMATE = 420;
+
+export const ASK_PLAN_TOOL_DEFINITION: McpToolDefinition = {
+  name: 'ask_plan',
+  description:
+    '작업 범위가 넓거나 여러 단계(캐릭터 시트 → 씬 모음·작업 → 생성 큐 → Risu 카드 초안)에 걸칠 때, 실행 전 사용자에게 목표 단계와 핵심 선택지를 한 번에 묻습니다. 사용자가 단계를 고르면 선택한 단계까지 중간 확인 없이 자동 실행할 수 있습니다.',
+  inputSchema: {
+    type: 'object',
+    required: ['title', 'stages'],
+    properties: {
+      title: { type: 'string', description: '계획 카드 제목 (예: 루나 캐릭터 작업 범위 선택)' },
+      stages: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 5,
+        description: '사용자가 고를 목표 단계 목록 (최대 5개)',
+        items: {
+          type: 'object',
+          required: ['id', 'label', 'scopes'],
+          properties: {
+            id: { type: 'string', description: '단계 식별자 (예: stage-1)' },
+            label: { type: 'string', description: '단계 이름 (예: 캐릭터 + 씬 모음 + 작업 연결)' },
+            summary: { type: 'string', description: '해당 단계에서 만들 항목 요약' },
+            scopes: {
+              type: 'array',
+              items: { type: 'string', enum: ['read', 'write', 'generate', 'export'] },
+              description: '이 단계를 자동 실행할 때 필요한 도구 범주',
+            },
+            recommended: { type: 'boolean', description: '권장 기본 단계 여부' },
+          },
+          additionalProperties: false,
+        },
+      },
+      questions: {
+        type: 'array',
+        maxItems: 4,
+        description: '필요할 때만 추가하는 짧은 객관식 질문 (0~3개 권장)',
+        items: {
+          type: 'object',
+          required: ['id', 'label', 'options'],
+          properties: {
+            id: { type: 'string' },
+            label: { type: 'string', description: '질문 제목 (예: 화풍 · 씬 개수)' },
+            options: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string' } },
+            defaultOption: { type: 'string' },
+            multi: { type: 'boolean', description: '복수 선택 허용 여부' },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true },
+};
+
+const VALID_AUTO_SCOPES = new Set<AgentAutoScope>(['read', 'write', 'generate', 'export']);
+
+function parseAskPlanArgs(args: Record<string, unknown>): {
+  title: string;
+  stages: AgentPlanStage[];
+  questions: AgentPlanQuestion[];
+} {
+  const title =
+    typeof args.title === 'string' && args.title.trim() ? args.title.trim() : '작업 범위 선택';
+  const rawStages = Array.isArray(args.stages) ? args.stages : [];
+  const stages: AgentPlanStage[] = [];
+  for (let idx = 0; idx < rawStages.length && stages.length < 5; idx += 1) {
+    const item = rawStages[idx];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const label = typeof rec.label === 'string' ? rec.label.trim() : '';
+    if (!label) continue;
+    const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `stage-${idx + 1}`;
+    const rawScopes = Array.isArray(rec.scopes) ? rec.scopes : ['read', 'write'];
+    const scopes = rawScopes.filter(
+      (s): s is AgentAutoScope =>
+        typeof s === 'string' && VALID_AUTO_SCOPES.has(s as AgentAutoScope),
+    );
+    stages.push({
+      id,
+      label,
+      ...(typeof rec.summary === 'string' && rec.summary.trim()
+        ? { summary: rec.summary.trim() }
+        : {}),
+      scopes: scopes.length ? scopes : ['read', 'write'],
+      ...(rec.recommended === true ? { recommended: true } : {}),
+    });
+  }
+  if (!stages.length) {
+    stages.push(
+      {
+        id: 'stage-write',
+        label: '캐릭터 · 씬 · 작업 구성까지 준비',
+        scopes: ['read', 'write'],
+        recommended: true,
+      },
+      {
+        id: 'stage-generate',
+        label: '생성 큐 등록까지 진행',
+        scopes: ['read', 'write', 'generate'],
+      },
+    );
+  }
+
+  const rawQuestions = Array.isArray(args.questions) ? args.questions : [];
+  const questions: AgentPlanQuestion[] = [];
+  for (let idx = 0; idx < rawQuestions.length && questions.length < 4; idx += 1) {
+    const item = rawQuestions[idx];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const label = typeof rec.label === 'string' ? rec.label.trim() : '';
+    const options = Array.isArray(rec.options)
+      ? rec.options
+          .filter((opt): opt is string => typeof opt === 'string' && Boolean(opt.trim()))
+          .map((opt) => opt.trim())
+          .slice(0, 6)
+      : [];
+    if (!label || options.length < 2) continue;
+    questions.push({
+      id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `q-${idx + 1}`,
+      label,
+      options,
+      ...(typeof rec.defaultOption === 'string' && options.includes(rec.defaultOption.trim())
+        ? { defaultOption: rec.defaultOption.trim() }
+        : {}),
+      ...(rec.multi === true ? { multi: true } : {}),
+    });
+  }
+
+  return { title, stages, questions };
+}
 
 const COMPACT_SYSTEM_PROMPT = [
   '당신은 NAI RICE 내장 AI 에이전트의 대화 압축기입니다.',
@@ -190,6 +326,10 @@ function extractStepTargets(
     const label = str(obj?.cardName) ?? 'Risu 카드';
     return { primary: { kind: 'risu', id: 'open', label, action: '에셋 추가' } };
   }
+  if (toolName === 'build_risu_card_from_sheet') {
+    const label = str(obj?.cardName) ?? 'Risu 카드';
+    return { primary: { kind: 'risu', id: 'open', label, action: '카드 생성' } };
+  }
 
   const projectId = activity.projectId ?? str(obj?.projectId) ?? str(obj?.id);
   if (projectId) {
@@ -241,10 +381,14 @@ function extractToolRef(
   if (
     toolName === 'get_open_risu_card' ||
     toolName === 'update_open_risu_card' ||
-    toolName === 'add_risu_asset'
+    toolName === 'add_risu_asset' ||
+    toolName === 'build_risu_card_from_sheet'
   ) {
     const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
-    const cardName = typeof obj?.name === 'string' && obj.name ? obj.name : '열린 Risu 카드';
+    const cardName =
+      (typeof obj?.cardName === 'string' && obj.cardName) ||
+      (typeof obj?.name === 'string' && obj.name) ||
+      '열린 Risu 카드';
     return {
       key: `tool:risu:${cardName}`,
       source: 'tool',
@@ -558,6 +702,10 @@ export class AiAgentService {
   private pendingResolver?: {
     stepId: string;
     resolve: (approved: boolean) => void;
+  };
+  private pendingPlanResolver?: {
+    planId: string;
+    resolve: (response: AgentPlanResponse) => void;
   };
   private vertexTokenCache?: {
     clientEmail: string;
@@ -928,8 +1076,15 @@ export class AiAgentService {
       this.pendingResolver = undefined;
       resolver.resolve(false);
     }
+    if (this.pendingPlanResolver) {
+      const resolver = this.pendingPlanResolver;
+      this.pendingPlanResolver = undefined;
+      resolver.resolve({ planId: resolver.planId, cancelled: true });
+    }
     this.state.running = false;
     this.state.pendingApproval = undefined;
+    this.state.pendingPlan = undefined;
+    this.state.activePlan = undefined;
     this.emit();
   }
 
@@ -1468,6 +1623,15 @@ export class AiAgentService {
     resolver.resolve(approved);
   }
 
+  resolvePlan(response: AgentPlanResponse): void {
+    if (!this.pendingPlanResolver || this.pendingPlanResolver.planId !== response.planId) return;
+    const resolver = this.pendingPlanResolver;
+    this.pendingPlanResolver = undefined;
+    this.state.pendingPlan = undefined;
+    this.emit();
+    resolver.resolve(response);
+  }
+
   private buildPolicy(agent: AgentSettings, mcp: McpSettings): ToolExecutionPolicy {
     return {
       source: 'agent',
@@ -1883,13 +2047,18 @@ export class AiAgentService {
     card?: RisuCardAttachment;
     mentions?: AgentMentionRef[];
     mentionContext?: string;
+    planMode?: boolean;
   }): Promise<AgentSessionState> {
     const promptText = input.text.trim();
     if (!promptText && !input.card) {
       throw new Error('메시지를 입력하거나 Risu 카드를 첨부하십시오.');
     }
     const { agent } = this.deps.getSettings();
+    const usePlan = Boolean(input.planMode ?? agent.planMode);
     const prefixParts = [
+      usePlan
+        ? '<plan_mode_request>쓰기·생성 도구를 실행하기 전에 먼저 ask_plan을 1회 호출하여 목표 단계와 핵심 옵션을 확인한 뒤, 선택된 단계까지 중간 중단 없이 진행하십시오.</plan_mode_request>'
+        : '',
       agent.includeContext ? formatContextBlock(input.context) : '',
       input.mentionContext?.trim() || '',
       input.card ? formatRisuCardForAgent(input.card) : '',
@@ -2012,11 +2181,14 @@ export class AiAgentService {
     this.state.maxSteps = agent.maxSteps;
     this.state.lastError = undefined;
     this.state.pendingApproval = undefined;
+    this.state.pendingPlan = undefined;
+    this.state.activePlan = undefined;
     this.emit();
 
     const controller = new AbortController();
     this.abortController = controller;
-    const definitions = this.deps.tools.definitions();
+    const definitions = [...this.deps.tools.definitions(), ASK_PLAN_TOOL_DEFINITION];
+    const runAutoScopes = new Set<AgentAutoScope>();
     const mutatedLinks = new Map<string, AgentTargetLink>();
     const readLinks = new Map<string, AgentTargetLink>();
     const recordTarget = (target: AgentTargetLink, mutated: boolean) => {
@@ -2081,6 +2253,82 @@ export class AiAgentService {
           if (controller.signal.aborted) break;
           const call = reply.toolCalls[i];
           const uiStep = steps[i];
+
+          if (call.name === 'ask_plan') {
+            const parsed = parseAskPlanArgs(call.args);
+            const planId = randomUUID();
+            uiStep.kind = 'read';
+            uiStep.summary = parsed.title;
+            const response = await this.waitForPlan({
+              planId,
+              stepId: uiStep.id,
+              messageId: assistantMsg.id,
+              title: parsed.title,
+              stages: parsed.stages,
+              questions: parsed.questions,
+            });
+            if (controller.signal.aborted || response.cancelled) {
+              uiStep.status = 'rejected';
+              uiStep.summary = '사용자가 계획을 취소했습니다.';
+              this.conversation.push({
+                role: 'tool',
+                messageId: assistantMsg.id,
+                callId: call.id,
+                name: call.name,
+                content: JSON.stringify({
+                  cancelled: true,
+                  message: '사용자가 계획을 취소했습니다. 추가 도구 호출 없이 종료하십시오.',
+                }),
+                isError: true,
+              });
+              this.emit();
+              continue;
+            }
+            const pickedStage =
+              parsed.stages.find((s) => s.id === response.stageId) ??
+              parsed.stages.find((s) => s.recommended) ??
+              parsed.stages[0];
+            runAutoScopes.clear();
+            if (response.autoRun) {
+              runAutoScopes.add('read');
+              for (const sc of pickedStage.scopes) runAutoScopes.add(sc);
+              this.state.activePlan = {
+                title: parsed.title,
+                stageLabel: pickedStage.label,
+                autoScopes: [...runAutoScopes],
+              };
+            } else {
+              this.state.activePlan = {
+                title: parsed.title,
+                stageLabel: pickedStage.label,
+                autoScopes: [],
+              };
+            }
+            uiStep.status = 'done';
+            uiStep.summary = `목표 확정: ${pickedStage.label}${response.autoRun ? ' (자동 실행)' : ' (단계별 확인)'}`;
+            const planPayload = {
+              approved: true,
+              selectedStage: pickedStage,
+              autoRun: Boolean(response.autoRun),
+              ...(response.answers && Object.keys(response.answers).length
+                ? { answers: response.answers }
+                : {}),
+              ...(response.note?.trim() ? { note: response.note.trim() } : {}),
+              instruction:
+                '선택한 목표 단계까지 중간에 되묻지 말고 한 번에 완료하십시오. 선택한 단계 범위를 벗어나는 추가 작업은 실행하지 마십시오.',
+            };
+            uiStep.resultSummary = JSON.stringify(planPayload, null, 2);
+            this.conversation.push({
+              role: 'tool',
+              messageId: assistantMsg.id,
+              callId: call.id,
+              name: call.name,
+              content: truncateToolPayload(planPayload),
+            });
+            this.emit();
+            continue;
+          }
+
           const def = definitions.find((d) => d.name === call.name);
           const isReadOnly = def?.annotations?.readOnlyHint === true;
           // 실행 도중 사용자가 자동 승인이나 권한을 바꾸면 같은 턴의 다음 단계부터 즉시 반영한다.
@@ -2111,19 +2359,26 @@ export class AiAgentService {
             continue;
           }
 
-          // 열려 있는 Risu 카드 조회는 외부 전송 위험이 있으므로 자동 승인에서도 항상 확인받는다.
+          // 열려 있는 Risu 카드 조회는 외부 전송 위험이 있으므로 계획·자동 승인에서도 항상 확인받는다.
+          const scopeKind: AgentAutoScope | undefined =
+            uiStep.kind === 'read' || isReadOnly
+              ? 'read'
+              : uiStep.kind === 'write' || uiStep.kind === 'generate' || uiStep.kind === 'export'
+                ? uiStep.kind
+                : undefined;
           const autoApproved =
             call.name === 'get_open_risu_card'
               ? false
-              : uiStep.kind === 'read' || isReadOnly
-                ? liveAgent.autoApproveRead
-                : uiStep.kind === 'write'
-                  ? liveAgent.autoApproveWrite
-                  : uiStep.kind === 'generate'
-                    ? liveAgent.autoApproveGenerate
-                    : uiStep.kind === 'export'
-                      ? liveAgent.autoApproveExport
-                      : false;
+              : Boolean(scopeKind && runAutoScopes.has(scopeKind)) ||
+                (scopeKind === 'read'
+                  ? liveAgent.autoApproveRead
+                  : scopeKind === 'write'
+                    ? liveAgent.autoApproveWrite
+                    : scopeKind === 'generate'
+                      ? liveAgent.autoApproveGenerate
+                      : scopeKind === 'export'
+                        ? liveAgent.autoApproveExport
+                        : false);
           if (!autoApproved) {
             const approved = await this.waitForApproval({
               stepId: uiStep.id,
@@ -2249,6 +2504,8 @@ export class AiAgentService {
       if (this.abortController === controller) this.abortController = undefined;
       this.state.running = false;
       this.state.pendingApproval = undefined;
+      this.state.pendingPlan = undefined;
+      this.state.activePlan = undefined;
       this.emit();
       await this.persistCurrent();
     }
@@ -2263,6 +2520,14 @@ export class AiAgentService {
     this.emit();
     return new Promise<boolean>((resolve) => {
       this.pendingResolver = { stepId: approval.stepId, resolve };
+    });
+  }
+
+  private waitForPlan(plan: AgentPendingPlan): Promise<AgentPlanResponse> {
+    this.state.pendingPlan = plan;
+    this.emit();
+    return new Promise<AgentPlanResponse>((resolve) => {
+      this.pendingPlanResolver = { planId: plan.planId, resolve };
     });
   }
 

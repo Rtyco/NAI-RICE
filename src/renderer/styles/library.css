@@ -152,6 +152,103 @@
   flex: 1;
   min-width: 0;
 }
+
+/* ── 캐릭터·시리즈 시트 내 Risu 초안 · 로어북 ── */
+.sheet-risu-section {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg-1);
+  overflow: hidden;
+}
+.sheet-risu-head {
+  display: flex;
+  align-items: center;
+}
+.sheet-risu-toggle {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 12px;
+}
+.sheet-risu-toggle:hover {
+  background: var(--bg-2);
+}
+.sheet-risu-caret {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+.sheet-risu-body {
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sheet-lore-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.sheet-lore-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.sheet-lore-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sheet-lore-bookname {
+  width: 160px;
+  height: 26px;
+  font-size: 11.5px;
+}
+.sheet-lore-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.sheet-lore-item {
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sheet-lore-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sheet-lore-row input[type='text'] {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  font-size: 11.5px;
+}
+.sheet-lore-const {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
 .inline-name {
   width: 240px;
   font-weight: 650;

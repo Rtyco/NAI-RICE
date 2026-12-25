@@ -210,6 +210,7 @@ function createPreviewApi(): DesktopApi {
     agentExportMarkdown: unsupported,
     agentCompact: unsupported,
     agentApprove: async () => undefined,
+    agentResolvePlan: async () => undefined,
     agentStop: async () => undefined,
     agentReset: async () => ({
       messages: [],
@@ -225,6 +226,7 @@ function createPreviewApi(): DesktopApi {
     risuOpenPath: unsupported,
     risuOpenBytes: unsupported,
     risuCreateNew: unsupported,
+    risuCreateFromDraft: unsupported,
     risuClose: async () => undefined,
     risuUpdateFields: unsupported,
     risuUpdateLorebook: unsupported,

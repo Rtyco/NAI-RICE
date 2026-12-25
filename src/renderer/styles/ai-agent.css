@@ -1808,3 +1808,191 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── 빈 컨텍스트 명령어 예시 · 계획 확인 카드 ── */
+.ai-empty-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-empty-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ai-cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.ai-cmd-chip {
+  height: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  min-width: 0;
+}
+.ai-cmd-chip:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+}
+.ai-cmd-chip code {
+  font-size: 11.5px;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.ai-cmd-chip span {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.ai-plan-toggle {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ai-plan-toggle:hover,
+.ai-plan-toggle.active {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--text);
+}
+
+.ai-plan-card {
+  padding: 10px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-line);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ai-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.ai-plan-head b {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-plan-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ai-plan-stage {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  cursor: pointer;
+}
+.ai-plan-stage:hover {
+  border-color: var(--line-strong);
+}
+.ai-plan-stage.active {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+}
+.ai-plan-stage input {
+  margin-top: 2px;
+  flex: none;
+}
+.ai-plan-stage-body {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ai-plan-stage-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+.ai-plan-stage-body small {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.ai-plan-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.ai-plan-q {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ai-plan-q-label {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.ai-plan-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ai-plan-opt {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.ai-plan-opt:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.ai-plan-opt.active {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--text);
+  font-weight: 500;
+}
+.ai-plan-note {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-0);
+  color: var(--text);
+  font-size: 11.5px;
+}
+.ai-plan-note:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}

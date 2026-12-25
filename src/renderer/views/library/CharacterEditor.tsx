@@ -9,12 +9,17 @@ import {
   repairPromptSetRefs,
   updatePromptSet,
 } from '../../../core/model/mutations';
-import { Card, Menu, PromptField } from '../../components/ui';
+import { mergeRisuCardIntoProfile } from '../../../core/risu/RisuSheetBridge';
+import { Icon } from '../../components/Icon';
 import { revealRow } from '../../components/revealRow';
+import { RisuSheetDraftEditor } from '../../components/RisuSheetDraftEditor';
+import { Card, Menu, PromptField } from '../../components/ui';
+import { createRisuCardFromCharacter, useRisuStore } from '../../risuStore';
 import { openProject, toast, updateLibrary, useLibrary, useStore } from '../../store';
 
 export function CharacterEditor({ character }: { character: Character }) {
   const library = useLibrary();
+  const openRisu = useRisuStore((state) => state.summary);
   const hasProfile = Boolean(character.profile);
   const [sheetOpen, setSheetOpen] = useState(hasProfile);
   const [lastCharacterId, setLastCharacterId] = useState(character.id);
@@ -95,7 +100,16 @@ export function CharacterEditor({ character }: { character: Character }) {
     toast(`「${project.name}」 작업을 만들었습니다.`);
   };
 
+  const folderBrief = character.folder ? library.folderBriefs?.[character.folder] : undefined;
   const profile = character.profile ?? {};
+
+  const importFromOpenRisu = () => {
+    if (!openRisu) return;
+    const merged = mergeRisuCardIntoProfile(openRisu, character.profile);
+    save((item) => ({ ...item, ...(merged ? { profile: merged } : {}) }));
+    setSheetOpen(true);
+    toast(`열린 Risu 카드 「${openRisu.fields.name || openRisu.sourceName}」 정보를 가져왔습니다.`);
+  };
 
   return (
     <>
@@ -172,6 +186,14 @@ export function CharacterEditor({ character }: { character: Character }) {
             {hasProfile && profile.sourceCardName && (
               <span className="pill">{profile.sourceCardName}</span>
             )}
+            <button
+              type="button"
+              className="with-icon"
+              title="Risu 카드 만들기"
+              onClick={() => void createRisuCardFromCharacter(character, folderBrief)}
+            >
+              <Icon name="card" size={13} /> Risu 카드
+            </button>
             <button type="button" onClick={createProjectFromSheet}>
               이 구성으로 새 작업
             </button>
@@ -255,6 +277,12 @@ export function CharacterEditor({ character }: { character: Character }) {
               </label>
             </div>
 
+            <RisuSheetDraftEditor
+              draft={profile.risuDraft}
+              defaultLorebookName={`${character.name} 로어북`}
+              onChange={(risuDraft) => patchProfile({ risuDraft })}
+            />
+
             <div className="brief-footer-row">
               <label className="field">
                 <span>출처 카드</span>
@@ -265,6 +293,11 @@ export function CharacterEditor({ character }: { character: Character }) {
                   onChange={(event) => patchProfile({ sourceCardName: event.target.value })}
                 />
               </label>
+              {openRisu && (
+                <button type="button" className="link-button" onClick={importFromOpenRisu}>
+                  열린 카드에서 가져오기
+                </button>
+              )}
               {hasProfile && (
                 <button type="button" className="link-button danger" onClick={clearProfile}>
                   시트 비우기

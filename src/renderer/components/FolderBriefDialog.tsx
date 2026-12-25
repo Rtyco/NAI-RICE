@@ -1,8 +1,12 @@
 import { useState } from 'react';
-import type { FolderBrief } from '../../core/domain/types';
+import type { FolderBrief, RisuSheetDraft } from '../../core/domain/types';
 import { setFolderBrief } from '../../core/model/folders';
+import { mergeRisuCardIntoFolderBrief } from '../../core/risu/RisuSheetBridge';
+import { createRisuCardFromFolder, useRisuStore } from '../risuStore';
 import { toast, updateLibrary, useLibrary } from '../store';
 import { Modal } from './Dialogs';
+import { Icon } from './Icon';
+import { RisuSheetDraftEditor } from './RisuSheetDraftEditor';
 
 export function FolderBriefDialog({
   folderName,
@@ -12,17 +16,16 @@ export function FolderBriefDialog({
   close: () => void;
 }) {
   const library = useLibrary();
+  const openRisu = useRisuStore((state) => state.summary);
   const existing = library.folderBriefs?.[folderName];
   const memberProjects = library.projects.filter((project) => project.folder === folderName);
-  const memberCharNames = [
-    ...new Set(
-      memberProjects.flatMap((project) =>
-        project.characters
-          .map((slot) => library.characters.find((c) => c.id === slot.characterId)?.name)
-          .filter((name): name is string => Boolean(name)),
-      ),
-    ),
-  ];
+  const memberCharIds = new Set(
+    memberProjects.flatMap((project) => project.characters.map((slot) => slot.characterId)),
+  );
+  const memberCharacters = library.characters.filter(
+    (char) => char.folder === folderName || memberCharIds.has(char.id),
+  );
+  const memberCharNames = memberCharacters.map((char) => char.name);
 
   const [summary, setSummary] = useState(existing?.summary ?? '');
   const [styleGuide, setStyleGuide] = useState(existing?.styleGuide ?? '');
@@ -32,20 +35,40 @@ export function FolderBriefDialog({
     existing?.preferredEmotionSetId ?? '',
   );
   const [sourceCardName, setSourceCardName] = useState(existing?.sourceCardName ?? '');
+  const [risuDraft, setRisuDraft] = useState<RisuSheetDraft | undefined>(existing?.risuDraft);
+
+  const buildBrief = (): FolderBrief => ({
+    summary,
+    styleGuide,
+    avoid,
+    preferredPresetId,
+    preferredEmotionSetId,
+    sourceCardName,
+    ...(risuDraft ? { risuDraft } : {}),
+    updatedAt: new Date().toISOString(),
+  });
 
   const save = () => {
-    const brief: FolderBrief = {
-      summary,
-      styleGuide,
-      avoid,
-      preferredPresetId,
-      preferredEmotionSetId,
-      sourceCardName,
-      updatedAt: new Date().toISOString(),
-    };
-    updateLibrary((current) => setFolderBrief(current, folderName, brief));
+    updateLibrary((current) => setFolderBrief(current, folderName, buildBrief()));
     toast(`「${folderName}」 시리즈 시트를 저장했습니다.`);
     close();
+  };
+
+  const buildRisuCard = () => {
+    const brief = buildBrief();
+    updateLibrary((current) => setFolderBrief(current, folderName, brief));
+    close();
+    void createRisuCardFromFolder(folderName, brief, memberCharacters);
+  };
+
+  const importFromOpenRisu = () => {
+    if (!openRisu) return;
+    const merged = mergeRisuCardIntoFolderBrief(openRisu, buildBrief());
+    if (!merged) return;
+    setSummary(merged.summary ?? '');
+    setSourceCardName(merged.sourceCardName ?? '');
+    setRisuDraft(merged.risuDraft);
+    toast(`열린 Risu 카드 「${openRisu.fields.name || openRisu.sourceName}」 정보를 가져왔습니다.`);
   };
 
   const clear = () => {
@@ -66,6 +89,9 @@ export function FolderBriefDialog({
               비우기
             </button>
           )}
+          <button type="button" className="with-icon" onClick={buildRisuCard}>
+            <Icon name="card" size={13} /> Risu 카드 만들기
+          </button>
           <div className="header-spacer" />
           <button type="button" onClick={close}>
             취소
@@ -147,15 +173,28 @@ export function FolderBriefDialog({
           </label>
         </div>
 
-        <label className="field">
-          <span>출처 카드</span>
-          <input
-            type="text"
-            value={sourceCardName}
-            placeholder="예: luna_lapis.charx"
-            onChange={(event) => setSourceCardName(event.target.value)}
-          />
-        </label>
+        <RisuSheetDraftEditor
+          draft={risuDraft}
+          defaultLorebookName={`${folderName} 로어북`}
+          onChange={setRisuDraft}
+        />
+
+        <div className="brief-footer-row">
+          <label className="field">
+            <span>출처 카드</span>
+            <input
+              type="text"
+              value={sourceCardName}
+              placeholder="예: luna_lapis.charx"
+              onChange={(event) => setSourceCardName(event.target.value)}
+            />
+          </label>
+          {openRisu && (
+            <button type="button" className="link-button" onClick={importFromOpenRisu}>
+              열린 카드에서 가져오기
+            </button>
+          )}
+        </div>
       </div>
     </Modal>
   );

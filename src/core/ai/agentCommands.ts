@@ -8,7 +8,8 @@ import type {
   RisuCardAttachment,
 } from './types';
 
-export type AgentSlashCommandId = 'compact' | 'clear' | 'context' | 'style' | 'model' | 'help';
+export type AgentSlashCommandId =
+  'plan' | 'compact' | 'clear' | 'context' | 'style' | 'model' | 'help';
 
 export type AgentSlashCommandDef = {
   id: AgentSlashCommandId;
@@ -20,6 +21,14 @@ export type AgentSlashCommandDef = {
 };
 
 export const AGENT_SLASH_COMMANDS: AgentSlashCommandDef[] = [
+  {
+    id: 'plan',
+    name: '/plan',
+    aliases: ['/grill', '/grill-me'],
+    args: '[요청]',
+    label: '단계 선택 후 자동 실행',
+    insertText: '/plan ',
+  },
   {
     id: 'compact',
     name: '/compact',
@@ -64,6 +73,7 @@ export const AGENT_SLASH_COMMANDS: AgentSlashCommandDef[] = [
 ];
 
 export type ParsedSlashCommand =
+  | { kind: 'plan'; request?: string }
   | { kind: 'compact'; focus?: string }
   | { kind: 'clear' }
   | { kind: 'context' }
@@ -119,6 +129,9 @@ export function parseAgentSlashCommand(rawInput: string): ParsedSlashCommand | n
   const head = (firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace)).toLowerCase();
   const rest = firstSpace === -1 ? '' : trimmed.slice(firstSpace).trim();
 
+  if (head === '/plan' || head === '/grill' || head === '/grill-me') {
+    return { kind: 'plan', ...(rest ? { request: rest } : {}) };
+  }
   if (head === '/compact') {
     return { kind: 'compact', ...(rest ? { focus: rest } : {}) };
   }

@@ -8,9 +8,12 @@ import type {
 } from '../../../core/risu/types';
 import { openDialog } from '../../components/dialogStack';
 import { Icon } from '../../components/Icon';
+import { Menu } from '../../components/ui';
 import {
   addRisuAssetsFromDialog,
   createNewRisuCard,
+  createRisuCardFromCharacter,
+  createRisuCardFromFolder,
   deleteRisuAssets,
   ensureRisuThumb,
   openRisuCardFromDialog,
@@ -24,7 +27,7 @@ import {
   setRisuAssetAsPortrait,
   useRisuStore,
 } from '../../risuStore';
-import { toast } from '../../store';
+import { toast, useStore } from '../../store';
 import { RisuPackScenesDialog } from './RisuPackScenesDialog';
 
 type RisuSubTab = 'basic' | 'lorebook' | 'assets';
@@ -619,11 +622,45 @@ function AssetsEditor({ summary }: { summary: RisuCardSummary }) {
 export function RisuCardWorkspace() {
   const summary = useRisuStore((state) => state.summary);
   const busy = useRisuStore((state) => state.busy);
+  const library = useStore((state) => state.library);
   const portraitThumb = useRisuStore((state) =>
     state.summary?.portraitAssetId ? state.thumbs[state.summary.portraitAssetId] : undefined,
   );
   const [subTab, setSubTab] = useState<RisuSubTab>('basic');
   const [dragOver, setDragOver] = useState(false);
+
+  const sheetMenuItems = useMemo(() => {
+    if (!library) return [];
+    const items: Array<{ label: string; onSelect: () => void } | 'divider'> = [];
+    const folderEntries = Object.entries(library.folderBriefs ?? {});
+    for (const [folderName, brief] of folderEntries) {
+      const charIds = new Set(
+        library.projects
+          .filter((proj) => proj.folder === folderName)
+          .flatMap((proj) => proj.characters.map((slot) => slot.characterId)),
+      );
+      const members = library.characters.filter(
+        (char) => char.folder === folderName || charIds.has(char.id),
+      );
+      items.push({
+        label: `시리즈 · ${folderName}`,
+        onSelect: () => void createRisuCardFromFolder(folderName, brief, members),
+      });
+    }
+    const charsWithProfile = library.characters.filter((c) => Boolean(c.profile));
+    const charCandidates = charsWithProfile.length
+      ? charsWithProfile
+      : library.characters.slice(0, 12);
+    if (folderEntries.length > 0 && charCandidates.length > 0) items.push('divider');
+    for (const char of charCandidates.slice(0, 20)) {
+      const folderBrief = char.folder ? library.folderBriefs?.[char.folder] : undefined;
+      items.push({
+        label: `캐릭터 · ${char.name}`,
+        onSelect: () => void createRisuCardFromCharacter(char, folderBrief),
+      });
+    }
+    return items;
+  }, [library]);
 
   useEffect(() => {
     if (summary?.portraitAssetId) void ensureRisuThumb(summary.portraitAssetId);
@@ -681,6 +718,9 @@ export function RisuCardWorkspace() {
             >
               <Icon name="plus" size={14} /> 새 카드
             </button>
+            {sheetMenuItems.length > 0 && (
+              <Menu label="시트에서 만들기 ▾" items={sheetMenuItems} align="left" />
+            )}
           </div>
         </div>
       </div>

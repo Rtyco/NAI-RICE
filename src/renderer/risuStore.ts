@@ -1,7 +1,12 @@
 import { create } from 'zustand';
+import type { Character, FolderBrief } from '../core/domain/types';
 import { createReference } from '../core/model/defaults';
 import { patchItem } from '../core/model/mutations';
 import { toRisuCardAttachment } from '../core/risu/RisuCardDocument';
+import {
+  buildRisuDraftFromCharacter,
+  buildRisuDraftFromFolder,
+} from '../core/risu/RisuSheetBridge';
 import type {
   RisuCardSummary,
   RisuEditableFields,
@@ -109,6 +114,51 @@ export async function createNewRisuCard(name?: string): Promise<void> {
     toast(`새 Risu 카드 「${summary.fields.name}」을(를) 만들었습니다.`);
   } catch (error) {
     toast(errorMessage(error), 'error');
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function createRisuCardFromCharacter(
+  character: Character,
+  folderBrief?: FolderBrief,
+): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const draft = buildRisuDraftFromCharacter(character, folderBrief);
+    const summary = await risuApi().risuCreateFromDraft(draft);
+    set({ summary, thumbs: {} });
+    openRisuCardTab();
+    toast(
+      `「${character.name}」 시트로 Risu 카드를 만들었습니다 (로어북 ${summary.loreEntries.length}개).`,
+    );
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function createRisuCardFromFolder(
+  folderName: string,
+  brief: FolderBrief | undefined,
+  characters: Character[],
+): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const draft = buildRisuDraftFromFolder(folderName, brief, characters);
+    const summary = await risuApi().risuCreateFromDraft(draft);
+    set({ summary, thumbs: {} });
+    openRisuCardTab();
+    toast(
+      `「${folderName}」 시리즈로 Risu 카드를 만들었습니다 (로어북 ${summary.loreEntries.length}개).`,
+    );
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
   } finally {
     set({ busy: false });
   }

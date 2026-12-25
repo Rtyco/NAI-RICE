@@ -1,4 +1,11 @@
-import type { CharacterProfile, FolderBrief, FolderColor, Library } from '../domain/types';
+import type {
+  CharacterProfile,
+  FolderBrief,
+  FolderColor,
+  Library,
+  RisuSheetDraft,
+  SheetLoreEntry,
+} from '../domain/types';
 import { moveItems, uniqueName } from './mutations';
 
 export type FolderCollection =
@@ -29,10 +36,40 @@ export function folderKey(scope: string, name: string): string {
   return `${scope}/${name}`;
 }
 
+export function cleanRisuSheetDraft(draft: RisuSheetDraft | undefined): RisuSheetDraft | undefined {
+  if (!draft) return undefined;
+  const tags = draft.tags?.map((t) => t.trim()).filter(Boolean);
+  const alt = draft.alternateGreetings?.map((g) => g.trim()).filter(Boolean);
+  const loreEntries: SheetLoreEntry[] | undefined = draft.loreEntries
+    ?.map((entry) => ({
+      id: entry.id.trim() || `lore-${Math.random().toString(36).slice(2, 9)}`,
+      name: entry.name.trim(),
+      keys: entry.keys.map((k) => k.trim()).filter(Boolean),
+      content: entry.content.trim(),
+      ...(entry.enabled === false ? { enabled: false } : {}),
+      ...(entry.constant === true ? { constant: true } : {}),
+    }))
+    .filter((entry) => Boolean(entry.name || entry.content));
+
+  const cleaned: RisuSheetDraft = {
+    ...(draft.creator?.trim() ? { creator: draft.creator.trim() } : {}),
+    ...(tags?.length ? { tags } : {}),
+    ...(draft.scenario?.trim() ? { scenario: draft.scenario.trim() } : {}),
+    ...(draft.firstMessage?.trim() ? { firstMessage: draft.firstMessage.trim() } : {}),
+    ...(alt?.length ? { alternateGreetings: alt } : {}),
+    ...(draft.systemPrompt?.trim() ? { systemPrompt: draft.systemPrompt.trim() } : {}),
+    ...(draft.creatorNotes?.trim() ? { creatorNotes: draft.creatorNotes.trim() } : {}),
+    ...(draft.lorebookName?.trim() ? { lorebookName: draft.lorebookName.trim() } : {}),
+    ...(loreEntries?.length ? { loreEntries } : {}),
+  };
+  return Object.keys(cleaned).length ? cleaned : undefined;
+}
+
 export function cleanCharacterProfile(
   profile: CharacterProfile | undefined,
 ): CharacterProfile | undefined {
   if (!profile) return undefined;
+  const risuDraft = cleanRisuSheetDraft(profile.risuDraft);
   const cleaned: CharacterProfile = {
     ...(profile.summary?.trim() ? { summary: profile.summary.trim() } : {}),
     ...(profile.appearance?.trim() ? { appearance: profile.appearance.trim() } : {}),
@@ -45,6 +82,7 @@ export function cleanCharacterProfile(
       ? { preferredEmotionSetId: profile.preferredEmotionSetId.trim() }
       : {}),
     ...(profile.sourceCardName?.trim() ? { sourceCardName: profile.sourceCardName.trim() } : {}),
+    ...(risuDraft ? { risuDraft } : {}),
   };
   if (!Object.keys(cleaned).length) return undefined;
   return { ...cleaned, updatedAt: profile.updatedAt ?? new Date().toISOString() };
@@ -52,6 +90,7 @@ export function cleanCharacterProfile(
 
 export function cleanFolderBrief(brief: FolderBrief | undefined): FolderBrief | undefined {
   if (!brief) return undefined;
+  const risuDraft = cleanRisuSheetDraft(brief.risuDraft);
   const cleaned: FolderBrief = {
     ...(brief.summary?.trim() ? { summary: brief.summary.trim() } : {}),
     ...(brief.styleGuide?.trim() ? { styleGuide: brief.styleGuide.trim() } : {}),
@@ -63,6 +102,7 @@ export function cleanFolderBrief(brief: FolderBrief | undefined): FolderBrief | 
       ? { preferredEmotionSetId: brief.preferredEmotionSetId.trim() }
       : {}),
     ...(brief.sourceCardName?.trim() ? { sourceCardName: brief.sourceCardName.trim() } : {}),
+    ...(risuDraft ? { risuDraft } : {}),
   };
   if (!Object.keys(cleaned).length) return undefined;
   return { ...cleaned, updatedAt: brief.updatedAt ?? new Date().toISOString() };

@@ -14,6 +14,7 @@ import type {
   AgentMentionRef,
   AgentMessage,
   AgentModelOption,
+  AgentPlanResponse,
   AgentProviderKind,
   AgentSessionState,
   AgentSessionSummary,
@@ -332,6 +333,25 @@ export async function runAgentSlashCommand(
   const agent = useStore.getState().library?.settings.agent;
   if (!agent) return true;
 
+  if (parsed.kind === 'plan') {
+    if (parsed.request) {
+      await sendAgentMessage(parsed.request, { planMode: true });
+      return true;
+    }
+    const nextPlanMode = !agent.planMode;
+    patchSettings((current) => ({
+      ...current,
+      agent: { ...current.agent, planMode: nextPlanMode },
+    }));
+    await flushSaves();
+    pushLocalMessage(
+      nextPlanMode
+        ? '단계 선택 계획 모드(/plan)를 켰습니다. 넓은 요청 시 목표 단계를 먼저 선택합니다.'
+        : '단계 선택 계획 모드(/plan)를 껐습니다.',
+    );
+    return true;
+  }
+
   if (parsed.kind === 'context') {
     pushLocalMessage(
       formatContextReport({
@@ -393,7 +413,10 @@ export async function runAgentSlashCommand(
   return true;
 }
 
-export async function sendAgentMessage(text: string): Promise<boolean> {
+export async function sendAgentMessage(
+  text: string,
+  options?: { planMode?: boolean },
+): Promise<boolean> {
   const card = get().attachedCard;
   const mentions = get().attachedMentions;
   const library = useStore.getState().library;
@@ -411,6 +434,7 @@ export async function sendAgentMessage(text: string): Promise<boolean> {
       ...(card ? { card } : {}),
       ...(mentions.length ? { mentions } : {}),
       ...(mentionContext ? { mentionContext } : {}),
+      ...(options?.planMode !== undefined ? { planMode: options.planMode } : {}),
     });
     set({ session });
     void refreshAgentSessions();
@@ -593,6 +617,14 @@ export async function exportAgentMarkdown(): Promise<void> {
 export async function approveAgentStep(stepId: string, approved: boolean): Promise<void> {
   try {
     await agentApi().agentApprove(stepId, approved);
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function resolveAgentPlan(response: AgentPlanResponse): Promise<void> {
+  try {
+    await agentApi().agentResolvePlan(response);
   } catch (error) {
     toast(errorMessage(error), 'error');
   }
