@@ -11,6 +11,7 @@ import {
   useMcpStore,
 } from '../../mcpStore';
 import { confirmMcpRiskWarning, resetMcpRiskSessionAck } from '../../mcpWarning';
+import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { setSettingsOpen, useLibrary } from '../../store';
 import { patchSettings } from './patchSettings';
 
@@ -175,6 +176,19 @@ export function McpTab() {
           label="생성 큐 등록 허용"
           checked={mcp.allowGenerate}
           onChange={(allowGenerate) => patch({ allowGenerate })}
+        />
+        <Toggle
+          label="열린 Risu 카드 읽기 허용"
+          checked={mcp.allowRisuCardRead}
+          onChange={(allowRisuCardRead) => {
+            if (!allowRisuCardRead) {
+              patch({ allowRisuCardRead: false });
+              return;
+            }
+            void confirmRisuCardAiWarning({ channel: 'mcp', force: true }).then((ok) => {
+              if (ok) patch({ allowRisuCardRead: true });
+            });
+          }}
         />
         <div className="two-column-fields">
           <NumberField

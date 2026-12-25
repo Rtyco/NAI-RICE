@@ -814,6 +814,7 @@ export class AiTools {
       allowGenerate: mcp.allowGenerate,
       allowExport: true,
       allowImageTransfer: true,
+      allowRisuCardRead: mcp.allowRisuCardRead,
       freeOnly: mcp.freeOnly,
       pauseOnEnqueue: mcp.pauseOnEnqueue,
       maxBatchCount: mcp.maxBatchCount,
@@ -928,6 +929,14 @@ export class AiTools {
       }
       if (kind === 'export' && !policy.allowExport) {
         throw new Error(`내보내기 도구가 꺼져 있습니다. ${channelLabel} 설정에서 허용하십시오.`);
+      }
+      if (
+        (name === 'get_open_risu_card' || name === 'update_open_risu_card') &&
+        !policy.allowRisuCardRead
+      ) {
+        throw new Error(
+          '열린 Risu 카드 읽기가 꺼져 있습니다. MCP 연결 · 권한에서 허용한 뒤 다시 시도하십시오.',
+        );
       }
 
       // 비용 안전장치(freeOnly·pauseOnEnqueue·maxBatchCount)는 채널과 무관하게 항상 강제한다.

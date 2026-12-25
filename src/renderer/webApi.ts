@@ -578,6 +578,7 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
       totalUsage: { inputTokens: 0, outputTokens: 0 },
     }),
     agentSend: () => unsupported('AI 에이전트'),
+    agentCompact: () => unsupported('AI 에이전트'),
     agentApprove: () => unsupported('AI 에이전트'),
     agentStop: async () => undefined,
     agentReset: () => unsupported('AI 에이전트'),

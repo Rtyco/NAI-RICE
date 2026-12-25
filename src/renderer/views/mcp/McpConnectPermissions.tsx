@@ -20,6 +20,7 @@ import {
   useMcpStore,
 } from '../../mcpStore';
 import { confirmMcpRiskWarning } from '../../mcpWarning';
+import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { useStore } from '../../store';
 import { patchSettings } from '../settings/patchSettings';
 
@@ -258,6 +259,25 @@ export function McpConnectPermissions() {
                 onChange={(allowGenerate) => patchMcp({ allowGenerate })}
               />
               <span className="pill">{mcp.allowGenerate ? '허용' : '차단'}</span>
+            </div>
+
+            <div className={`mcp-guardrail-row ${mcp.allowRisuCardRead ? 'warn' : ''}`}>
+              <Toggle
+                label="열린 Risu 카드 읽기 허용"
+                checked={mcp.allowRisuCardRead}
+                onChange={(allowRisuCardRead) => {
+                  if (!allowRisuCardRead) {
+                    patchMcp({ allowRisuCardRead: false });
+                    return;
+                  }
+                  void confirmRisuCardAiWarning({ channel: 'mcp', force: true }).then((ok) => {
+                    if (ok) patchMcp({ allowRisuCardRead: true });
+                  });
+                }}
+              />
+              <span className={`pill ${mcp.allowRisuCardRead ? 'warn' : ''}`}>
+                {mcp.allowRisuCardRead ? '허용 (주의)' : '차단'}
+              </span>
             </div>
 
             <div className="mcp-batch-limit">

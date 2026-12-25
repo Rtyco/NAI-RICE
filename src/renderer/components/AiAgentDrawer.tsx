@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { matchSlashCommands, type AgentSlashCommandDef } from '../../core/ai/agentCommands';
 import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
 import type {
@@ -16,6 +17,7 @@ import {
   openExportFromAgent,
   resetAgent,
   resumeQueueFromAgent,
+  runAgentSlashCommand,
   sendAgentMessage,
   stopAgent,
   undoAgentStep,
@@ -176,6 +178,13 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
         </div>
       )}
 
+      {isPending && step.status === 'pending' && step.tool === 'get_open_risu_card' && (
+        <p className="agent-step-warn">
+          열린 Risu 카드의 설정·로어북이 연결된 AI로 전송됩니다. 본인 제작 카드이거나 제작자 허락을
+          확인한 경우에만 승인하십시오.
+        </p>
+      )}
+
       {isPending && step.status === 'pending' && (
         <div className="agent-step-actions">
           <button
@@ -238,10 +247,12 @@ function MessageItem({
   message: AgentMessage;
   pendingStepId?: string;
 }) {
+  const roleLabel =
+    message.role === 'user' ? '나' : message.role === 'system' ? '시스템' : 'AI 에이전트';
   return (
     <article className={`agent-msg role-${message.role}`}>
       <div className="agent-msg-meta">
-        <b>{message.role === 'user' ? '나' : 'AI 에이전트'}</b>
+        <b>{roleLabel}</b>
         {message.cardName && <span className="pill">{message.cardName}</span>}
         {message.usage && (
           <small className="agent-msg-usage">
@@ -270,13 +281,30 @@ export function AiAgentDrawer() {
   const detailEmotionId = useStore((state) => state.detailEmotionId);
   const workspaceMode = useLayout(workspaceModeOf);
   const session = useAgentStore((state) => state.session);
+  const localMessages = useAgentStore((state) => state.localMessages);
   const keyStatus = useAgentStore((state) => state.keyStatus);
   const attachedCard = useAgentStore((state) => state.attachedCard);
   const [draft, setDraft] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  const feedMessages = useMemo(() => {
+    if (!localMessages.length) return session.messages;
+    return [...session.messages, ...localMessages].sort((a, b) =>
+      a.timestamp.localeCompare(b.timestamp),
+    );
+  }, [session.messages, localMessages]);
+
+  const slashMatches = useMemo(
+    () => (slashDismissed ? [] : matchSlashCommands(draft)),
+    [draft, slashDismissed],
+  );
+  const clampedSlashIndex = slashMatches.length ? Math.min(slashIndex, slashMatches.length - 1) : 0;
 
   const contextLabel = useMemo(() => {
     if (workspaceMode === 'mcp') return 'AI · MCP';
@@ -301,7 +329,7 @@ export function AiAgentDrawer() {
   useEffect(() => {
     const el = feedRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [session.messages, session.pendingApproval, session.running]);
+  }, [feedMessages, session.pendingApproval, session.running]);
 
   if (!agent) return null;
 
@@ -333,13 +361,68 @@ export function AiAgentDrawer() {
 
   const submit = () => {
     if (session.running) return;
-    if (!draft.trim() && !attachedCard) return;
-    const text = draft;
+    const trimmed = draft.trim();
+    if (!trimmed && !attachedCard) return;
     setDraft('');
-    void sendAgentMessage(text);
+    setSlashDismissed(false);
+    setSlashIndex(0);
+    if (trimmed.startsWith('/')) {
+      void runAgentSlashCommand(trimmed, contextLabel);
+      return;
+    }
+    if (!ready) return;
+    void sendAgentMessage(draft);
+  };
+
+  const applySlashCommand = (cmd: AgentSlashCommandDef, executeImmediate: boolean) => {
+    if (executeImmediate && !cmd.args) {
+      setDraft('');
+      setSlashDismissed(false);
+      setSlashIndex(0);
+      void runAgentSlashCommand(cmd.name, contextLabel);
+      return;
+    }
+    setDraft(cmd.insertText);
+    setSlashDismissed(true);
+    setSlashIndex(0);
+    composerRef.current?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMatches.length > 0 && !event.nativeEvent.isComposing) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setSlashIndex((value) => (value + 1) % slashMatches.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setSlashIndex((value) => (value - 1 + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setSlashDismissed(true);
+        return;
+      }
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        applySlashCommand(slashMatches[clampedSlashIndex], false);
+        return;
+      }
+      if (event.key === 'Enter' && !event.shiftKey) {
+        const picked = slashMatches[clampedSlashIndex];
+        const exact =
+          draft.trim().toLowerCase() === picked.name ||
+          (picked.aliases?.includes(draft.trim().toLowerCase()) ?? false);
+        if (!exact) {
+          event.preventDefault();
+          applySlashCommand(picked, true);
+          return;
+        }
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
@@ -395,9 +478,9 @@ export function AiAgentDrawer() {
         <button
           type="button"
           className="icon-button"
-          title="새 대화"
+          title="새 대화 (/clear)"
           aria-label="새 대화"
-          disabled={session.messages.length === 0 && !attachedCard}
+          disabled={feedMessages.length === 0 && !attachedCard}
           onClick={() => void resetAgent()}
         >
           <Icon name="refresh" size={14} />
@@ -544,7 +627,7 @@ export function AiAgentDrawer() {
       )}
 
       <div ref={feedRef} className="ai-drawer-feed">
-        {session.messages.length === 0 ? (
+        {feedMessages.length === 0 ? (
           <div className="ai-drawer-empty">
             {!ready ? (
               <div className="ai-setup-card">
@@ -576,11 +659,11 @@ export function AiAgentDrawer() {
                 ))}
               </div>
             ) : (
-              <p className="hint ai-empty-quiet">요청을 입력하십시오.</p>
+              <p className="hint ai-empty-quiet">요청 또는 /명령어를 입력하십시오.</p>
             )}
           </div>
         ) : (
-          session.messages.map((message) => (
+          feedMessages.map((message) => (
             <MessageItem
               key={message.id}
               message={message}
@@ -600,12 +683,41 @@ export function AiAgentDrawer() {
       </div>
 
       <div className="ai-drawer-composer">
+        {slashMatches.length > 0 && (
+          <div className="ai-slash-menu" role="listbox" aria-label="슬래시 명령어">
+            {slashMatches.map((cmd, idx) => (
+              <button
+                key={cmd.id}
+                type="button"
+                role="option"
+                aria-selected={idx === clampedSlashIndex}
+                className={`ai-slash-item ${idx === clampedSlashIndex ? 'active' : ''}`}
+                onMouseMove={() => idx !== clampedSlashIndex && setSlashIndex(idx)}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  applySlashCommand(cmd, true);
+                }}
+              >
+                <code>
+                  {cmd.name}
+                  {cmd.args ? ` ${cmd.args}` : ''}
+                </code>
+                <span>{cmd.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
+          ref={composerRef}
           value={draft}
           rows={3}
-          disabled={!ready && !session.running}
-          placeholder={ready ? '메시지 입력…' : '설정이 필요합니다.'}
-          onChange={(event) => setDraft(event.target.value)}
+          disabled={session.running}
+          placeholder={ready ? '메시지 또는 /명령어 입력…' : '설정 필요 (/help · /model 사용 가능)'}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setSlashDismissed(false);
+            setSlashIndex(0);
+          }}
           onKeyDown={onKeyDown}
         />
         <div className="ai-composer-bar">
@@ -649,7 +761,9 @@ export function AiAgentDrawer() {
             <button
               type="button"
               className="accent"
-              disabled={!ready || (!draft.trim() && !attachedCard)}
+              disabled={
+                !draft.trim().startsWith('/') && (!ready || (!draft.trim() && !attachedCard))
+              }
               onClick={submit}
             >
               전송

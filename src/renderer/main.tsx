@@ -196,6 +196,7 @@ function createPreviewApi(): DesktopApi {
       totalUsage: { inputTokens: 0, outputTokens: 0 },
     }),
     agentSend: unsupported,
+    agentCompact: unsupported,
     agentApprove: async () => undefined,
     agentStop: async () => undefined,
     agentReset: async () => ({

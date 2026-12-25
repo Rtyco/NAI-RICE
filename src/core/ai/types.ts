@@ -282,7 +282,7 @@ export type AgentTokenUsage = {
 
 export type AgentMessage = {
   id: string;
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'system';
   text: string;
   timestamp: string;
   cardName?: string;
@@ -307,6 +307,9 @@ export type AgentSessionState = {
   maxSteps: number;
   pendingApproval?: AgentPendingApproval;
   totalUsage: AgentTokenUsage;
+  conversationTurns?: number;
+  estimatedChars?: number;
+  compactedCount?: number;
   lastError?: string;
 };
 
@@ -318,6 +321,7 @@ export type ToolExecutionPolicy = {
   allowGenerate: boolean;
   allowExport: boolean;
   allowImageTransfer: boolean;
+  allowRisuCardRead: boolean;
   freeOnly: boolean;
   pauseOnEnqueue: boolean;
   maxBatchCount: number;
@@ -341,6 +345,8 @@ export type McpSettings = {
   allowWrite: boolean;
   /** 끄면 생성 큐 등록 도구를 막는다. */
   allowGenerate: boolean;
+  /** 켜야 외부 MCP 클라이언트가 Risu 카드 탭에 열려 있는 카드를 읽고 수정할 수 있다(기본 꺼짐). */
+  allowRisuCardRead: boolean;
   /** 켜면 MCP 모드 진입·서버 시작 시 학습·계정 제한 경고 창을 건너뛴다. */
   hideRiskWarning: boolean;
 };
@@ -355,6 +361,7 @@ export const DEFAULT_MCP_SETTINGS: McpSettings = {
   maxBatchCount: 40,
   allowWrite: true,
   allowGenerate: true,
+  allowRisuCardRead: false,
   hideRiskWarning: false,
 };
 

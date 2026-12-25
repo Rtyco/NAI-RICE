@@ -30,6 +30,17 @@ const MAX_TOOL_RESULT_CHARS = 24_000;
 const REQUEST_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 15_000;
 
+const COMPACT_SYSTEM_PROMPT = [
+  '당신은 NAI RICE 내장 AI 에이전트의 대화 압축기입니다.',
+  '지금까지의 대화·도구 호출 결과를 다음 작업에 꼭 필요한 핵심만 남겨 한국어로 간결하게 정리하십시오.',
+  '반드시 포함할 항목:',
+  '1. 작업 중인 프로젝트·캐릭터·씬 모음·Risu 카드 이름과 ID',
+  '2. 확정된 화풍·태그·자연어 규칙·제외 사항',
+  '3. 이미 적용한 변경 내용과 생성 결과',
+  '4. 아직 남아 있는 요청·미결정 사항',
+  '불필요한 인사말, 중복 로그, 긴 JSON 원문은 빼고 800~1500자 내외로 정리하십시오.',
+].join('\n');
+
 type InternalToolCall = {
   id: string;
   name: string;
@@ -181,6 +192,9 @@ export class AiAgentService {
     stepCount: 0,
     maxSteps: 10,
     totalUsage: { inputTokens: 0, outputTokens: 0 },
+    conversationTurns: 0,
+    estimatedChars: 0,
+    compactedCount: 0,
   };
   private abortController?: AbortController;
   private pendingResolver?: {
@@ -205,7 +219,26 @@ export class AiAgentService {
     return structuredClone(this.state);
   }
 
+  private measureConversationChars(): number {
+    let total = 0;
+    for (const turn of this.conversation) {
+      if (turn.role === 'user') {
+        total += turn.text.length + (turn.images?.length ?? 0) * 1200;
+      } else if (turn.role === 'assistant') {
+        total += turn.text.length;
+        for (const call of turn.toolCalls ?? []) {
+          total += call.name.length + JSON.stringify(call.args).length;
+        }
+      } else {
+        total += turn.content.length;
+      }
+    }
+    return total;
+  }
+
   private emit(): void {
+    this.state.conversationTurns = this.conversation.length;
+    this.state.estimatedChars = this.measureConversationChars();
     this.deps.onStateChanged?.(this.getState());
   }
 
@@ -230,8 +263,108 @@ export class AiAgentService {
       stepCount: 0,
       maxSteps: this.deps.getSettings().agent.maxSteps,
       totalUsage: { inputTokens: 0, outputTokens: 0 },
+      conversationTurns: 0,
+      estimatedChars: 0,
+      compactedCount: 0,
     };
     this.emit();
+    return this.getState();
+  }
+
+  async compact(focus?: string): Promise<AgentSessionState> {
+    if (this.state.running) {
+      throw new Error('이전 에이전트 요청이 아직 실행 중입니다.');
+    }
+    if (!this.conversation.length) {
+      throw new Error('압축할 대화가 없습니다.');
+    }
+
+    const { agent } = this.deps.getSettings();
+    const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
+    if (!endpoint.ok) throw new Error(endpoint.error);
+    if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
+      throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
+    }
+
+    const beforeTurns = this.conversation.length;
+    const beforeChars = this.measureConversationChars();
+    const focusLine = focus?.trim()
+      ? `\n\n특히 다음 항목을 우선 보존하십시오: ${focus.trim()}`
+      : '';
+    const compactPrompt = `위 대화 전체를 이어서 작업할 수 있게 핵심 요약으로 압축하십시오.${focusLine}`;
+
+    this.state.running = true;
+    this.state.stepCount = 1;
+    this.state.maxSteps = 1;
+    this.state.lastError = undefined;
+    this.state.pendingApproval = undefined;
+    this.emit();
+
+    const controller = new AbortController();
+    this.abortController = controller;
+    const savedConversation = this.conversation;
+    this.conversation = [...savedConversation, { role: 'user', text: compactPrompt }];
+
+    try {
+      const reply = await this.callProvider(
+        agent,
+        endpoint.url,
+        apiKey,
+        [],
+        controller.signal,
+        COMPACT_SYSTEM_PROMPT,
+      );
+      if (controller.signal.aborted) {
+        this.conversation = savedConversation;
+        return this.getState();
+      }
+
+      const summary = reply.text.trim();
+      if (!summary) {
+        this.conversation = savedConversation;
+        throw new Error('압축 요약을 생성하지 못했습니다.');
+      }
+
+      // 다음 요청에서 Gemini/Anthropic의 role 교차 규칙을 지키기 위해 user → assistant 쌍으로 보관한다.
+      this.conversation = [
+        { role: 'user', text: `[이전 대화 압축 요약]\n${summary}` },
+        { role: 'assistant', text: '이전 대화 요약을 확인했습니다. 이어서 진행하겠습니다.' },
+      ];
+      const afterChars = this.measureConversationChars();
+      this.state.totalUsage = {
+        inputTokens: this.state.totalUsage.inputTokens + reply.usage.inputTokens,
+        outputTokens: this.state.totalUsage.outputTokens + reply.usage.outputTokens,
+      };
+      this.state.compactedCount = (this.state.compactedCount ?? 0) + 1;
+      this.state.messages.push({
+        id: randomUUID(),
+        role: 'system',
+        text: `대화를 압축했습니다 (${beforeTurns}턴 · 약 ${beforeChars.toLocaleString()}자 → 약 ${afterChars.toLocaleString()}자).\n\n${summary}`,
+        timestamp: new Date().toISOString(),
+        ...(reply.usage.inputTokens || reply.usage.outputTokens ? { usage: reply.usage } : {}),
+      });
+    } catch (error) {
+      this.conversation = savedConversation;
+      if (!(error instanceof Error && error.name === 'AbortError')) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.state.lastError = message;
+        this.state.messages.push({
+          id: randomUUID(),
+          role: 'system',
+          text: '',
+          error: `대화 압축 실패: ${message}`,
+          timestamp: new Date().toISOString(),
+        });
+      }
+    } finally {
+      if (this.abortController === controller) this.abortController = undefined;
+      this.state.running = false;
+      this.state.pendingApproval = undefined;
+      this.emit();
+    }
+
     return this.getState();
   }
 
@@ -265,6 +398,7 @@ export class AiAgentService {
       allowGenerate: agent.allowGenerate,
       allowExport: agent.allowExport,
       allowImageTransfer: agent.allowImageTransfer,
+      allowRisuCardRead: true,
       freeOnly: mcp.freeOnly,
       pauseOnEnqueue: mcp.pauseOnEnqueue,
       maxBatchCount: mcp.maxBatchCount,
@@ -739,7 +873,9 @@ export class AiAgentService {
             continue;
           }
 
-          const needsApproval = !isReadOnly || !agent.autoApproveRead;
+          // 열려 있는 Risu 카드 조회는 외부 전송 위험이 있으므로 읽기 자동 승인에서도 항상 확인받는다.
+          const needsApproval =
+            !isReadOnly || !agent.autoApproveRead || call.name === 'get_open_risu_card';
           if (needsApproval) {
             const approved = await this.waitForApproval({
               stepId: uiStep.id,
@@ -859,6 +995,7 @@ export class AiAgentService {
     apiKey: string | undefined,
     tools: McpToolDefinition[],
     outerSignal: AbortSignal,
+    systemPromptOverride?: string,
   ): Promise<ProviderResponse> {
     const controller = new AbortController();
     const onOuterAbort = () => controller.abort();
@@ -866,7 +1003,7 @@ export class AiAgentService {
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
-      const systemPrompt = buildAgentSystemPrompt(agent);
+      const systemPrompt = systemPromptOverride ?? buildAgentSystemPrompt(agent);
       if (agent.provider === 'gemini') {
         return await this.callGeminiEndpoint(
           `${endpointUrl}/models/${encodeURIComponent(agent.model.trim())}:generateContent`,
@@ -969,15 +1106,19 @@ export class AiAgentService {
       body: JSON.stringify({
         model,
         messages,
-        tools: tools.map((tool) => ({
-          type: 'function',
-          function: {
-            name: tool.name,
-            description: tool.description,
-            parameters: tool.inputSchema,
-          },
-        })),
-        tool_choice: 'auto',
+        ...(tools.length
+          ? {
+              tools: tools.map((tool) => ({
+                type: 'function',
+                function: {
+                  name: tool.name,
+                  description: tool.description,
+                  parameters: tool.inputSchema,
+                },
+              })),
+              tool_choice: 'auto',
+            }
+          : {}),
       }),
       redirect: 'error',
       signal,
@@ -1069,15 +1210,19 @@ export class AiAgentService {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
-        tools: [
-          {
-            functionDeclarations: tools.map((tool) => ({
-              name: tool.name,
-              description: tool.description,
-              parameters: sanitizeGeminiSchema(tool.inputSchema),
-            })),
-          },
-        ],
+        ...(tools.length
+          ? {
+              tools: [
+                {
+                  functionDeclarations: tools.map((tool) => ({
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: sanitizeGeminiSchema(tool.inputSchema),
+                  })),
+                },
+              ],
+            }
+          : {}),
       }),
       redirect: 'error',
       signal,
@@ -1176,11 +1321,15 @@ export class AiAgentService {
         max_tokens: 4096,
         system: systemPrompt,
         messages,
-        tools: tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          input_schema: tool.inputSchema,
-        })),
+        ...(tools.length
+          ? {
+              tools: tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                input_schema: tool.inputSchema,
+              })),
+            }
+          : {}),
       }),
       redirect: 'error',
       signal,

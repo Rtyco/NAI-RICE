@@ -506,6 +506,10 @@ export const mcpSettingsSchema = z.object({
     .boolean()
     .catch(DEFAULT_MCP_SETTINGS.allowGenerate)
     .default(DEFAULT_MCP_SETTINGS.allowGenerate),
+  allowRisuCardRead: z
+    .boolean()
+    .catch(DEFAULT_MCP_SETTINGS.allowRisuCardRead)
+    .default(DEFAULT_MCP_SETTINGS.allowRisuCardRead),
   hideRiskWarning: z
     .boolean()
     .catch(DEFAULT_MCP_SETTINGS.hideRiskWarning)

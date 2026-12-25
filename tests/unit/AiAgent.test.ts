@@ -6,6 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiAgentService } from '../../electron/services/AiAgent';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
 import { AiTools } from '../../electron/services/AiTools';
+import {
+  formatContextReport,
+  formatSlashHelp,
+  matchSlashCommands,
+  parseAgentSlashCommand,
+} from '../../src/core/ai/agentCommands';
 import { buildAgentSystemPrompt, DEFAULT_AGENT_SYSTEM_PROMPT } from '../../src/core/ai/agentPrompt';
 import {
   buildVertexGenerateUrl,
@@ -488,5 +494,166 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     expect(customPrompt).toContain('캐릭터 프롬프트 [태그 위주');
     expect(customPrompt).toContain('씬 프롬프트 [태그 · 자연어 균형]');
     expect(customPrompt).toContain('<untrusted_risu_card>');
+  });
+
+  it('compacts conversation without tools, preserves alternating turns, and always asks approval for get_open_risu_card', async () => {
+    const { tools } = createFakeTools();
+    const requestBodies: Array<Record<string, unknown>> = [];
+    let callIndex = 0;
+
+    const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      requestBodies.push(parsed);
+      callIndex += 1;
+      if (callIndex === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '열린 카드를 확인하겠습니다.',
+                  tool_calls: [
+                    {
+                      id: 'call-risu',
+                      type: 'function',
+                      function: { name: 'get_open_risu_card', arguments: '{}' },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 120, completion_tokens: 20 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (callIndex === 2) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '카드가 열려 있지 않습니다. 아주 긴 분석 내용입니다. '.repeat(20),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 160, completion_tokens: 90 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (callIndex === 3) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '핵심 요약: 리나 작업 진행 중.' } }],
+            usage: { prompt_tokens: 200, completion_tokens: 30 },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '요약 이후 이어서 진행합니다.' } }],
+          usage: { prompt_tokens: 90, completion_tokens: 15 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const approvals: string[] = [];
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => undefined },
+      getSettings: () => ({
+        agent: {
+          ...DEFAULT_AGENT_SETTINGS,
+          provider: 'openai-compat',
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          model: 'qwen3.5:9b',
+          autoApproveRead: true,
+        },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: mockFetch,
+      onStateChanged: (state) => {
+        if (state.pendingApproval && !approvals.includes(state.pendingApproval.stepId)) {
+          approvals.push(state.pendingApproval.stepId);
+          queueMicrotask(() => agent.resolveApproval(state.pendingApproval!.stepId, true));
+        }
+      },
+    });
+
+    await expect(agent.compact()).rejects.toThrow('압축할 대화가 없습니다');
+
+    const beforeCompact = await agent.sendMessage({ text: '열린 Risu 카드 확인해 줘' });
+    // autoApproveRead가 켜져 있어도 get_open_risu_card는 반드시 명시적 승인을 거친다.
+    expect(approvals).toEqual(['call-risu']);
+    expect(beforeCompact.conversationTurns).toBeGreaterThan(2);
+
+    const compacted = await agent.compact('캐릭터 이름 유지');
+    expect(compacted.compactedCount).toBe(1);
+    expect(compacted.conversationTurns).toBe(2);
+    expect(compacted.estimatedChars!).toBeLessThan(beforeCompact.estimatedChars!);
+    expect(compacted.messages.at(-1)?.role).toBe('system');
+    expect(compacted.messages.at(-1)?.text).toContain('대화를 압축했습니다');
+    // 압축 요청에는 tools 필드를 보내지 않는다.
+    expect(requestBodies[2].tools).toBeUndefined();
+
+    const afterFollowUp = await agent.sendMessage({ text: '계속 진행해 줘' });
+    expect(afterFollowUp.messages.at(-1)?.text).toBe('요약 이후 이어서 진행합니다.');
+  });
+
+  it('parses slash commands, matches autocomplete prefixes, and formats context report', () => {
+    expect(parseAgentSlashCommand('일반 메시지')).toBeNull();
+    expect(parseAgentSlashCommand('/compact 캐릭터 위주')).toEqual({
+      kind: 'compact',
+      focus: '캐릭터 위주',
+    });
+    expect(parseAgentSlashCommand('/new')).toEqual({ kind: 'clear' });
+    expect(parseAgentSlashCommand('/status')).toEqual({ kind: 'context' });
+    expect(parseAgentSlashCommand('/style char tags-only')).toEqual({
+      kind: 'style',
+      target: 'char',
+      style: 'tags-only',
+    });
+    expect(parseAgentSlashCommand('/style 씬 균형')).toEqual({
+      kind: 'style',
+      target: 'scene',
+      style: 'balanced',
+    });
+    expect(parseAgentSlashCommand('/style natural-heavy')).toEqual({
+      kind: 'style',
+      target: 'both',
+      style: 'natural-heavy',
+    });
+    expect(parseAgentSlashCommand('/style bad')?.kind).toBe('style');
+    expect(parseAgentSlashCommand('/model gemini-4-neon')).toEqual({
+      kind: 'model',
+      model: 'gemini-4-neon',
+    });
+    expect(parseAgentSlashCommand('/unknown')).toEqual({ kind: 'unknown', command: '/unknown' });
+
+    expect(matchSlashCommands('/').length).toBe(6);
+    expect(matchSlashCommands('/co').map((item) => item.id)).toEqual(['compact', 'context']);
+    expect(matchSlashCommands('/compact 초점')).toEqual([]);
+    expect(formatSlashHelp()).toContain('/compact');
+
+    const report = formatContextReport({
+      agent: DEFAULT_AGENT_SETTINGS,
+      session: {
+        messages: [],
+        running: false,
+        stepCount: 0,
+        maxSteps: 10,
+        totalUsage: { inputTokens: 120, outputTokens: 40 },
+        conversationTurns: 4,
+        estimatedChars: 1400,
+        compactedCount: 1,
+      },
+      contextLabel: '리나',
+    });
+    expect(report).toContain('4턴');
+    expect(report).toContain('압축 1회');
+    expect(report).toContain('로컬');
   });
 });

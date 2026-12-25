@@ -6,6 +6,7 @@ import { addAidFromImage, type AidSection } from '../../aidImport';
 import { risuApi } from '../../desktop';
 import { setAgentDrawerOpen } from '../../layout';
 import { openRisuCardTab, useRisuStore } from '../../risuStore';
+import { confirmRisuCardAiWarning, confirmRisuWorkspaceOpen } from '../../risuWarning';
 import {
   currentProject,
   openLibrary,
@@ -77,13 +78,16 @@ export function PlainImageDialog({
             <button
               className="accent"
               onClick={() =>
-                void run('Risu 카드를 여는 중', async () => {
-                  const summary = await risuApi().risuOpenBytes(image.name, rawBytes);
-                  useRisuStore.setState({ summary, thumbs: {} });
-                  openRisuCardTab();
-                  toast(`Risu 카드 「${summary.fields.name || image.name}」을(를) 열었습니다.`);
-                  close();
-                })
+                void (async () => {
+                  if (!(await confirmRisuWorkspaceOpen(image.name))) return;
+                  await run('Risu 카드를 여는 중', async () => {
+                    const summary = await risuApi().risuOpenBytes(image.name, rawBytes);
+                    useRisuStore.setState({ summary, thumbs: {} });
+                    openRisuCardTab();
+                    toast(`Risu 카드 「${summary.fields.name || image.name}」을(를) 열었습니다.`);
+                    close();
+                  });
+                })()
               }
             >
               Risu 카드 탭에서 편집
@@ -92,12 +96,20 @@ export function PlainImageDialog({
           {risuCard && (
             <button
               className={rawBytes ? '' : 'accent'}
-              onClick={() => {
-                useAgentStore.setState({ attachedCard: risuCard });
-                setAgentDrawerOpen(true);
-                toast(`Risu 카드 「${risuCard.name}」을(를) AI 에이전트에 첨부했습니다.`);
-                close();
-              }}
+              onClick={() =>
+                void (async () => {
+                  const ok = await confirmRisuCardAiWarning({
+                    channel: 'agent',
+                    cardName: risuCard.name,
+                    sourceName: risuCard.sourceName,
+                  });
+                  if (!ok) return;
+                  useAgentStore.setState({ attachedCard: risuCard });
+                  setAgentDrawerOpen(true);
+                  toast(`Risu 카드 「${risuCard.name}」을(를) AI 에이전트에 첨부했습니다.`);
+                  close();
+                })()
+              }
             >
               AI 에이전트에 Risu 카드로 첨부
             </button>

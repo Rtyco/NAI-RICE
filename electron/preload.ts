@@ -174,6 +174,7 @@ const api: DesktopApi = {
   agentTestConnection: () => ipcRenderer.invoke('agent:test-connection'),
   agentState: () => ipcRenderer.invoke('agent:state'),
   agentSend: (request) => ipcRenderer.invoke('agent:send', request),
+  agentCompact: (focus) => ipcRenderer.invoke('agent:compact', focus),
   agentApprove: (stepId, approved) => ipcRenderer.invoke('agent:approve', stepId, approved),
   agentStop: () => ipcRenderer.invoke('agent:stop'),
   agentReset: () => ipcRenderer.invoke('agent:reset'),

@@ -287,4 +287,23 @@ describe('AiTools', () => {
       fixture.tools.testReadOnlyTool('create_project', { name: '차단 테스트' }),
     ).rejects.toThrow('읽기 전용 도구');
   });
+
+  it('기본 MCP 정책(allowRisuCardRead=false)에서는 열린 Risu 카드 접근을 차단하고 허용 시에만 연다', async () => {
+    const blockedFixture = await makeFixture();
+    const blockedRead = await blockedFixture.tools.callTool('get_open_risu_card', {});
+    expect(blockedRead.isError).toBe(true);
+    expect(String((blockedRead.data as { error: string }).error)).toContain('열린 Risu 카드 읽기');
+
+    const blockedWrite = await blockedFixture.tools.callTool('update_open_risu_card', {
+      name: '변경 시도',
+    });
+    expect(blockedWrite.isError).toBe(true);
+
+    const allowedFixture = await makeFixture((lib) => {
+      lib.settings.mcp.allowRisuCardRead = true;
+    });
+    const allowedRead = await allowedFixture.tools.callTool('get_open_risu_card', {});
+    expect(allowedRead.isError).toBeUndefined();
+    expect((allowedRead.data as { open: boolean }).open).toBe(false);
+  });
 });

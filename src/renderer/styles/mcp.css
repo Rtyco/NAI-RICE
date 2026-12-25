@@ -1102,6 +1102,41 @@
 .mcp-risk-box.danger b {
   color: var(--red-text);
 }
+.risu-warn-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.risu-warn-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.risu-warn-target code {
+  color: var(--muted);
+  font-size: 11px;
+}
+.risu-warn-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg-1);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  cursor: pointer;
+}
+.risu-warn-check input {
+  margin-top: 2px;
+  flex: none;
+}
 .mcp-risk-banner {
   padding: 10px 12px;
   border: 1px solid var(--orange-line);

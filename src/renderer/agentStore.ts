@@ -1,7 +1,16 @@
 import { create } from 'zustand';
+import {
+  formatContextReport,
+  formatSlashHelp,
+  formatStyleSummary,
+  parseAgentSlashCommand,
+} from '../core/ai/agentCommands';
+import { promptStyleOption } from '../core/ai/agentPrompt';
+import { catalogModelsFor } from '../core/ai/agentSecurity';
 import type {
   AgentContextSummary,
   AgentKeyStatus,
+  AgentMessage,
   AgentModelOption,
   AgentProviderKind,
   AgentSessionState,
@@ -12,7 +21,9 @@ import { addAidFromImage } from './aidImport';
 import { agentApi, queueApi } from './desktop';
 import { setAgentDrawerOpen, useLayout } from './layout';
 import { openMcpExportFolder, undoMcpActivity } from './mcpStore';
+import { confirmRisuCardAiWarning } from './risuWarning';
 import { currentProject, errorMessage, openLibrary, run, toast, useStore } from './store';
+import { patchSettings } from './views/settings/patchSettings';
 
 const INITIAL_SESSION: AgentSessionState = {
   messages: [],
@@ -20,6 +31,9 @@ const INITIAL_SESSION: AgentSessionState = {
   stepCount: 0,
   maxSteps: 10,
   totalUsage: { inputTokens: 0, outputTokens: 0 },
+  conversationTurns: 0,
+  estimatedChars: 0,
+  compactedCount: 0,
 };
 
 const INITIAL_KEY_STATUS: AgentKeyStatus = {
@@ -30,6 +44,8 @@ const INITIAL_KEY_STATUS: AgentKeyStatus = {
 
 export type AgentStoreState = {
   session: AgentSessionState;
+  /** `/help`, `/context` 등 API를 호출하지 않는 로컬 명령어 결과 */
+  localMessages: AgentMessage[];
   keyStatus: AgentKeyStatus;
   attachedCard?: RisuCardAttachment;
   fetchedModels: AgentModelOption[];
@@ -41,6 +57,7 @@ export type AgentStoreState = {
 
 export const useAgentStore = create<AgentStoreState>(() => ({
   session: INITIAL_SESSION,
+  localMessages: [],
   keyStatus: INITIAL_KEY_STATUS,
   fetchedModels: [],
   fetchedModelsKey: '',
@@ -150,6 +167,12 @@ export async function attachRisuCardFile(file: File): Promise<boolean> {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const card = parseRisuCardBytes(file.name, bytes);
+    const ok = await confirmRisuCardAiWarning({
+      channel: 'agent',
+      cardName: card.name,
+      sourceName: card.sourceName,
+    });
+    if (!ok) return false;
     set({ attachedCard: card });
     setAgentDrawerOpen(true);
     toast(`Risu 카드 「${card.name}」을(를) 첨부했습니다.`);
@@ -216,6 +239,118 @@ export function collectAgentContext(): AgentContextSummary {
   return { screen: 'home' };
 }
 
+function pushLocalMessage(text: string, error?: string): void {
+  const msg: AgentMessage = {
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    role: 'system',
+    text,
+    ...(error ? { error } : {}),
+    timestamp: new Date().toISOString(),
+  };
+  set((state) => ({ localMessages: [...state.localMessages, msg] }));
+}
+
+export async function compactAgent(focus?: string): Promise<boolean> {
+  try {
+    const session = await agentApi().agentCompact(focus);
+    set({ session });
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+/**
+ * 입력이 슬래시 명령어(`/compact`, `/clear`, `/context`, `/style`, `/model`, `/help`)면 처리하고 true를 반환한다.
+ */
+export async function runAgentSlashCommand(
+  rawInput: string,
+  contextLabel: string,
+): Promise<boolean> {
+  const parsed = parseAgentSlashCommand(rawInput);
+  if (!parsed) return false;
+
+  if (parsed.kind === 'clear') {
+    await resetAgent();
+    toast('새 대화를 시작했습니다.');
+    return true;
+  }
+
+  if (parsed.kind === 'compact') {
+    await compactAgent(parsed.focus);
+    return true;
+  }
+
+  if (parsed.kind === 'help') {
+    pushLocalMessage(formatSlashHelp());
+    return true;
+  }
+
+  const agent = useStore.getState().library?.settings.agent;
+  if (!agent) return true;
+
+  if (parsed.kind === 'context') {
+    pushLocalMessage(
+      formatContextReport({
+        agent,
+        session: get().session,
+        contextLabel,
+        attachedCard: get().attachedCard,
+      }),
+    );
+    return true;
+  }
+
+  if (parsed.kind === 'style') {
+    if (parsed.error) {
+      pushLocalMessage('', parsed.error);
+      return true;
+    }
+    if (!parsed.style || !parsed.target) {
+      pushLocalMessage(formatStyleSummary(agent));
+      return true;
+    }
+    const patch =
+      parsed.target === 'char'
+        ? { characterPromptStyle: parsed.style }
+        : parsed.target === 'scene'
+          ? { scenePromptStyle: parsed.style }
+          : { characterPromptStyle: parsed.style, scenePromptStyle: parsed.style };
+    patchSettings((current) => ({ ...current, agent: { ...current.agent, ...patch } }));
+    const label = promptStyleOption(parsed.style).shortLabel;
+    const scopeLabel =
+      parsed.target === 'char' ? '캐릭터' : parsed.target === 'scene' ? '씬' : '캐릭터 · 씬';
+    pushLocalMessage(`${scopeLabel} 자연어 제어를 「${label}」로 변경했습니다.`);
+    return true;
+  }
+
+  if (parsed.kind === 'model') {
+    if (!parsed.model) {
+      const catalog = catalogModelsFor(agent.provider, agent.baseUrl)
+        .slice(0, 6)
+        .map((item) => item.id)
+        .join(', ');
+      pushLocalMessage(
+        [
+          `현재 모델: ${agent.model || '(미지정)'}`,
+          catalog ? `추천 모델: ${catalog}` : '',
+          '변경 예: /model gemini-4-neon',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      );
+      return true;
+    }
+    patchSettings((current) => ({ ...current, agent: { ...current.agent, model: parsed.model! } }));
+    pushLocalMessage(`모델을 「${parsed.model}」로 변경했습니다.`);
+    return true;
+  }
+
+  pushLocalMessage('', `알 수 없는 명령어입니다: ${parsed.command} (/help로 목록을 확인하십시오.)`);
+  return true;
+}
+
 export async function sendAgentMessage(text: string): Promise<boolean> {
   const card = get().attachedCard;
   const context = collectAgentContext();
@@ -255,7 +390,7 @@ export async function stopAgent(): Promise<void> {
 export async function resetAgent(): Promise<void> {
   try {
     const session = await agentApi().agentReset();
-    set({ session, attachedCard: undefined });
+    set({ session, localMessages: [], attachedCard: undefined });
   } catch (error) {
     toast(errorMessage(error), 'error');
   }

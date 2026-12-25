@@ -13,6 +13,7 @@ import { addAidFromImage, type AidSection } from './aidImport';
 import { risuApi } from './desktop';
 import { setAgentDrawerOpen, setWorkspaceMode } from './layout';
 import { setMcpTab } from './mcpStore';
+import { confirmRisuCardAiWarning, confirmRisuWorkspaceOpen } from './risuWarning';
 import {
   currentProject,
   errorMessage,
@@ -66,6 +67,7 @@ export function openRisuCardTab(): void {
 }
 
 export async function openRisuCardFromDialog(): Promise<boolean> {
+  if (!(await confirmRisuWorkspaceOpen())) return false;
   set({ busy: true });
   try {
     const summary = await risuApi().risuOpenDialog();
@@ -82,6 +84,7 @@ export async function openRisuCardFromDialog(): Promise<boolean> {
 }
 
 export async function openRisuCardFromFile(file: File): Promise<boolean> {
+  if (!(await confirmRisuWorkspaceOpen(file.name))) return false;
   set({ busy: true });
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -305,6 +308,12 @@ export async function sendRisuAssetToInpaint(assetId: string): Promise<void> {
 export async function attachOpenRisuCardToAgent(): Promise<void> {
   const summary = get().summary;
   if (!summary) return;
+  const ok = await confirmRisuCardAiWarning({
+    channel: 'agent',
+    cardName: summary.fields.name || summary.sourceName,
+    sourceName: summary.sourceName,
+  });
+  if (!ok) return;
   const portrait = summary.portraitAssetId
     ? await risuApi()
         .risuAssetFull(summary.portraitAssetId)

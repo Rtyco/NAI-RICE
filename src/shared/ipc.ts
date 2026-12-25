@@ -566,6 +566,7 @@ export type AgentApi = {
   agentTestConnection: () => Promise<{ ok: boolean; message: string }>;
   agentState: () => Promise<AgentSessionState>;
   agentSend: (request: AgentSendRequest) => Promise<AgentSessionState>;
+  agentCompact: (focus?: string) => Promise<AgentSessionState>;
   agentApprove: (stepId: string, approved: boolean) => Promise<void>;
   agentStop: () => Promise<void>;
   agentReset: () => Promise<AgentSessionState>;

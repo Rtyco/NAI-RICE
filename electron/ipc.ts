@@ -504,6 +504,9 @@ export function registerIpc(services: AppServices): void {
   ipcMain.handle('agent:send', (_event, request: unknown) =>
     aiAgent.sendMessage(agentSendSchema.parse(request)),
   );
+  ipcMain.handle('agent:compact', (_event, focus?: unknown) =>
+    aiAgent.compact(z.string().max(1000).optional().parse(focus)),
+  );
   ipcMain.handle('agent:approve', (_event, stepId: unknown, approved: unknown) => {
     aiAgent.resolveApproval(z.string().min(1).parse(stepId), z.boolean().parse(approved));
   });
