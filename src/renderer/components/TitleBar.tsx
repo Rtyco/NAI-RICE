@@ -87,7 +87,9 @@ export function TitleBar() {
       >
         <Icon name="sidebar" size={16} />
       </button>
-      <strong className="titlebar-brand">NAI RICE</strong>
+      <strong className={`titlebar-brand ${caps.mcpAvailable ? 'has-mode-switch' : ''}`}>
+        NAI RICE
+      </strong>
       {update?.newer ? (
         <button
           className="update-badge"
@@ -169,7 +171,7 @@ export function TitleBar() {
           </button>
         )}
         <button
-          className={`titlebar-action ${focusing ? 'active' : ''}`}
+          className={`titlebar-action titlebar-desktop-only ${focusing ? 'active' : ''}`}
           title={focusing ? '집중 모드 끝내기 (Tab)' : '집중 모드 (Tab)'}
           aria-label="집중 모드"
           aria-pressed={focusing}
@@ -179,7 +181,7 @@ export function TitleBar() {
         </button>
         {caps.canOpenFolders && (
           <button
-            className="titlebar-action"
+            className="titlebar-action titlebar-desktop-only"
             title="작업 폴더 열기"
             aria-label="작업 폴더 열기"
             onClick={() =>

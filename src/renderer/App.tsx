@@ -44,6 +44,7 @@ import { McpWorkspaceView } from './views/mcp/McpWorkspaceView';
 import { FindPanel } from './components/FindPanel';
 import { EdgePeek } from './components/EdgePeek';
 import { FloatingPalette } from './components/FloatingPalette';
+import { MobileShell } from './components/MobileShell';
 import { PanelResizer } from './components/PanelResizer';
 import { FreePromptPanel, ProjectPromptPanel, PromptPanelLayout } from './components/PromptPanel';
 import { SettingsModal } from './views/SettingsModal';
@@ -197,12 +198,13 @@ function Welcome() {
 /** 패널을 접고 펴도 안의 화면까지 다시 그리지 않게 레이아웃은 바깥 틀만 구독한다. */
 function AppShell({ children }: { children: ReactNode }) {
   const sidebar = useLayout(sidebarStageOf);
+  const widthClass = useLayout((state) => state.widthClass);
   const agentOpen = useLayout(agentDrawerOpenOf) && appCapabilities().mcpAvailable;
   const peek = useLayout((state) => state.peek);
   const peekPart = useLayout((state) => state.peekPart);
   return (
     <main
-      className={`app-shell sidebar-${sidebar} ${agentOpen ? 'agent-open' : ''} ${peek ? `peek-${peek}` : ''} ${peekPart ? `peek-only-${peekPart}` : ''}`}
+      className={`app-shell width-${widthClass} sidebar-${sidebar} ${agentOpen ? 'agent-open' : ''} ${peek ? `peek-${peek}` : ''} ${peekPart ? `peek-only-${peekPart}` : ''}`}
     >
       {children}
     </main>
@@ -347,6 +349,7 @@ export default function App() {
           />
         </div>
         <QueueBar />
+        <MobileShell />
         <AgentDrawerHost hasLibrary={hasLibrary} />
         <EdgePeek />
         <FloatingPalette />

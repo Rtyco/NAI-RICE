@@ -3,26 +3,27 @@ import type { RisuCardListItem } from '../../../core/risu/types';
 import { showContextMenu } from '../../components/contextMenuStore';
 import { confirmDialog } from '../../components/dialogStack';
 import { Icon } from '../../components/Icon';
+import { PanelResizer } from '../../components/PanelResizer';
 import { Menu } from '../../components/ui';
+import { cycleRisuList, risuListStageOf, stageTitle, useLayout } from '../../layout';
 import {
   attachOpenRisuCardToAgent,
   createNewRisuCard,
   createRisuCardFromCharacter,
   createRisuCardFromFolder,
   deleteRisuCard,
+  deleteRisuCards,
   ensureRisuThumb,
   exportRisuCard,
   openRisuCardFromDialog,
   openRisuCardFromFile,
-  replaceRisuPortrait,
   selectRisuCard,
-  sendRisuAssetToAid,
   useRisuStore,
 } from '../../risuStore';
 import { useStore } from '../../store';
 import { RisuAssetsEditor } from './risu/RisuAssetsEditor';
 import { RisuBasicEditor } from './risu/RisuBasicEditor';
-import { RisuCardSwitcher } from './risu/RisuCardSwitcher';
+import { RisuCardListPanel } from './risu/RisuCardListPanel';
 import { RisuLorebookEditor } from './risu/RisuLorebookEditor';
 
 type RisuSubTab = 'basic' | 'lorebook' | 'assets';
@@ -32,11 +33,23 @@ export function RisuCardWorkspace() {
   const cards = useRisuStore((state) => state.cards);
   const busy = useRisuStore((state) => state.busy);
   const library = useStore((state) => state.library);
-  const portraitThumb = useRisuStore((state) =>
-    state.summary?.portraitAssetId ? state.thumbs[state.summary.portraitAssetId] : undefined,
-  );
+  const listStage = useLayout(risuListStageOf);
   const [subTab, setSubTab] = useState<RisuSubTab>('basic');
   const [dragOver, setDragOver] = useState(false);
+
+  const listTitle = stageTitle('Risu 카드 목록', 'risuListStage', listStage, 'F7');
+  const reopenList = listStage === 'hidden' && (
+    <button
+      type="button"
+      className="icon-button risu-reopen-list"
+      title={listTitle}
+      aria-label={listTitle}
+      data-panel-toggle
+      onClick={cycleRisuList}
+    >
+      <Icon name="card" size={16} />
+    </button>
+  );
 
   const sheetMenuItems = useMemo(() => {
     if (!library) return [];
@@ -71,22 +84,37 @@ export function RisuCardWorkspace() {
     return items;
   }, [library]);
 
-  const confirmDeleteCard = async (card: RisuCardListItem) => {
+  const confirmDeleteCards = async (targets: RisuCardListItem[]) => {
+    if (!targets.length) return;
+    const message =
+      targets.length === 1 ? (
+        <p>
+          「{targets[0].name}」 카드를 목록에서 제거하시겠습니까? 내보내지 않은 수정 사항은 복구할
+          수 없습니다.
+        </p>
+      ) : (
+        <p>
+          선택한 Risu 카드 {targets.length}개를 목록에서 제거하시겠습니까? 내보내지 않은 수정 사항은
+          복구할 수 없습니다.
+        </p>
+      );
     const ok = await confirmDialog({
       title: 'Risu 카드 제거',
-      message: (
-        <p>
-          「{card.name}」 카드를 목록에서 제거하시겠습니까? 내보내지 않은 수정 사항은 복구할 수
-          없습니다.
-        </p>
-      ),
+      message,
       confirmLabel: '제거',
       danger: true,
     });
-    if (ok) void deleteRisuCard(card.id);
+    if (!ok) return;
+    if (targets.length === 1) void deleteRisuCard(targets[0].id);
+    else void deleteRisuCards(targets.map((item) => item.id));
   };
 
-  const openCardMenu = (event: MouseEvent, card: RisuCardListItem) => {
+  const openCardMenu = (
+    event: MouseEvent,
+    card: RisuCardListItem,
+    pickedCards: RisuCardListItem[],
+  ) => {
+    const multi = pickedCards.length > 1;
     showContextMenu(event, [
       {
         label: '열기',
@@ -128,10 +156,10 @@ export function RisuCardWorkspace() {
       },
       'divider',
       {
-        label: '목록에서 제거',
+        label: multi ? `선택한 ${pickedCards.length}개 제거` : '목록에서 제거',
         accessKey: 'D',
         danger: true,
-        onSelect: () => void confirmDeleteCard(card),
+        onSelect: () => void confirmDeleteCards(multi ? pickedCards : [card]),
       },
     ]);
   };
@@ -162,7 +190,6 @@ export function RisuCardWorkspace() {
   };
 
   const imageAssetCount = summary ? summary.assets.filter((item) => item.isImage).length : 0;
-  const libraryCharacters = library?.characters ?? [];
 
   return (
     <div
@@ -171,131 +198,95 @@ export function RisuCardWorkspace() {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      {!summary ? (
-        <div className={`risu-empty-state ${dragOver ? 'drag-over' : ''}`}>
-          <div className="risu-empty-card">
-            <Icon name="card" size={28} />
-            <h3>Risu 카드</h3>
-            <p className="hint">
-              <code>.charx</code> · <code>.png</code> · <code>.json</code>
-            </p>
-            {cards.length > 0 && (
-              <RisuCardSwitcher
-                cards={cards}
-                busy={busy}
-                sheetMenuItems={sheetMenuItems}
-                libraryCharacters={libraryCharacters}
-                onDeleteCard={(card) => void confirmDeleteCard(card)}
-                onOpenCardMenu={openCardMenu}
-                variant="empty"
-              />
-            )}
-            <div className="risu-empty-actions">
-              <button
-                type="button"
-                className="accent with-icon"
-                disabled={busy}
-                onClick={() => void openRisuCardFromDialog()}
-              >
-                <Icon name="folder" size={14} /> 카드 열기
-              </button>
-              <button
-                type="button"
-                className="with-icon"
-                disabled={busy}
-                onClick={() => void createNewRisuCard()}
-              >
-                <Icon name="plus" size={14} /> 새 카드
-              </button>
-              {sheetMenuItems.length > 0 && (
-                <Menu label="시트에서 만들기 ▾" items={sheetMenuItems} align="left" />
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="risu-body">
-          <aside className="risu-side-rail" aria-label="Risu 카드 탐색">
-            <RisuCardSwitcher
-              cards={cards}
-              activeCardId={summary.sessionId}
-              busy={busy}
-              sheetMenuItems={sheetMenuItems}
-              libraryCharacters={libraryCharacters}
-              onDeleteCard={(card) => void confirmDeleteCard(card)}
-              onOpenCardMenu={openCardMenu}
-              variant="rail"
-            />
+      <div className={`risu-body list-${listStage}`}>
+        <RisuCardListPanel
+          cards={cards}
+          activeCardId={summary?.sessionId}
+          busy={busy}
+          library={library}
+          sheetMenuItems={sheetMenuItems}
+          onDeleteCards={(targets) => void confirmDeleteCards(targets)}
+          onOpenCardMenu={openCardMenu}
+        />
+        {listStage === 'open' && <PanelResizer panel="risu-list" />}
 
-            <div className="risu-side-scroll">
-              <div className="risu-portrait-box">
-                {portraitThumb ? (
-                  <img src={portraitThumb} alt={summary.fields.name} />
-                ) : (
-                  <div className="risu-portrait-empty">
-                    <Icon name="portrait" size={24} />
-                    <small>초상화 없음</small>
-                  </div>
-                )}
-              </div>
-
-              <div className="risu-card-meta">
-                <span>{summary.format.toUpperCase()}</span>
-                <span>로어 {summary.loreEntries.length}</span>
-                <span>에셋 {imageAssetCount}</span>
-              </div>
-
-              <div className="risu-portrait-actions">
-                <button type="button" onClick={() => void replaceRisuPortrait()}>
-                  초상화 교체
-                </button>
-                {summary.portraitAssetId && (
+        <section className="risu-editor-pane">
+          {!summary ? (
+            <div className={`risu-empty-state ${dragOver ? 'drag-over' : ''}`}>
+              {reopenList && <div className="risu-empty-top">{reopenList}</div>}
+              <div className="risu-empty-card">
+                <Icon name="card" size={28} />
+                <h3>Risu 카드</h3>
+                <p className="hint">
+                  <code>.charx</code> · <code>.png</code> · <code>.json</code>
+                </p>
+                <div className="risu-empty-actions">
                   <button
                     type="button"
-                    className="link-button"
-                    title="캐릭터 레퍼런스로 추가"
-                    onClick={() =>
-                      void sendRisuAssetToAid(summary.portraitAssetId!, 'characterReferences')
-                    }
+                    className="accent with-icon"
+                    disabled={busy}
+                    onClick={() => void openRisuCardFromDialog()}
                   >
-                    레퍼런스
+                    <Icon name="folder" size={14} /> 카드 열기
                   </button>
-                )}
+                  <button
+                    type="button"
+                    className="with-icon"
+                    disabled={busy}
+                    onClick={() => void createNewRisuCard()}
+                  >
+                    <Icon name="plus" size={14} /> 새 카드
+                  </button>
+                  {sheetMenuItems.length > 0 && (
+                    <Menu label="시트에서 만들기 ▾" items={sheetMenuItems} align="left" />
+                  )}
+                </div>
               </div>
-
-              <nav className="risu-subnav" aria-label="Risu 카드 구역">
+            </div>
+          ) : (
+            <>
+              <div className="mcp-subtabs risu-subtabs" role="tablist" aria-label="Risu 카드 구역">
+                {reopenList}
                 <button
                   type="button"
-                  className={subTab === 'basic' ? 'active' : ''}
+                  role="tab"
+                  aria-selected={subTab === 'basic'}
+                  className={`mcp-subtab ${subTab === 'basic' ? 'active' : ''}`}
                   onClick={() => setSubTab('basic')}
                 >
-                  기본 정보
+                  <span>기본 정보</span>
                 </button>
                 <button
                   type="button"
-                  className={subTab === 'lorebook' ? 'active' : ''}
+                  role="tab"
+                  aria-selected={subTab === 'lorebook'}
+                  className={`mcp-subtab ${subTab === 'lorebook' ? 'active' : ''}`}
                   onClick={() => setSubTab('lorebook')}
                 >
-                  로어북 <small>{summary.loreEntries.length}</small>
+                  <span>로어북</span>
+                  <span className="mcp-tab-count">{summary.loreEntries.length}</span>
                 </button>
                 <button
                   type="button"
-                  className={subTab === 'assets' ? 'active' : ''}
+                  role="tab"
+                  aria-selected={subTab === 'assets'}
+                  className={`mcp-subtab ${subTab === 'assets' ? 'active' : ''}`}
                   onClick={() => setSubTab('assets')}
                 >
-                  에셋 <small>{imageAssetCount}</small>
+                  <span>에셋</span>
+                  <span className="mcp-tab-count">{imageAssetCount}</span>
                 </button>
-              </nav>
-            </div>
-          </aside>
+              </div>
 
-          <section className="risu-main-pane">
-            {subTab === 'basic' && <RisuBasicEditor summary={summary} />}
-            {subTab === 'lorebook' && <RisuLorebookEditor summary={summary} />}
-            {subTab === 'assets' && <RisuAssetsEditor summary={summary} />}
-          </section>
-        </div>
-      )}
+              <div className="risu-main-pane">
+                {subTab === 'basic' && <RisuBasicEditor summary={summary} />}
+                {subTab === 'lorebook' && <RisuLorebookEditor summary={summary} />}
+                {subTab === 'assets' && <RisuAssetsEditor summary={summary} />}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

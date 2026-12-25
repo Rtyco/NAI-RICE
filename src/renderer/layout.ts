@@ -16,7 +16,7 @@ export const FOCUS_PARTS: Record<FocusLevel, FocusPart[]> = {
   all: ['sidebar', 'leftPanel', 'history', 'topBar', 'sidePanel', 'queueBar'],
 };
 
-type StagePanel = 'sidebarStage' | 'libraryListStage' | 'promptPanelStage';
+type StagePanel = 'sidebarStage' | 'libraryListStage' | 'promptPanelStage' | 'risuListStage';
 type FoldPanel =
   'filmstripCollapsed' | 'historyCollapsed' | 'sidePanelCollapsed' | 'topBarCollapsed';
 
@@ -28,6 +28,7 @@ const STAGES: Record<
   sidebarStage: { key: 'sidebar-collapsed', order: ['open', 'icons', 'hidden'], part: 'sidebar' },
   // 목록의 아이콘만 남은 모양은 단계가 아니라 폭이다(panelWidths).
   libraryListStage: { key: 'library-list-collapsed', order: ['open', 'hidden'], part: 'leftPanel' },
+  risuListStage: { key: 'risu-list-collapsed', order: ['open', 'hidden'], part: 'leftPanel' },
   promptPanelStage: {
     key: 'prompt-panel-collapsed',
     order: ['open', 'hidden'],
@@ -48,6 +49,7 @@ export type LayoutState = {
   agentDrawerOpen: boolean;
   sidebarStage: PanelStage;
   libraryListStage: PanelStage;
+  risuListStage: PanelStage;
   promptPanelStage: PanelStage;
   filmstripCollapsed: boolean;
   historyCollapsed: boolean;
@@ -84,7 +86,8 @@ export function widthFolds(widthClass: WidthClass): {
   if (widthClass === 'wide') return { hidden: [] };
   if (widthClass === 'medium') return { hidden: ['history'], sidebar: 'icons' };
   if (widthClass === 'narrow') return { hidden: ['history', 'leftPanel'], sidebar: 'icons' };
-  return { hidden: ['history', 'leftPanel', 'sidePanel', 'topBar'], sidebar: 'icons' };
+  // 휴대폰 폭은 하단 내비게이션 + 전체 폭 슬라이드 드로어를 쓰므로 사이드바도 숨긴다.
+  return { hidden: ['sidebar', 'history', 'leftPanel', 'sidePanel', 'topBar'] };
 }
 
 /** 창 크기에 대한 가운데 위치(0~1)라 창 크기가 바뀌어도 비슷한 자리에 있다. */
@@ -127,6 +130,7 @@ export const useLayout = create<LayoutState>(() => ({
   agentDrawerOpen: readUiState(AGENT_DRAWER_KEY, (raw) => raw === '1', false),
   sidebarStage: readStage('sidebarStage'),
   libraryListStage: readStage('libraryListStage'),
+  risuListStage: readStage('risuListStage'),
   promptPanelStage: readStage('promptPanelStage'),
   filmstripCollapsed: readFold('filmstripCollapsed'),
   historyCollapsed: readFold('historyCollapsed'),
@@ -167,6 +171,7 @@ const unfolded = (state: LayoutState, panel: FoldPanel) =>
 
 export const sidebarStageOf = (state: LayoutState) => shownStage(state, 'sidebarStage');
 export const libraryListStageOf = (state: LayoutState) => shownStage(state, 'libraryListStage');
+export const risuListStageOf = (state: LayoutState) => shownStage(state, 'risuListStage');
 export const promptPanelStageOf = (state: LayoutState) => shownStage(state, 'promptPanelStage');
 export const historyShownOf = (state: LayoutState) => unfolded(state, 'historyCollapsed');
 export const sidePanelShownOf = (state: LayoutState) => unfolded(state, 'sidePanelCollapsed');
@@ -204,12 +209,7 @@ export function stageTitle(
   stage: PanelStage,
   shortcut?: string,
 ): string {
-  const next =
-    panel === 'sidebarStage' && get().widthClass === 'phone'
-      ? stage === 'icons'
-        ? 'hidden'
-        : 'icons'
-      : nextStage(panel, stage);
+  const next = nextStage(panel, stage);
   const action = { open: '펼치기', icons: '아이콘만 남기기', hidden: '숨기기' }[next];
   return `${name} ${action}${shortcut ? ` (${shortcut})` : ''}`;
 }
@@ -248,10 +248,6 @@ function overlayFromWidth(part: FocusPart | undefined, side: 'left' | 'right'): 
 function cycleStage(panel: StagePanel): void {
   if (overlayFromWidth(STAGES[panel].part, 'left')) return;
   const state = get();
-  if (panel === 'sidebarStage' && state.widthClass === 'phone' && state.widthSidebar) {
-    if (revealForced('sidebar')) return;
-    return set({ widthSidebar: state.widthSidebar === 'icons' ? 'hidden' : 'icons' });
-  }
   const widthFolded =
     panel === 'sidebarStage' &&
     !forcedHidden(state, 'sidebar') &&
@@ -278,6 +274,10 @@ export function cycleSidebar(): void {
 
 export function cycleLibraryList(): void {
   cycleStage('libraryListStage');
+}
+
+export function cycleRisuList(): void {
+  cycleStage('risuListStage');
 }
 
 export function cyclePromptPanel(): void {
@@ -352,6 +352,7 @@ export function resetLayout(): void {
     agentDrawerOpen: false,
     sidebarStage: 'open',
     libraryListStage: 'open',
+    risuListStage: 'open',
     promptPanelStage: 'open',
     filmstripCollapsed: false,
     historyCollapsed: false,

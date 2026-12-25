@@ -13,6 +13,7 @@ import { isTypingTarget } from './useShortcut';
 import {
   cycleLibraryList,
   cyclePromptPanel,
+  cycleRisuList,
   cycleSidebar,
   setWorkspaceMode,
   toggleAgentDrawer,
@@ -75,7 +76,10 @@ function cycleProject(step: 1 | -1): void {
 
 /** 라이브러리에서는 목록, 작업·자유 생성에서는 왼쪽 패널 */
 function cycleLeftPanel(): void {
-  if (useLayout.getState().workspaceMode === 'mcp') return;
+  if (useLayout.getState().workspaceMode === 'mcp') {
+    if (useMcpStore.getState().activeTab === 'risu') cycleRisuList();
+    return;
+  }
   const { view } = useStore.getState();
   if (view.kind === 'library') cycleLibraryList();
   else if (view.kind === 'project' || view.kind === 'free') cyclePromptPanel();

@@ -5,12 +5,14 @@ import {
   historyShownOf,
   libraryListStageOf,
   promptPanelStageOf,
+  risuListStageOf,
   setPeek,
   sidebarStageOf,
   sidePanelShownOf,
   useLayout,
   type LayoutState,
 } from '../layout';
+import { useMcpStore } from '../mcpStore';
 import { useStore, type View } from '../store';
 
 type Side = 'left' | 'right';
@@ -21,18 +23,19 @@ const CLOSE_DELAY = 300;
 
 /** 겹쳐 보이는 패널, 가장자리 띠, 그 안에서 연 메뉴 위에서는 닫지 않는다. */
 const KEEP_OPEN =
-  '.edge-peek, .sidebar, .prompt-panel, .library-list, .history-panel, .mcp-activity-panel, .detail-side, .canvas-settings, .menu-popup, .context-menu, .modal-backdrop';
+  '.edge-peek, .sidebar, .prompt-panel, .library-list, .risu-card-list, .history-panel, .mcp-activity-panel, .detail-side, .canvas-settings, .menu-popup, .context-menu, .modal-backdrop, .mobile-nav-bar, .mobile-thumb-dock';
 
 /** 띠는 숨긴 패널이 있던 자리의 바깥 끝에 둔다. 보이는 사이드바·히스토리 위에는 두지 않는다. */
 function edges(
   kind: View['kind'],
   sidePanel: boolean,
   state: LayoutState,
+  mcpTab: string,
 ): { left?: string; right?: string } {
   const mcp = state.workspaceMode === 'mcp';
   const results = !mcp && (kind === 'project' || kind === 'free');
   const leftHidden = mcp
-    ? false
+    ? mcpTab === 'risu' && risuListStageOf(state) === 'hidden'
     : kind === 'library'
       ? libraryListStageOf(state) === 'hidden'
       : results && promptPanelStageOf(state) === 'hidden';
@@ -53,7 +56,9 @@ export function EdgePeek() {
   const enabled = useStore((state) => state.library?.settings.layout.edgePeek ?? false);
   const kind = useStore((state) => state.view.kind);
   const sidePanel = useStore(hasSidePanel);
-  const { left, right } = useLayout(useShallow((state) => edges(kind, sidePanel, state)));
+  const mcpTab = useMcpStore((state) => state.activeTab);
+  const widthClass = useLayout((state) => state.widthClass);
+  const { left, right } = useLayout(useShallow((state) => edges(kind, sidePanel, state, mcpTab)));
   const peek = useLayout((state) => state.peek);
   const pinned = useLayout((state) => Boolean(state.peekPinned));
   const openTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -98,7 +103,12 @@ export function EdgePeek() {
     };
   }, [peek, pinned]);
 
-  if (!enabled) return null;
+  const backdrop =
+    widthClass === 'phone' && peek && pinned ? (
+      <div className="mobile-drawer-backdrop" aria-hidden="true" onClick={() => setPeek()} />
+    ) : null;
+
+  if (!enabled) return backdrop;
   const strip = (side: Side, offset: string) => (
     <div
       className={`edge-peek ${side}`}
@@ -112,6 +122,7 @@ export function EdgePeek() {
   );
   return (
     <>
+      {backdrop}
       {left && strip('left', left)}
       {right && strip('right', right)}
     </>

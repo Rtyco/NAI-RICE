@@ -52,6 +52,7 @@
   color: var(--text-2);
 }
 .titlebar-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -83,6 +84,7 @@
   white-space: nowrap;
 }
 .workspace-mode-switch {
+  flex: none;
   display: inline-flex;
   align-items: center;
   padding: 2px;
@@ -210,9 +212,9 @@
 @media (max-width: 960px) {
   .titlebar-command {
     position: static;
-    flex: 1 1 140px;
+    flex: 1 1 36px;
     width: auto;
-    min-width: 0;
+    min-width: 32px;
     transform: none;
   }
   .titlebar-kbd,
@@ -227,6 +229,29 @@
   }
   .workspace-mode-switch button {
     padding: 0 7px;
+  }
+}
+@media (max-width: 639px) {
+  .titlebar {
+    gap: 5px;
+    padding-left: 6px;
+  }
+  .titlebar-command {
+    flex: none;
+    width: 32px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+    margin-left: auto;
+  }
+  .titlebar-command-text {
+    display: none;
+  }
+  .titlebar-desktop-only {
+    display: none;
+  }
+  .titlebar-brand.has-mode-switch {
+    display: none;
   }
 }
 .app-shell {
@@ -289,15 +314,18 @@
 }
 .panel-resizing .app-shell,
 .panel-resizing .library-view,
+.panel-resizing .risu-body,
 .panel-resizing .prompt-panel-view,
 .panel-resizing .detail-body,
 .panel-resizing .canvas-view {
   transition: none;
 }
 /* 아이콘 폭으로 붙거나 떨어질 때는 끄는 중에도 움직인다. */
-.panel-resizing.panel-snapping .library-view {
+.panel-resizing.panel-snapping .library-view,
+.panel-resizing.panel-snapping .risu-body {
   transition: grid-template-columns 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.panel-resizing.panel-snapping .library-view > .panel-resizer {
+.panel-resizing.panel-snapping .library-view > .panel-resizer,
+.panel-resizing.panel-snapping .risu-body > .panel-resizer {
   transition: left 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }

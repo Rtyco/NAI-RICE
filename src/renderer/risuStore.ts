@@ -35,6 +35,8 @@ export type RisuStoreState = {
   summary: RisuCardSummary | null;
   cards: RisuCardListItem[];
   thumbs: Record<string, string>;
+  /** 카드별 대표 초상화 썸네일 캐시(목록 아바타 표시용, 최대 60건). */
+  cardAvatars: Record<string, string>;
   busy: boolean;
 };
 
@@ -42,6 +44,7 @@ export const useRisuStore = create<RisuStoreState>(() => ({
   summary: null,
   cards: [],
   thumbs: {},
+  cardAvatars: {},
   busy: false,
 }));
 
@@ -99,8 +102,38 @@ export async function deleteRisuCard(id: string): Promise<boolean> {
   set({ busy: true });
   try {
     const res = await risuApi().risuDeleteCard(id);
-    set({ summary: res.summary, cards: res.cards, thumbs: {} });
+    set((state) => {
+      const nextAvatars = { ...state.cardAvatars };
+      delete nextAvatars[id];
+      return { summary: res.summary, cards: res.cards, thumbs: {}, cardAvatars: nextAvatars };
+    });
     toast('Risu 카드를 목록에서 제거했습니다.');
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function deleteRisuCards(ids: string[]): Promise<boolean> {
+  if (!ids.length) return false;
+  set({ busy: true });
+  try {
+    let lastSummary = get().summary;
+    let lastCards = get().cards;
+    for (const id of ids) {
+      const res = await risuApi().risuDeleteCard(id);
+      lastSummary = res.summary;
+      lastCards = res.cards;
+    }
+    set((state) => {
+      const nextAvatars = { ...state.cardAvatars };
+      for (const id of ids) delete nextAvatars[id];
+      return { summary: lastSummary, cards: lastCards, thumbs: {}, cardAvatars: nextAvatars };
+    });
+    toast(`Risu 카드 ${ids.length}개를 목록에서 제거했습니다.`);
     return true;
   } catch (error) {
     toast(errorMessage(error), 'error');
@@ -261,7 +294,16 @@ export async function ensureRisuThumb(assetId: string): Promise<void> {
   try {
     const dataUrl = await risuApi().risuAssetThumb(assetId);
     if (dataUrl) {
-      set((state) => ({ thumbs: { ...state.thumbs, [assetId]: dataUrl } }));
+      set((state) => {
+        const nextThumbs = { ...state.thumbs, [assetId]: dataUrl };
+        if (state.summary && state.summary.portraitAssetId === assetId) {
+          const nextAvatars = { ...state.cardAvatars, [state.summary.sessionId]: dataUrl };
+          const keys = Object.keys(nextAvatars);
+          if (keys.length > 60) delete nextAvatars[keys[0]];
+          return { thumbs: nextThumbs, cardAvatars: nextAvatars };
+        }
+        return { thumbs: nextThumbs };
+      });
     }
   } catch {
     // 썸네일 실패 무시
@@ -277,8 +319,10 @@ export async function replaceRisuPortrait(): Promise<void> {
     if (!summary) return;
     set((state) => {
       const nextThumbs = { ...state.thumbs };
+      const nextAvatars = { ...state.cardAvatars };
       if (summary.portraitAssetId) delete nextThumbs[summary.portraitAssetId];
-      return { summary, thumbs: nextThumbs };
+      delete nextAvatars[summary.sessionId];
+      return { summary, thumbs: nextThumbs, cardAvatars: nextAvatars };
     });
     toast('대표 초상화를 변경했습니다.');
   } catch (error) {
@@ -307,8 +351,10 @@ export async function setRisuAssetAsPortrait(assetId: string): Promise<void> {
     const summary = await risuApi().risuSetAssetPortrait(assetId);
     set((state) => {
       const nextThumbs = { ...state.thumbs };
+      const nextAvatars = { ...state.cardAvatars };
       if (summary.portraitAssetId) delete nextThumbs[summary.portraitAssetId];
-      return { summary, thumbs: nextThumbs };
+      delete nextAvatars[summary.sessionId];
+      return { summary, thumbs: nextThumbs, cardAvatars: nextAvatars };
     });
     toast('선택한 이미지를 대표 초상화로 지정했습니다.');
   } catch (error) {

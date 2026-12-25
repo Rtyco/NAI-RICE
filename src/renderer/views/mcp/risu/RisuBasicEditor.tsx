@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RisuCardSummary, RisuEditableFields } from '../../../../core/risu/types';
 import { Icon } from '../../../components/Icon';
-import { saveRisuFields } from '../../../risuStore';
+import {
+  replaceRisuPortrait,
+  saveRisuFields,
+  sendRisuAssetToAid,
+  useRisuStore,
+} from '../../../risuStore';
 
 export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
+  const portraitThumb = useRisuStore((state) =>
+    summary.portraitAssetId ? state.thumbs[summary.portraitAssetId] : undefined,
+  );
   const [fields, setFields] = useState<RisuEditableFields>(summary.fields);
   const [tagsText, setTagsText] = useState(() => summary.fields.tags.join(', '));
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -25,52 +33,86 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
 
   return (
     <div className="risu-basic-editor">
-      <div className="three-column-fields">
-        <label className="field">
-          <span>이름</span>
-          <input
-            type="text"
-            value={fields.name}
-            onChange={(event) => patch({ name: event.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>제작자</span>
-          <input
-            type="text"
-            value={fields.creator}
-            onChange={(event) => patch({ creator: event.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>버전</span>
-          <input
-            type="text"
-            value={fields.characterVersion}
-            placeholder="1.0"
-            onChange={(event) => patch({ characterVersion: event.target.value })}
-          />
-        </label>
-      </div>
+      <div className="risu-basic-hero">
+        <div className="risu-hero-portrait">
+          <div className="risu-portrait-box">
+            {portraitThumb ? (
+              <img src={portraitThumb} alt={fields.name} />
+            ) : (
+              <div className="risu-portrait-empty">
+                <Icon name="portrait" size={22} />
+                <small>초상화 없음</small>
+              </div>
+            )}
+          </div>
+          <div className="risu-portrait-actions">
+            <button type="button" onClick={() => void replaceRisuPortrait()}>
+              초상화 교체
+            </button>
+            {summary.portraitAssetId && (
+              <button
+                type="button"
+                className="link-button"
+                title="캐릭터 레퍼런스로 추가"
+                onClick={() =>
+                  void sendRisuAssetToAid(summary.portraitAssetId!, 'characterReferences')
+                }
+              >
+                레퍼런스
+              </button>
+            )}
+          </div>
+        </div>
 
-      <label className="field">
-        <span>태그</span>
-        <input
-          type="text"
-          value={tagsText}
-          placeholder="fantasy, catgirl"
-          onChange={(event) => {
-            const raw = event.target.value;
-            setTagsText(raw);
-            patch({
-              tags: raw
-                .split(',')
-                .map((tag) => tag.trim())
-                .filter(Boolean),
-            });
-          }}
-        />
-      </label>
+        <div className="risu-hero-fields">
+          <div className="three-column-fields">
+            <label className="field">
+              <span>이름</span>
+              <input
+                type="text"
+                value={fields.name}
+                onChange={(event) => patch({ name: event.target.value })}
+              />
+            </label>
+            <label className="field">
+              <span>제작자</span>
+              <input
+                type="text"
+                value={fields.creator}
+                onChange={(event) => patch({ creator: event.target.value })}
+              />
+            </label>
+            <label className="field">
+              <span>버전</span>
+              <input
+                type="text"
+                value={fields.characterVersion}
+                placeholder="1.0"
+                onChange={(event) => patch({ characterVersion: event.target.value })}
+              />
+            </label>
+          </div>
+
+          <label className="field">
+            <span>태그</span>
+            <input
+              type="text"
+              value={tagsText}
+              placeholder="fantasy, catgirl"
+              onChange={(event) => {
+                const raw = event.target.value;
+                setTagsText(raw);
+                patch({
+                  tags: raw
+                    .split(',')
+                    .map((tag) => tag.trim())
+                    .filter(Boolean),
+                });
+              }}
+            />
+          </label>
+        </div>
+      </div>
 
       <label className="field">
         <span>설명 · 외형</span>

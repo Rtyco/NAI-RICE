@@ -14,6 +14,9 @@ describe('라이브러리 목록 폭', () => {
     expect(widths.snapWidth('library-list', 120)).toBe(60);
     expect(widths.snapWidth('library-list', 140)).toBe(200);
     expect(widths.snapWidth('library-list', 600)).toBe(480);
+    expect(widths.snapWidth('risu-list', 120)).toBe(60);
+    expect(widths.snapWidth('risu-list', 140)).toBe(200);
+    expect(widths.snapWidth('risu-list', 600)).toBe(440);
   });
 
   it('키보드로는 아이콘 폭과 최소 폭 사이를 한 번에 건너', () => {
@@ -32,6 +35,7 @@ describe('창에 맞춘 패널 폭', () => {
   const widest = {
     sidebar: 400,
     'library-list': 480,
+    'risu-list': 440,
     'prompt-panel': 600,
     'side-panel': 640,
     'history-panel': 420,

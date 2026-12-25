@@ -47,7 +47,7 @@
 }
 .modal {
   width: min(520px, calc(100vw - 40px));
-  max-height: calc(100vh - 60px);
+  max-height: calc(100dvh - 60px);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line-strong);
@@ -62,7 +62,7 @@
 /* 위 줄은 창 버튼 자리라 비워 둔다. */
 .modal.large {
   width: min(1400px, calc(100vw - 40px));
-  height: calc(100vh - var(--titlebar-height) - 40px);
+  height: calc(100dvh - var(--titlebar-height) - 40px);
   margin-top: var(--titlebar-height);
 }
 .modal.large .used-by {

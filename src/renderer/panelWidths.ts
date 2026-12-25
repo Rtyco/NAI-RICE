@@ -5,11 +5,13 @@ import {
   historyShownOf,
   libraryListStageOf,
   promptPanelStageOf,
+  risuListStageOf,
   setPanelCompact,
   sidebarStageOf,
   sidePanelShownOf,
   useLayout,
 } from './layout';
+import { useMcpStore } from './mcpStore';
 import { readUiState, removeUiState, saveUiState, useStore } from './store';
 
 type PanelSpec = {
@@ -41,6 +43,15 @@ export const PANELS = {
     initial: 260,
     min: 200,
     max: 480,
+    side: 'left',
+    compact: 60,
+  },
+  'risu-list': {
+    variable: '--risu-list-width',
+    column: '--risu-list-column',
+    initial: 240,
+    min: 200,
+    max: 440,
     side: 'left',
     compact: 60,
   },
@@ -123,6 +134,7 @@ const YIELD_ORDER: PanelId[] = [
   'mcp-activity',
   'ai-agent',
   'library-list',
+  'risu-list',
   'prompt-panel',
   'side-panel',
 ];
@@ -165,7 +177,9 @@ function shownPanels(): ShownPanels {
   if (sidebar === 'open') panels.push('sidebar');
   if (layout.agentDrawerOpen) panels.push('ai-agent');
   if (layout.workspaceMode === 'mcp') {
-    if (historyShownOf(layout)) panels.push('mcp-activity');
+    const tab = useMcpStore.getState().activeTab;
+    if (tab === 'risu' && risuListStageOf(layout) === 'open') panels.push('risu-list');
+    if (tab === 'console' && historyShownOf(layout)) panels.push('mcp-activity');
     return { panels, fixed: sidebar === 'icons' ? 60 : 0 };
   }
   if (state.view.kind === 'library') {
@@ -201,6 +215,9 @@ export function watchPanelFit(): void {
     fitPanels();
   });
   useLayout.subscribe(() => fitPanels());
+  useMcpStore.subscribe((state, prev) => {
+    if (state.activeTab !== prev.activeTab) fitPanels();
+  });
   useStore.subscribe((state, prev) => {
     if (state.view !== prev.view || state.detailEmotionId !== prev.detailEmotionId) fitPanels();
     if (state.library?.settings.layout.mediumFold !== prev.library?.settings.layout.mediumFold)

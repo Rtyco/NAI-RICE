@@ -69,8 +69,10 @@ function useWindowSize() {
 }
 
 export function FloatingPalette() {
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const used = usePaletteHost((state) => state.slotUsers + state.hiddenPanels > 0);
   const queueShown = useLayout(queueBarShownOf);
+  if (isPhone) return null;
   return used || !queueShown ? <Palette queueShown={queueShown} /> : null;
 }
 

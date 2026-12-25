@@ -31,7 +31,7 @@ import {
 } from '../projectOps';
 import { generateProjects } from '../actions';
 import { SECTIONS } from '../sections';
-import { setWorkspaceMode, sidebarStageOf, useLayout, workspaceModeOf } from '../layout';
+import { setPeek, setWorkspaceMode, sidebarStageOf, useLayout, workspaceModeOf } from '../layout';
 import { toggleMcpProjectFilter, useMcpStore } from '../mcpStore';
 import {
   openFree,
@@ -375,7 +375,11 @@ export function Sidebar() {
         }
         picked={picked}
         onPick={(event) => selection.clickItem(event, project.id)}
-        open={() => (isMcp ? toggleMcpProjectFilter(project.id) : openProject(project.id))}
+        open={() => {
+          if (isMcp) toggleMcpProjectFilter(project.id);
+          else openProject(project.id);
+          if (useLayout.getState().peek === 'left') setPeek();
+        }}
         rename={(name) => updateProject(project.id, (current) => ({ ...current, name }))}
         remove={() => void deleteProject(project)}
         menu={{
@@ -436,6 +440,7 @@ export function Sidebar() {
             onClick={() => {
               setWorkspaceMode('normal');
               openFree();
+              if (useLayout.getState().peek === 'left') setPeek();
             }}
           >
             <Icon name="sparkle" />
@@ -632,6 +637,7 @@ export function Sidebar() {
                 onClick={() => {
                   setWorkspaceMode('normal');
                   openLibrary(section.id);
+                  if (useLayout.getState().peek === 'left') setPeek();
                 }}
               >
                 <Icon name={section.icon} />

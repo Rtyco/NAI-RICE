@@ -1,9 +1,161 @@
 /* ── Risu 캐릭터 카드 워크스페이스 (AI · MCP 콘솔 탭) ── */
-.risu-empty-state {
+.risu-workspace {
   height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.risu-workspace.drag-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+}
+
+/* ── 마스터-디테일 2열 (LibraryView와 동일한 영구 트랙 + F7 + PanelResizer) ── */
+.risu-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--risu-list-column, 240px) minmax(0, 1fr);
+}
+.risu-body.list-hidden {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+.risu-body > .risu-card-list {
+  grid-column: 1;
+}
+.risu-body > .risu-editor-pane {
+  grid-column: 2;
+}
+.risu-body > .risu-card-list:not(.stage-hidden) > * {
+  min-width: calc(var(--risu-list-column, 240px) - 1px);
+}
+.risu-card-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.risu-card-list.stage-hidden {
+  display: none;
+}
+.risu-card-list.collapsed .library-list-head {
+  justify-content: center;
+  padding: 0;
+}
+.risu-card-list.collapsed .library-list-toggle {
+  margin: 0;
+}
+.risu-card-list.collapsed .risu-list-nav {
+  padding: 0;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.risu-card-list.collapsed .risu-list-nav::-webkit-scrollbar {
+  display: none;
+}
+.risu-card-list.collapsed .library-item-main {
+  justify-content: center;
+  padding: 4px;
+}
+.risu-card-list .library-item-main.add .avatar {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+}
+
+.risu-list-toolbar {
+  flex: none;
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.risu-list-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-0);
+  color: var(--muted);
+}
+.risu-list-search:focus-within {
+  border-color: var(--accent-line);
+}
+.risu-list-search input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+.risu-list-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  outline: none;
+}
+.risu-list-empty {
+  margin: 12px 4px;
+  font-size: 12px;
+}
+.risu-list-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.risu-list-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.risu-dirty-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--orange, var(--accent));
+}
+.risu-list-footer {
+  flex: none;
+  padding: 6px 12px 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* ── 우측 편집기 영역 ── */
+.risu-editor-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.risu-subtabs {
+  align-items: center;
+}
+.risu-reopen-list {
+  flex: none;
+  margin-right: 4px;
+}
+
+.risu-empty-state {
+  position: relative;
+  flex: 1;
   display: grid;
   place-items: center;
   padding: 24px;
+}
+.risu-empty-top {
+  position: absolute;
+  top: 10px;
+  left: 10px;
 }
 .risu-empty-state.drag-over .risu-empty-card {
   border-color: var(--accent);
@@ -36,225 +188,41 @@
   margin-top: 4px;
 }
 
-.risu-workspace {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.risu-workspace.drag-over {
-  outline: 2px dashed var(--accent);
-  outline-offset: -4px;
-}
-
-/* ── 저장된 카드 드롭다운 스위처 ── */
-.risu-switcher {
-  position: relative;
-  width: 100%;
-}
-.risu-switcher.variant-empty {
-  width: min(280px, 100%);
-}
-.risu-switcher-trigger {
-  width: 100%;
-  height: 32px;
-  padding: 0 9px;
-  border-radius: 6px;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-2);
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  text-align: left;
-}
-.risu-switcher-trigger:hover,
-.risu-switcher-trigger.open {
-  border-color: var(--accent-line);
-  background: var(--bg-3);
-}
-.risu-switcher-name {
-  flex: 1 1 0;
-  min-width: 0;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.risu-switcher-caret {
-  flex: none;
-  color: var(--muted);
-  transition: transform 0.15s ease;
-}
-.risu-switcher-trigger.open .risu-switcher-caret {
-  transform: rotate(180deg);
-}
-.risu-dirty-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--orange, var(--accent));
-}
-.risu-switcher-popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 30;
-  width: min(296px, calc(100vw - 24px));
-  max-height: 380px;
-  padding: 6px;
-  border-radius: 8px;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-2);
-  box-shadow: 0 10px 28px #0007;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.risu-switcher.variant-empty .risu-switcher-popover {
-  left: 50%;
-  transform: translateX(-50%);
-}
-.risu-switcher-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.risu-switcher-actions button {
-  height: 26px;
-  padding: 0 8px;
-  font-size: 11.5px;
-}
-.risu-switcher-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  height: 28px;
-  border-radius: 5px;
-  border: 1px solid var(--line-strong);
-  background: var(--bg-0);
-  color: var(--muted);
-}
-.risu-switcher-search input {
-  flex: 1 1 0;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
-  padding: 0;
-  height: 100%;
-  outline: none;
-}
-.risu-switcher-list {
+.risu-main-pane {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.risu-switcher-empty {
-  margin: 14px 8px;
-  text-align: center;
-  font-size: 11.5px;
-}
-.risu-switcher-item {
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  cursor: pointer;
-  text-align: left;
-}
-.risu-switcher-item.highlighted,
-.risu-switcher-item:hover {
-  background: var(--bg-3);
-  border-color: var(--line-strong);
-}
-.risu-switcher-item.selected {
-  border-color: var(--accent-line);
-  background: var(--accent-bg);
-}
-.risu-switcher-item-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.risu-switcher-item-top b {
-  flex: 1 1 0;
-  min-width: 0;
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.risu-switcher-del {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  opacity: 0;
-}
-.risu-switcher-item:hover .risu-switcher-del,
-.risu-switcher-item:focus-within .risu-switcher-del {
-  opacity: 1;
-}
-.risu-switcher-item-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 10.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.risu-switcher-item-meta .pill {
-  max-width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
+  padding: 14px 16px 28px;
 }
 
-.risu-body {
-  flex: 1;
-  min-height: 0;
+/* ── 기본 정보 편집 + 상단 초상화 ── */
+.risu-basic-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 1080px;
+}
+.risu-basic-hero {
   display: grid;
-  grid-template-columns: 228px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
 }
-@media (max-width: 1120px) {
-  .risu-body {
-    grid-template-columns: 208px minmax(0, 1fr);
-  }
-}
-.risu-side-rail {
-  padding: 10px 12px 12px;
-  border-right: 1px solid var(--line);
-  background: var(--bg-1);
+.risu-hero-portrait {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-height: 0;
+  gap: 6px;
 }
-.risu-side-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+.risu-hero-fields {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  min-width: 0;
 }
 .risu-portrait-box {
   width: 100%;
   aspect-ratio: 4 / 5;
-  max-height: 168px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--bg-0);
@@ -271,75 +239,21 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   color: var(--faint);
-}
-.risu-card-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
   font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 .risu-portrait-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.risu-portrait-actions button {
-  flex: 1;
-  height: 28px;
-  font-size: 11.5px;
-}
-
-.risu-subnav {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.risu-subnav button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-  text-align: left;
-}
-.risu-subnav button:hover {
-  background: var(--bg-3);
-  color: var(--text);
-}
-.risu-subnav button.active {
-  border-color: var(--accent-line);
-  background: var(--accent-bg);
-  color: var(--text);
-  font-weight: 600;
-}
-.risu-subnav small {
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
+.risu-portrait-actions button {
+  height: 26px;
+  padding: 0 6px;
+  font-size: 11px;
 }
 
-.risu-main-pane {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 16px;
-}
-
-/* ── 기본 정보 편집 ── */
-.risu-basic-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 1040px;
-}
 .three-column-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -491,11 +405,11 @@
   flex-wrap: wrap;
 }
 .risu-asset-search {
-  width: 190px;
+  width: min(190px, 100%);
 }
 .risu-asset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   gap: 10px;
 }
 .risu-asset-card {
@@ -559,13 +473,29 @@
 }
 
 @media (max-width: 960px) {
-  .risu-body,
   .risu-lore-split,
   .three-column-fields {
     grid-template-columns: minmax(0, 1fr);
   }
-  .risu-side-rail {
-    border-right: none;
-    border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 639px) {
+  .risu-basic-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .risu-hero-portrait {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .risu-portrait-box {
+    width: 76px;
+    flex: none;
+  }
+  .risu-portrait-actions {
+    flex: 1;
+  }
+  .risu-main-pane {
+    padding: 12px;
   }
 }

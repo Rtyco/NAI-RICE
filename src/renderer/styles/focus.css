@@ -387,6 +387,7 @@
 .app-shell.peek-left.sidebar-hidden > .sidebar,
 .app-shell.peek-left .prompt-panel.stage-hidden,
 .app-shell.peek-left .library-list.stage-hidden,
+.app-shell.peek-left .risu-card-list.stage-hidden,
 .app-shell.peek-right .history-panel.stage-hidden,
 .app-shell.peek-right .mcp-activity-panel.stage-hidden,
 .app-shell.peek-right .detail-body.side-hidden > .detail-side,
@@ -414,6 +415,10 @@
   left: var(--peek-left, 0px);
   width: var(--library-list-width, 260px);
 }
+.app-shell.peek-left .risu-card-list.stage-hidden {
+  left: var(--peek-left, 0px);
+  width: var(--risu-list-width, 240px);
+}
 .app-shell.peek-right .history-panel.stage-hidden {
   right: 0;
   z-index: 46;
@@ -430,6 +435,17 @@
   width: var(--side-panel-width, 360px);
 }
 /* 버튼으로 연 겹침은 누른 패널만 띄운다. */
+.app-shell.peek-only-sidebar .prompt-panel.stage-hidden,
+.app-shell.peek-only-sidebar .library-list.stage-hidden,
+.app-shell.peek-only-sidebar .risu-card-list.stage-hidden {
+  display: none;
+}
+.app-shell.peek-only-leftPanel {
+  --peek-left: 0px;
+}
+.app-shell.peek-only-leftPanel.sidebar-hidden > .sidebar {
+  display: none;
+}
 .app-shell.peek-only-sidePanel .prompt-panel-view {
   --peek-right: 0px;
 }

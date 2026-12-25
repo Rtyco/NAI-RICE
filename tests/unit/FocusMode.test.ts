@@ -33,6 +33,7 @@ function reset(focusLevel: FocusLevel = 'panels') {
     sidebarStage: 'open',
     promptPanelStage: 'open',
     libraryListStage: 'open',
+    risuListStage: 'open',
     historyCollapsed: false,
     sidePanelCollapsed: false,
     topBarCollapsed: false,
@@ -62,12 +63,17 @@ describe('패널 단계', () => {
     );
   });
 
-  it('라이브러리 목록도 펼침과 숨김뿐', () => {
+  it('라이브러리 목록과 Risu 카드 목록은 펼침과 숨김뿐', () => {
     reset();
     layout.cycleLibraryList();
     expect(state().libraryListStage).toBe('hidden');
     layout.cycleLibraryList();
     expect(state().libraryListStage).toBe('open');
+
+    layout.cycleRisuList();
+    expect(state().risuListStage).toBe('hidden');
+    layout.cycleRisuList();
+    expect(state().risuListStage).toBe('open');
   });
 
   it('프롬프트 패널은 펼침과 숨김뿐', () => {
@@ -180,7 +186,7 @@ describe('좁은 창', () => {
       'phone',
     ]);
     expect(layout.widthFolds('medium')).toEqual({ hidden: ['history'], sidebar: 'icons' });
-    expect(layout.widthFolds('phone').sidebar).toBe('icons');
+    expect(layout.widthFolds('phone').hidden).toContain('sidebar');
   });
 
   it('저장한 상태는 그대로 두고 덮어 접으며, 다시 열면 그곳만 열리고 넓히면 원래대로', () => {
@@ -272,19 +278,15 @@ describe('좁은 창에서 겹쳐 열기', () => {
     expect(state().peekPart).toBeUndefined();
   });
 
-  it('휴대폰 폭의 사이드바는 아이콘만으로 시작해 숨김과만 오가고 저장한 단계는 그대로야', () => {
+  it('휴대폰 폭의 사이드바는 기본 숨김이며 누르면 전체 폭 드로어로 겹쳐 열리고 저장한 단계는 그대로야', () => {
     reset();
     layout.useLayout.setState({ widthClass: 'wide', widthHidden: [], widthSidebar: undefined });
     layout.fitToWidth(400);
-    expect(layout.sidebarStageOf(state())).toBe('icons');
-    expect(layout.stageTitle('사이드바', 'sidebarStage', 'icons')).toBe('사이드바 숨기기');
-    layout.cycleSidebar();
     expect(layout.sidebarStageOf(state())).toBe('hidden');
-    expect(layout.stageTitle('사이드바', 'sidebarStage', 'hidden')).toBe(
-      '사이드바 아이콘만 남기기',
-    );
+    expect(layout.stageTitle('사이드바', 'sidebarStage', 'hidden')).toBe('사이드바 펼치기');
     layout.cycleSidebar();
-    expect(layout.sidebarStageOf(state())).toBe('icons');
+    expect(state()).toMatchObject({ peek: 'left', peekPinned: true, peekPart: 'sidebar' });
+    layout.cycleSidebar();
     expect(state().peek).toBeUndefined();
     expect(state().sidebarStage).toBe('open');
     layout.fitToWidth(1400);

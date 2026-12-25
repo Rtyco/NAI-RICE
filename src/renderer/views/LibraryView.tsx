@@ -34,7 +34,7 @@ import { dragPayload } from '../components/listDrag';
 import { IconFolder, ListFolder } from '../components/ListFolder';
 import { ListRow } from '../components/ListRow';
 import { folderKey, useFoldedFolders, useGroupTarget } from '../components/listFolders';
-import { cycleLibraryList, libraryListStageOf, stageTitle, useLayout } from '../layout';
+import { cycleLibraryList, libraryListStageOf, setPeek, stageTitle, useLayout } from '../layout';
 import {
   openLibrary,
   openProject,
@@ -213,7 +213,10 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
         }
         picked={picked}
         onPick={(event) => selection.clickItem(event, item.id)}
-        open={() => openLibrary(section, item.id)}
+        open={() => {
+          openLibrary(section, item.id);
+          if (useLayout.getState().peek === 'left') setPeek();
+        }}
         rename={(name) => updateLibrary((current) => withName(current, section, item.id, name))}
         remove={() => void deleteItem(section, item)}
         menu={{
