@@ -532,7 +532,11 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     authSessionInfo: async () => {
       const response = await fetch('/api/auth/sessions', { credentials: 'same-origin' });
       if (!response.ok) throw new Error('접속 정보를 불러오지 못했습니다.');
-      return (await response.json()) as { sessions: number };
+      return (await response.json()) as {
+        mode?: 'tailscale' | 'password';
+        sessions: number;
+        tailscaleUser?: string;
+      };
     },
     changePassword: (currentPassword, newPassword) =>
       authPost('/api/auth/password', { currentPassword, newPassword }),
@@ -629,6 +633,7 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     dockerStart: () => unsupported('Docker 관리'),
     dockerStop: () => unsupported('Docker 관리'),
     dockerRebuild: () => unsupported('Docker 관리'),
+    dockerResetWebPassword: () => unsupported('Docker 관리'),
     dockerOpenFolder: () => unsupported('Docker 관리'),
     dockerOpenUrl: () => unsupported('Docker 관리'),
     dockerExportShortcuts: () => unsupported('Docker 관리'),

@@ -46,6 +46,8 @@ describe('DockerBundle helpers', () => {
       STATE_DIR: './state',
       TS_HOSTNAME: 'nai-rice-home',
       TS_AUTHKEY: 'tskey-auth-k123456-abcdef$1',
+      NAI_RICE_AUTH_MODE: 'tailscale',
+      NAI_RICE_TAILSCALE_USER: 'me@example.com',
       TS_EXTRA_ARGS: '--advertise-tags=tag:nai-rice',
     });
     const parsed = parseEnvFile(formatted);
@@ -53,6 +55,8 @@ describe('DockerBundle helpers', () => {
     expect(parsed.STATE_DIR).toBe('./state');
     expect(parsed.TS_HOSTNAME).toBe('nai-rice-home');
     expect(parsed.TS_AUTHKEY).toBe('tskey-auth-k123456-abcdef$1');
+    expect(parsed.NAI_RICE_AUTH_MODE).toBe('tailscale');
+    expect(parsed.NAI_RICE_TAILSCALE_USER).toBe('me@example.com');
     expect(parsed.TS_EXTRA_ARGS).toBe('--advertise-tags=tag:nai-rice');
   });
 
@@ -63,6 +67,8 @@ describe('DockerBundle helpers', () => {
         STATE_DIR: './state',
         TS_HOSTNAME: 'nai-rice',
         TS_AUTHKEY: '',
+        NAI_RICE_AUTH_MODE: 'tailscale',
+        NAI_RICE_TAILSCALE_USER: '',
         TS_EXTRA_ARGS: '',
       }),
     ).toThrow();
@@ -210,23 +216,38 @@ describe('DockerService staging & shortcuts', () => {
       workspaceMode: 'shared',
       hostname: 'my-rice',
       authKey: 'tskey-auth-k123456-secret',
+      authMode: 'tailscale',
+      allowedTailscaleUser: 'me@example.com',
       extraArgs: '',
     });
     expect(saved.configured).toBe(true);
     expect(saved.sharesWorkspace).toBe(true);
     expect(saved.config.hasAuthKey).toBe(true);
     expect(saved.config.authKeyPreview).toBe('tskey-auth-k123••••');
+    expect(saved.config.authMode).toBe('tailscale');
+    expect(saved.config.allowedTailscaleUser).toBe('me@example.com');
     expect(saved.syncedVersion).toBe('1.2.1');
 
     // Saving again with authKey undefined preserves the stored key.
     const savedAgain = await service.saveConfig({
       workspaceMode: 'isolated',
       hostname: 'my-rice-2',
+      authMode: 'password',
       extraArgs: '--advertise-tags=tag:app',
     });
     expect(savedAgain.sharesWorkspace).toBe(false);
     expect(savedAgain.config.hasAuthKey).toBe(true);
     expect(savedAgain.config.hostname).toBe('my-rice-2');
+    expect(savedAgain.config.authMode).toBe('password');
+
+    // Resetting web password removes auth.json and sessions.json cleanly.
+    const stateDir = path.join(service.dockerDir, 'state');
+    await fs.writeFile(path.join(stateDir, 'auth.json'), '{"salt":"a","hash":"b"}');
+    await fs.writeFile(path.join(stateDir, 'sessions.json'), '[]');
+    expect((await service.getStatus()).hasWebPassword).toBe(true);
+    const resetResult = await service.resetWebPassword();
+    expect(resetResult.status.hasWebPassword).toBe(false);
+    expect(await fs.stat(path.join(stateDir, 'sessions.json')).catch(() => null)).toBeNull();
 
     const envRaw = await fs.readFile(path.join(service.dockerDir, '.env'), 'utf8');
     expect(envRaw).toContain('TS_AUTHKEY=tskey-auth-k123456-secret');

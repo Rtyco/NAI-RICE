@@ -17,7 +17,7 @@ import { TokenVault } from '../../electron/services/TokenVault';
 import { UpdateChecker } from '../../electron/services/UpdateChecker';
 import { VibeFiles } from '../../electron/services/VibeFiles';
 import { WorkspaceShell } from '../../electron/services/WorkspaceShell';
-import { AuthManager } from './AuthManager';
+import { AuthManager, type WebAuthMode } from './AuthManager';
 import { WebHttpServer } from './HttpServer';
 import { LibrarySync } from './LibrarySync';
 import { NodeAesCipher } from './NodeAesCipher';
@@ -51,6 +51,8 @@ export type ServerBootOptions = {
   vaultKeyFile?: string;
   secureCookie?: boolean;
   trustProxy?: boolean;
+  authMode?: WebAuthMode;
+  allowedTailscaleUser?: string;
   version?: string;
 };
 
@@ -125,6 +127,8 @@ export async function createWebServer(options: ServerBootOptions) {
     stateDir: options.stateDir,
     passwordFile: options.passwordFile,
     secureCookie: options.secureCookie ?? true,
+    authMode: options.authMode ?? 'password',
+    allowedTailscaleUser: options.allowedTailscaleUser,
   });
   const transfers = new TransferStore();
   const librarySync = new LibrarySync(
@@ -188,6 +192,8 @@ async function main(): Promise<void> {
   const host = process.env.NAI_RICE_HOST ?? '127.0.0.1';
   const port = Number(process.env.NAI_RICE_PORT ?? 38471);
   const insecureLoopback = process.env.NAI_RICE_INSECURE_LOOPBACK === '1';
+  const authMode: WebAuthMode =
+    process.env.NAI_RICE_AUTH_MODE === 'tailscale' ? 'tailscale' : 'password';
 
   if (insecureLoopback && host !== '127.0.0.1' && host !== '::1') {
     throw new Error('NAI_RICE_INSECURE_LOOPBACK=1은 127.0.0.1 바인딩에서만 허용됩니다.');
@@ -203,6 +209,8 @@ async function main(): Promise<void> {
     vaultKeyFile: process.env.NAI_RICE_VAULT_KEY_FILE || undefined,
     secureCookie: !insecureLoopback,
     trustProxy: process.env.NAI_RICE_TRUST_PROXY !== '0',
+    authMode,
+    allowedTailscaleUser: process.env.NAI_RICE_TAILSCALE_USER || undefined,
   });
 
   process.stdout.write(

@@ -1,4 +1,5 @@
 export type DockerWorkspaceMode = 'shared' | 'isolated' | 'custom';
+export type DockerAuthMode = 'tailscale' | 'password';
 
 export type DockerConfig = {
   workspaceMode: DockerWorkspaceMode;
@@ -8,6 +9,8 @@ export type DockerConfig = {
   /** 저장된 Tailscale Auth Key 유무(원문은 렌더러로 보내지 않는다). */
   hasAuthKey: boolean;
   authKeyPreview: string;
+  authMode: DockerAuthMode;
+  allowedTailscaleUser: string;
   extraArgs: string;
 };
 
@@ -17,6 +20,8 @@ export type DockerConfigSaveInput = {
   hostname: string;
   /** undefined: 기존 키 유지, '': 저장된 키 제거, 비어 있지 않은 문자열: 새 키 저장 */
   authKey?: string;
+  authMode: DockerAuthMode;
+  allowedTailscaleUser?: string;
   extraArgs?: string;
 };
 
@@ -43,6 +48,8 @@ export type DockerStatus = {
   builtAt?: string;
   /** 앱 번들이 마지막 Docker 빌드와 달라 업데이트 빌드가 필요한지 여부. */
   needsRebuild: boolean;
+  /** Docker 상태 폴더에 웹 접속 비밀번호(auth.json)가 저장되어 있는지 여부. */
+  hasWebPassword: boolean;
   configured: boolean;
   running: boolean;
   tailscaleRunning: boolean;
@@ -71,6 +78,7 @@ export type DockerApi = {
   dockerStart: (options?: { quitAfterStart?: boolean }) => Promise<DockerActionResult>;
   dockerStop: () => Promise<DockerActionResult>;
   dockerRebuild: (options?: { quitAfterStart?: boolean }) => Promise<DockerActionResult>;
+  dockerResetWebPassword: () => Promise<DockerActionResult>;
   dockerOpenFolder: () => Promise<void>;
   dockerOpenUrl: (url: string) => Promise<void>;
   dockerExportShortcuts: (target: 'desktop' | 'pick') => Promise<DockerExportShortcutsResult>;

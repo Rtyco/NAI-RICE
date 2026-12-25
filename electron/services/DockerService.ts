@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
   DockerActionResult,
+  DockerAuthMode,
   DockerConfig,
   DockerConfigSaveInput,
   DockerExportShortcutsResult,
@@ -161,6 +162,7 @@ export class DockerService {
       builtVersion: meta.builtVersion,
       builtAt: meta.builtAt,
       needsRebuild,
+      hasWebPassword: existsSync(path.join(this.stateDir, 'auth.json')),
       configured,
       running: probe.running,
       tailscaleRunning: probe.tailscaleRunning,
@@ -180,6 +182,11 @@ export class DockerService {
     const meta = await this.readMeta();
 
     const hostname = validateHostname(input.hostname);
+    const authMode: DockerAuthMode = input.authMode === 'password' ? 'password' : 'tailscale';
+    const allowedTailscaleUser = validateSingleLine(
+      '허용 Tailscale 계정',
+      input.allowedTailscaleUser ?? '',
+    );
     const extraArgs = validateSingleLine('추가 옵션', input.extraArgs ?? '');
     const nextAuthKey =
       input.authKey === undefined
@@ -204,6 +211,8 @@ export class DockerService {
         STATE_DIR: './state',
         TS_HOSTNAME: hostname,
         TS_AUTHKEY: nextAuthKey,
+        NAI_RICE_AUTH_MODE: authMode,
+        NAI_RICE_TAILSCALE_USER: allowedTailscaleUser,
         TS_EXTRA_ARGS: extraArgs,
       }),
       { encoding: 'utf8', mode: 0o600 },
@@ -309,6 +318,18 @@ export class DockerService {
     this.ensureNotBusy();
     await this.assertReadyToRun();
     return this.runComposeBuild('rebuild', options);
+  }
+
+  async resetWebPassword(): Promise<DockerActionResult> {
+    this.ensureNotBusy();
+    await fs.rm(path.join(this.stateDir, 'auth.json'), { force: true });
+    await fs.rm(path.join(this.stateDir, 'sessions.json'), { force: true });
+    const status = await this.getStatus();
+    this.emit(status);
+    return {
+      status,
+      message: '웹 접속 비밀번호와 로그인 세션을 초기화했습니다.',
+    };
   }
 
   async stop(): Promise<DockerActionResult> {
@@ -705,6 +726,8 @@ export class DockerService {
 
     const resolvedWorkspaceDir = this.workspaceDirForMode(workspaceMode, customWorkspaceDir);
     const authKey = env.TS_AUTHKEY?.trim() ?? '';
+    const authMode: DockerAuthMode =
+      env.NAI_RICE_AUTH_MODE === 'password' ? 'password' : 'tailscale';
     return {
       resolvedWorkspaceDir,
       config: {
@@ -713,6 +736,8 @@ export class DockerService {
         hostname: env.TS_HOSTNAME?.trim() || 'nai-rice',
         hasAuthKey: authKey.length > 0,
         authKeyPreview: maskAuthKey(authKey),
+        authMode,
+        allowedTailscaleUser: env.NAI_RICE_TAILSCALE_USER?.trim() ?? '',
         extraArgs: env.TS_EXTRA_ARGS?.trim() ?? '',
       },
     };

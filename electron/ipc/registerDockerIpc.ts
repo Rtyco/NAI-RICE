@@ -7,6 +7,8 @@ const saveConfigSchema = z.object({
   customWorkspaceDir: z.string().optional(),
   hostname: z.string(),
   authKey: z.string().optional(),
+  authMode: z.enum(['tailscale', 'password']),
+  allowedTailscaleUser: z.string().optional(),
   extraArgs: z.string().optional(),
 });
 
@@ -30,6 +32,7 @@ export function registerDockerIpc(docker: DockerService): void {
   ipcMain.handle('docker:rebuild', (_event, options?: unknown) =>
     docker.rebuild(startOptionsSchema.parse(options)),
   );
+  ipcMain.handle('docker:reset-web-password', () => docker.resetWebPassword());
   ipcMain.handle('docker:open-folder', () => docker.openFolder());
   ipcMain.handle('docker:open-url', (_event, url: unknown) =>
     docker.openUrl(z.string().min(1).parse(url)),

@@ -510,7 +510,11 @@ export type AppApi = {
   windowState: () => Promise<WindowState>;
   onWindowState: (listener: (state: WindowState) => void) => () => void;
   /** 웹 서버 모드 전용 인증 관리 */
-  authSessionInfo?: () => Promise<{ sessions: number }>;
+  authSessionInfo?: () => Promise<{
+    mode?: 'tailscale' | 'password';
+    sessions: number;
+    tailscaleUser?: string;
+  }>;
   changePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   logout?: (all?: boolean) => Promise<void>;
 };

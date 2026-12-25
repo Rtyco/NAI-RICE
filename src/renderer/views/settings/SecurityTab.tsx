@@ -4,6 +4,8 @@ import { appApi } from '../../desktop';
 import { run, toast } from '../../store';
 
 export function SecurityTab() {
+  const [mode, setMode] = useState<'tailscale' | 'password'>('password');
+  const [tailscaleUser, setTailscaleUser] = useState<string>();
   const [sessions, setSessions] = useState<number>();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -12,7 +14,11 @@ export function SecurityTab() {
   const loadSessions = useCallback(() => {
     void appApi()
       .authSessionInfo?.()
-      .then((info) => setSessions(info.sessions))
+      .then((info) => {
+        setMode(info.mode === 'tailscale' ? 'tailscale' : 'password');
+        setTailscaleUser(info.tailscaleUser);
+        setSessions(info.sessions);
+      })
       .catch(() => undefined);
   }, []);
 
@@ -33,6 +39,22 @@ export function SecurityTab() {
       loadSessions();
     });
   };
+
+  if (mode === 'tailscale') {
+    return (
+      <Card title="Tailscale 인증">
+        <div className="storage-line">
+          <span>
+            인증 계정 <b>{tailscaleUser ?? 'Tailscale 기기'}</b>
+          </span>
+        </div>
+        <p className="hint">
+          Tailscale 계정 인증으로 접속 중입니다. 추가 앱 비밀번호를 켜려면 PC 앱의 프로그램 설정 ›
+          모바일 · Docker에서 인증 방식을 변경하십시오.
+        </p>
+      </Card>
+    );
+  }
 
   return (
     <>
@@ -71,11 +93,11 @@ export function SecurityTab() {
             />
           </label>
           <label className="stack-field">
-            <span>새 비밀번호 (8자 이상)</span>
+            <span>새 비밀번호 (4자 이상)</span>
             <input
               type="password"
               autoComplete="new-password"
-              minLength={8}
+              minLength={4}
               required
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
@@ -86,7 +108,7 @@ export function SecurityTab() {
             <input
               type="password"
               autoComplete="new-password"
-              minLength={8}
+              minLength={4}
               required
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}

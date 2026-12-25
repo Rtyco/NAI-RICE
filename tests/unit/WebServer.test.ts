@@ -97,8 +97,11 @@ describe('WebHttpServer security & RPC', () => {
     }
   });
 
-  async function bootTestServer() {
-    const root = await makeTempDir('nai-web-');
+  async function bootTestServer(
+    overrides: Partial<Parameters<typeof createWebServer>[0]> = {},
+    existingRoot?: string,
+  ) {
+    const root = existingRoot ?? (await makeTempDir('nai-web-'));
     const workspaceDir = path.join(root, 'workspace');
     const stateDir = path.join(root, 'state');
     const rendererDir = path.join(root, 'renderer');
@@ -114,10 +117,11 @@ describe('WebHttpServer security & RPC', () => {
       secureCookie: false,
       trustProxy: false,
       version: '1.2.1-test',
+      ...overrides,
     });
     runningStops.push(server.stop);
     const baseUrl = `http://127.0.0.1:${server.httpServer.port}`;
-    return { baseUrl, workspaceDir, stateDir, server };
+    return { root, baseUrl, workspaceDir, stateDir, server };
   }
 
   function extractCookie(response: Response): string {
@@ -207,7 +211,97 @@ describe('WebHttpServer security & RPC', () => {
       body: JSON.stringify({ password: 'wrong-password' }),
     });
     expect(locked.status).toBe(429);
-    expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
+    const retryAfter = Number(locked.headers.get('retry-after'));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(10);
+  });
+
+  it('supports Tailscale-only auth with fail-closed header check and optional user allowlist', async () => {
+    const { baseUrl } = await bootTestServer({
+      trustProxy: true,
+      authMode: 'tailscale',
+      allowedTailscaleUser: 'owner@example.com',
+    });
+
+    // Without Tailscale header (e.g. Funnel or direct access), fails closed with 401.
+    const statusNoHeader = await fetch(`${baseUrl}/api/auth/status`);
+    expect(await statusNoHeader.json()).toEqual({
+      mode: 'tailscale',
+      initialized: true,
+      authenticated: false,
+    });
+    const rpcNoHeader = await fetch(`${baseUrl}/api/rpc/app:version`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: '{}',
+    });
+    expect(rpcNoHeader.status).toBe(401);
+
+    // Wrong Tailscale user is rejected.
+    const rpcWrongUser = await fetch(`${baseUrl}/api/rpc/app:version`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        'Tailscale-User-Login': 'other@example.com',
+      },
+      body: '{}',
+    });
+    expect(rpcWrongUser.status).toBe(401);
+
+    // Matching Tailscale user authenticates immediately without password login.
+    const statusOk = await fetch(`${baseUrl}/api/auth/status`, {
+      headers: { 'Tailscale-User-Login': 'OWNER@example.com' },
+    });
+    expect(await statusOk.json()).toEqual({
+      mode: 'tailscale',
+      initialized: true,
+      authenticated: true,
+      tailscaleUser: 'OWNER@example.com',
+    });
+    const rpcOk = await fetch(`${baseUrl}/api/rpc/app:version`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        'Tailscale-User-Login': 'owner@example.com',
+      },
+      body: '{}',
+    });
+    expect(rpcOk.status).toBe(200);
+  });
+
+  it('allows 4-char PIN, persists sessions across restart, and reacts immediately to auth.json removal', async () => {
+    const first = await bootTestServer();
+    const setupRes = await fetch(`${first.baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+      body: JSON.stringify({ password: '1234' }),
+    });
+    expect(setupRes.status).toBe(200);
+    const cookie = extractCookie(setupRes);
+    await first.server.stop();
+
+    // Restart server on the same stateDir: persisted session must remain valid.
+    const second = await bootTestServer({}, first.root);
+    const afterRestart = await fetch(`${second.baseUrl}/api/rpc/app:version`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-NAI-RICE-Client': '1',
+        Cookie: cookie,
+      },
+      body: '{}',
+    });
+    expect(afterRestart.status).toBe(200);
+
+    // Deleting auth.json (as done by PC app reset) immediately clears password & sessions.
+    await fs.rm(path.join(second.stateDir, 'auth.json'), { force: true });
+    const statusAfterReset = (await (
+      await fetch(`${second.baseUrl}/api/auth/status`, { headers: { Cookie: cookie } })
+    ).json()) as { initialized: boolean; authenticated: boolean };
+    expect(statusAfterReset.initialized).toBe(false);
+    expect(statusAfterReset.authenticated).toBe(false);
   });
 
   it('supports revision conflict detection, blocks raw import paths, and serves one-time downloads', async () => {

@@ -43,6 +43,8 @@ services:
       - NAI_RICE_WORKSPACE_DIR=/data/workspace
       - NAI_RICE_STATE_DIR=/data/state
       - NAI_RICE_RENDERER_DIR=/app/dist-renderer
+      - NAI_RICE_AUTH_MODE=${NAI_RICE_AUTH_MODE:-tailscale}
+      - NAI_RICE_TAILSCALE_USER=${NAI_RICE_TAILSCALE_USER:-}
     volumes:
       - ${WORKSPACE_DIR:-./docker-data/workspace}:/data/workspace
       - ${STATE_DIR:-./docker-data/state}:/data/state

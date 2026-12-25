@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DockerStatus, DockerWorkspaceMode } from '../../../shared/docker';
+import type { DockerAuthMode, DockerStatus, DockerWorkspaceMode } from '../../../shared/docker';
 import { Modal } from '../../components/Dialogs';
-import { openDialog } from '../../components/dialogStack';
+import { confirmDialog, openDialog } from '../../components/dialogStack';
 import { Icon } from '../../components/Icon';
 import { Card } from '../../components/ui';
 import { dockerApi } from '../../desktop';
@@ -92,6 +92,8 @@ export function DockerTab() {
   const [hostname, setHostname] = useState('nai-rice');
   const [authKey, setAuthKey] = useState('');
   const [clearAuthKey, setClearAuthKey] = useState(false);
+  const [authMode, setAuthMode] = useState<DockerAuthMode>('tailscale');
+  const [allowedTailscaleUser, setAllowedTailscaleUser] = useState('');
   const [extraArgs, setExtraArgs] = useState('');
   const [dirty, setDirty] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -103,6 +105,8 @@ export function DockerTab() {
     setWorkspaceMode(next.config.workspaceMode);
     setCustomWorkspaceDir(next.config.customWorkspaceDir);
     setHostname(next.config.hostname);
+    setAuthMode(next.config.authMode);
+    setAllowedTailscaleUser(next.config.allowedTailscaleUser);
     setExtraArgs(next.config.extraArgs);
     setAuthKey('');
     setClearAuthKey(false);
@@ -145,6 +149,8 @@ export function DockerTab() {
       customWorkspaceDir: workspaceMode === 'custom' ? customWorkspaceDir : undefined,
       hostname,
       authKey: clearAuthKey ? '' : authKey.trim() ? authKey.trim() : undefined,
+      authMode,
+      allowedTailscaleUser,
       extraArgs,
     });
     setStatus(next);
@@ -154,8 +160,29 @@ export function DockerTab() {
 
   const handleSave = () => {
     void run('Docker 설정을 저장하는 중', async () => {
-      await persistConfig();
-      toast('Docker 연결 설정을 저장했습니다.');
+      const next = await persistConfig();
+      toast(
+        next.running
+          ? 'Docker 연결 설정을 저장했습니다. 실행 중인 서버에 반영하려면 중지 후 다시 시작하십시오.'
+          : 'Docker 연결 설정을 저장했습니다.',
+      );
+    });
+  };
+
+  const handleResetWebPassword = () => {
+    void confirmDialog({
+      title: '웹 접속 비밀번호 초기화',
+      message:
+        '저장된 웹 접속 비밀번호와 로그인 세션을 초기화하시겠습니까? 다음 접속 시 새 비밀번호를 다시 설정할 수 있습니다.',
+      confirmLabel: '초기화',
+      danger: true,
+    }).then((ok) => {
+      if (!ok) return;
+      void run('웹 접속 비밀번호를 초기화하는 중', async () => {
+        const result = await dockerApi().dockerResetWebPassword();
+        setStatus(result.status);
+        toast(result.message);
+      });
     });
   };
 
@@ -483,6 +510,70 @@ export function DockerTab() {
             </div>
           </label>
         </div>
+
+        <div className="docker-section-label">웹 접속 인증</div>
+        <div className="docker-mode-group two" role="radiogroup" aria-label="웹 접속 인증 방식">
+          <label className={`docker-mode-option ${authMode === 'tailscale' ? 'active' : ''}`}>
+            <input
+              type="radio"
+              name="docker-auth-mode"
+              checked={authMode === 'tailscale'}
+              onChange={() => {
+                setAuthMode('tailscale');
+                setDirty(true);
+              }}
+            />
+            <span>
+              <b>Tailscale 인증만 사용</b>
+              <small>승인된 기기에서 비밀번호 없이 바로 접속</small>
+            </span>
+          </label>
+          <label className={`docker-mode-option ${authMode === 'password' ? 'active' : ''}`}>
+            <input
+              type="radio"
+              name="docker-auth-mode"
+              checked={authMode === 'password'}
+              onChange={() => {
+                setAuthMode('password');
+                setDirty(true);
+              }}
+            />
+            <span>
+              <b>Tailscale + 앱 비밀번호</b>
+              <small>4자 이상 비밀번호 추가 입력 (재시작 시 유지)</small>
+            </span>
+          </label>
+        </div>
+
+        {authMode === 'tailscale' && (
+          <label className="stack-field">
+            <span>허용 Tailscale 계정 이메일 (선택)</span>
+            <input
+              value={allowedTailscaleUser}
+              placeholder="비워 두면 내 Tailnet의 승인된 기기 모두 허용"
+              onChange={(event) => {
+                setAllowedTailscaleUser(event.target.value);
+                setDirty(true);
+              }}
+            />
+          </label>
+        )}
+
+        {(authMode === 'password' || status?.hasWebPassword) && (
+          <div className="storage-line docker-auth-row">
+            <span>
+              웹 접속 비밀번호 <b>{status?.hasWebPassword ? '설정됨' : '미설정'}</b>
+            </span>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy || !status?.hasWebPassword}
+              onClick={handleResetWebPassword}
+            >
+              비밀번호 초기화
+            </button>
+          </div>
+        )}
 
         <label className="stack-field">
           <span>추가 Tailscale 옵션 (선택)</span>

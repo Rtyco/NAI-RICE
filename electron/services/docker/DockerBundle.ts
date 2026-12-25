@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { DockerTailscaleState, DockerWorkspaceMode } from '../../../src/shared/docker';
+import type {
+  DockerAuthMode,
+  DockerTailscaleState,
+  DockerWorkspaceMode,
+} from '../../../src/shared/docker';
 
 const RUNTIME_DEP_NAMES = ['fflate', 'sharp', 'zod'] as const;
 
@@ -20,6 +24,8 @@ export type EnvRecord = {
   STATE_DIR: string;
   TS_HOSTNAME: string;
   TS_AUTHKEY: string;
+  NAI_RICE_AUTH_MODE: DockerAuthMode;
+  NAI_RICE_TAILSCALE_USER: string;
   TS_EXTRA_ARGS: string;
 };
 
@@ -94,11 +100,18 @@ function encodeEnvValue(value: string): string {
 }
 
 export function formatEnvFile(record: EnvRecord): string {
+  const authMode: DockerAuthMode =
+    record.NAI_RICE_AUTH_MODE === 'password' ? 'password' : 'tailscale';
   const entries: Array<[keyof EnvRecord, string]> = [
     ['WORKSPACE_DIR', validateSingleLine('작업 폴더 경로', record.WORKSPACE_DIR)],
     ['STATE_DIR', validateSingleLine('상태 폴더 경로', record.STATE_DIR)],
     ['TS_HOSTNAME', validateHostname(record.TS_HOSTNAME)],
     ['TS_AUTHKEY', validateSingleLine('Tailscale Auth Key', record.TS_AUTHKEY)],
+    ['NAI_RICE_AUTH_MODE', authMode],
+    [
+      'NAI_RICE_TAILSCALE_USER',
+      validateSingleLine('허용 Tailscale 계정', record.NAI_RICE_TAILSCALE_USER),
+    ],
     ['TS_EXTRA_ARGS', validateSingleLine('추가 옵션', record.TS_EXTRA_ARGS)],
   ];
   const lines = [
@@ -172,6 +185,8 @@ export function renderBundleComposeYml(): string {
     '      - NAI_RICE_WORKSPACE_DIR=/data/workspace',
     '      - NAI_RICE_STATE_DIR=/data/state',
     '      - NAI_RICE_RENDERER_DIR=/app/dist-renderer',
+    '      - NAI_RICE_AUTH_MODE=${NAI_RICE_AUTH_MODE:-tailscale}',
+    '      - NAI_RICE_TAILSCALE_USER=${NAI_RICE_TAILSCALE_USER:-}',
     '    volumes:',
     '      - ${WORKSPACE_DIR:-./workspace}:/data/workspace',
     '      - ${STATE_DIR:-./state}:/data/state',

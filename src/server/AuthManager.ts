@@ -3,12 +3,17 @@ import { chmodSync, existsSync, promises as fs, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { atomicWrite } from '../../electron/services/fsUtils';
 
-const MIN_PASSWORD_LENGTH = 8;
+export type WebAuthMode = 'tailscale' | 'password';
+
+const MIN_PASSWORD_LENGTH = 4;
 const SCRYPT_KEY_BYTES = 64;
 const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_MS = 5 * 60 * 1000;
+const FAIL_WINDOW_MS = 15 * 60 * 1000;
+// 5회 연속 실패 시 짧은 점진적 대기(10초 → 30초 → 60초)로 자동화 공격만 차단한다.
+const LOCKOUT_STEPS_MS = [10_000, 30_000, 60_000] as const;
 const SESSION_SLIDING_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TOUCH_PERSIST_MS = 60 * 60 * 1000;
 const MAX_ACTIVE_SESSIONS = 32;
 
 type StoredAuth = {
@@ -21,19 +26,29 @@ type SessionRecord = {
   id: string;
   createdAt: number;
   lastSeenAt: number;
+  persistedSeenAt?: number;
 };
 
 export type AuthStatus = {
+  mode: WebAuthMode;
   initialized: boolean;
   authenticated: boolean;
+  tailscaleUser?: string;
   lockedUntil?: string;
   sessions?: number;
 };
+
+export type LoginResult =
+  | { ok: true; sid: string; cookie: string }
+  | { ok: false; locked: true; retryAfterSec: number }
+  | { ok: false; locked: false; remainingAttempts: number };
 
 export type AuthManagerOptions = {
   stateDir: string;
   passwordFile?: string;
   secureCookie?: boolean;
+  authMode?: WebAuthMode;
+  allowedTailscaleUser?: string;
 };
 
 function hashPassword(password: string, saltHex: string): Buffer {
@@ -66,30 +81,45 @@ export function parseCookieHeader(header: string | undefined): Record<string, st
 
 export class AuthManager {
   private readonly filePath: string;
+  private readonly sessionsPath: string;
   private readonly secureCookie: boolean;
+  readonly mode: WebAuthMode;
+  private readonly allowedTailscaleUser?: string;
   readonly cookieName: string;
   private stored?: StoredAuth;
+  private loadedFromFile = false;
   private readonly sessions = new Map<string, SessionRecord>();
   private failedAttempts = 0;
+  private lastFailedAt = 0;
+  private lockStage = 0;
   private lockedUntil = 0;
 
   constructor(options: AuthManagerOptions) {
     this.filePath = path.join(options.stateDir, 'auth.json');
+    this.sessionsPath = path.join(options.stateDir, 'sessions.json');
     this.secureCookie = options.secureCookie ?? true;
+    this.mode = options.authMode ?? 'password';
+    this.allowedTailscaleUser = options.allowedTailscaleUser?.trim().toLowerCase() || undefined;
     this.cookieName = this.secureCookie ? '__Host-nairice_sid' : 'nairice_sid';
     this.loadSync(options.passwordFile);
   }
 
   private loadSync(passwordFile?: string): void {
     if (existsSync(this.filePath)) {
-      const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<StoredAuth>;
-      if (typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
-        this.stored = {
-          salt: parsed.salt,
-          hash: parsed.hash,
-          updatedAt: parsed.updatedAt ?? new Date().toISOString(),
-        };
-        return;
+      try {
+        const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<StoredAuth>;
+        if (typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
+          this.stored = {
+            salt: parsed.salt,
+            hash: parsed.hash,
+            updatedAt: parsed.updatedAt ?? new Date().toISOString(),
+          };
+          this.loadedFromFile = true;
+          this.loadSessionsSync();
+          return;
+        }
+      } catch {
+        // Ignore malformed auth.json so initial setup can recover.
       }
     }
     if (passwordFile && existsSync(passwordFile)) {
@@ -97,25 +127,86 @@ export class AuthManager {
       const salt = randomBytes(16).toString('hex');
       const hash = hashPassword(initial, salt).toString('hex');
       this.stored = { salt, hash, updatedAt: new Date().toISOString() };
+      this.loadSessionsSync();
     }
   }
 
+  private loadSessionsSync(): void {
+    if (!existsSync(this.sessionsPath)) return;
+    try {
+      const parsed = JSON.parse(readFileSync(this.sessionsPath, 'utf8')) as unknown;
+      if (!Array.isArray(parsed)) return;
+      const now = Date.now();
+      for (const item of parsed) {
+        if (!item || typeof item !== 'object') continue;
+        const record = item as Partial<SessionRecord>;
+        if (
+          typeof record.id === 'string' &&
+          record.id.length >= 32 &&
+          typeof record.createdAt === 'number' &&
+          typeof record.lastSeenAt === 'number'
+        ) {
+          this.sessions.set(record.id, {
+            id: record.id,
+            createdAt: record.createdAt,
+            lastSeenAt: record.lastSeenAt,
+            persistedSeenAt: record.lastSeenAt,
+          });
+        }
+      }
+      this.pruneSessions(now);
+    } catch {
+      // Corrupt session store is safely discarded.
+    }
+  }
+
+  /** PC 앱에서 auth.json을 지워 비밀번호를 초기화하면 Docker 재시작 없이도 즉시 반영한다. */
+  private syncExternalReset(): void {
+    if (!this.loadedFromFile || existsSync(this.filePath)) return;
+    this.stored = undefined;
+    this.loadedFromFile = false;
+    this.sessions.clear();
+    this.failedAttempts = 0;
+    this.lastFailedAt = 0;
+    this.lockStage = 0;
+    this.lockedUntil = 0;
+    void fs.rm(this.sessionsPath, { force: true }).catch(() => undefined);
+  }
+
   isInitialized(): boolean {
+    this.syncExternalReset();
     return Boolean(this.stored);
   }
 
-  private pruneSessions(now = Date.now()): void {
+  authenticateTailscaleHeader(
+    userLogin: string | undefined,
+    fromLoopback: boolean,
+  ): string | undefined {
+    if (this.mode !== 'tailscale' || !fromLoopback) return undefined;
+    const normalized = userLogin?.trim();
+    if (!normalized) return undefined;
+    if (this.allowedTailscaleUser && normalized.toLowerCase() !== this.allowedTailscaleUser) {
+      return undefined;
+    }
+    return normalized;
+  }
+
+  private pruneSessions(now = Date.now()): boolean {
+    let removed = false;
     for (const [id, session] of this.sessions) {
       if (
         now - session.lastSeenAt > SESSION_SLIDING_MS ||
         now - session.createdAt > SESSION_MAX_MS
       ) {
         this.sessions.delete(id);
+        removed = true;
       }
     }
+    return removed;
   }
 
   sessionCount(): number {
+    this.syncExternalReset();
     this.pruneSessions();
     return this.sessions.size;
   }
@@ -126,21 +217,39 @@ export class AuthManager {
   }
 
   validateSession(cookieHeader: string | undefined): string | undefined {
+    this.syncExternalReset();
     if (!this.stored) return undefined;
     const sid = this.getSessionIdFromCookie(cookieHeader);
     if (!sid) return undefined;
     const now = Date.now();
-    this.pruneSessions(now);
+    const pruned = this.pruneSessions(now);
     const session = this.sessions.get(sid);
-    if (!session) return undefined;
+    if (!session) {
+      if (pruned) void this.persistSessions();
+      return undefined;
+    }
     session.lastSeenAt = now;
+    if (pruned || now - (session.persistedSeenAt ?? 0) >= SESSION_TOUCH_PERSIST_MS) {
+      session.persistedSeenAt = now;
+      void this.persistSessions();
+    }
     return sid;
   }
 
-  status(cookieHeader: string | undefined): AuthStatus {
+  status(cookieHeader: string | undefined, tailscaleUser?: string): AuthStatus {
+    this.syncExternalReset();
+    if (this.mode === 'tailscale') {
+      return {
+        mode: 'tailscale',
+        initialized: true,
+        authenticated: Boolean(tailscaleUser),
+        ...(tailscaleUser ? { tailscaleUser } : {}),
+      };
+    }
     const now = Date.now();
     const sid = this.validateSession(cookieHeader);
     return {
+      mode: 'password',
       initialized: this.isInitialized(),
       authenticated: Boolean(sid),
       ...(this.lockedUntil > now ? { lockedUntil: new Date(this.lockedUntil).toISOString() } : {}),
@@ -182,6 +291,26 @@ export class AuthManager {
       // Windows NTFS ignores POSIX chmod.
     }
     this.stored = stored;
+    this.loadedFromFile = true;
+  }
+
+  private async persistSessions(): Promise<void> {
+    try {
+      await fs.mkdir(path.dirname(this.sessionsPath), { recursive: true, mode: 0o700 });
+      const rows = [...this.sessions.values()].map(({ id, createdAt, lastSeenAt }) => ({
+        id,
+        createdAt,
+        lastSeenAt,
+      }));
+      await atomicWrite(this.sessionsPath, `${JSON.stringify(rows, null, 2)}\n`);
+      try {
+        chmodSync(this.sessionsPath, 0o600);
+      } catch {
+        // Windows NTFS ignores POSIX chmod.
+      }
+    } catch {
+      // Session persistence failure is non-fatal; in-memory sessions still work.
+    }
   }
 
   private createSession(): string {
@@ -200,11 +329,12 @@ export class AuthManager {
     }
     const sid = randomBytes(32).toString('base64url');
     const now = Date.now();
-    this.sessions.set(sid, { id: sid, createdAt: now, lastSeenAt: now });
+    this.sessions.set(sid, { id: sid, createdAt: now, lastSeenAt: now, persistedSeenAt: now });
     return sid;
   }
 
   async setup(password: string): Promise<{ sid: string; cookie: string }> {
+    this.syncExternalReset();
     if (this.stored) {
       throw new Error('이미 비밀번호가 설정되어 있습니다.');
     }
@@ -213,31 +343,48 @@ export class AuthManager {
     const hash = hashPassword(valid, salt).toString('hex');
     await this.persistAuth({ salt, hash, updatedAt: new Date().toISOString() });
     const sid = this.createSession();
+    await this.persistSessions();
     return { sid, cookie: this.formatSetCookie(sid) };
   }
 
-  login(
-    password: string,
-  ): { sid: string; cookie: string } | { locked: true; retryAfterSec: number } | null {
+  async login(password: string): Promise<LoginResult> {
+    this.syncExternalReset();
     if (!this.stored) throw new Error('먼저 접속 비밀번호를 설정하십시오.');
     const now = Date.now();
     if (this.lockedUntil > now) {
-      return { locked: true, retryAfterSec: Math.ceil((this.lockedUntil - now) / 1000) };
+      return { ok: false, locked: true, retryAfterSec: Math.ceil((this.lockedUntil - now) / 1000) };
     }
     if (!this.verifyPassword(password)) {
+      if (this.lastFailedAt && now - this.lastFailedAt > FAIL_WINDOW_MS) {
+        this.failedAttempts = 0;
+        this.lockStage = 0;
+      }
+      this.lastFailedAt = now;
       this.failedAttempts += 1;
       if (this.failedAttempts >= MAX_FAILED_ATTEMPTS) {
-        this.lockedUntil = now + LOCKOUT_MS;
+        const waitMs =
+          LOCKOUT_STEPS_MS[Math.min(this.lockStage, LOCKOUT_STEPS_MS.length - 1)] ?? 60_000;
+        this.lockStage = Math.min(this.lockStage + 1, LOCKOUT_STEPS_MS.length - 1);
+        this.lockedUntil = now + waitMs;
         this.failedAttempts = 0;
-        console.warn('[auth] 연속 로그인 실패로 5분간 로그인을 잠급니다.');
-        return { locked: true, retryAfterSec: Math.ceil(LOCKOUT_MS / 1000) };
+        console.warn(
+          `[auth] 연속 로그인 실패로 ${Math.ceil(waitMs / 1000)}초간 로그인을 대기합니다.`,
+        );
+        return { ok: false, locked: true, retryAfterSec: Math.ceil(waitMs / 1000) };
       }
-      return null;
+      return {
+        ok: false,
+        locked: false,
+        remainingAttempts: MAX_FAILED_ATTEMPTS - this.failedAttempts,
+      };
     }
     this.failedAttempts = 0;
+    this.lastFailedAt = 0;
+    this.lockStage = 0;
     this.lockedUntil = 0;
     const sid = this.createSession();
-    return { sid, cookie: this.formatSetCookie(sid) };
+    await this.persistSessions();
+    return { ok: true, sid, cookie: this.formatSetCookie(sid) };
   }
 
   async changePassword(
@@ -245,6 +392,7 @@ export class AuthManager {
     newPassword: string,
     keepSid?: string,
   ): Promise<void> {
+    this.syncExternalReset();
     if (!this.stored) throw new Error('비밀번호가 설정되어 있지 않습니다.');
     if (!this.verifyPassword(currentPassword)) {
       throw new Error('현재 비밀번호가 올바르지 않습니다.');
@@ -256,14 +404,16 @@ export class AuthManager {
     for (const id of [...this.sessions.keys()]) {
       if (id !== keepSid) this.sessions.delete(id);
     }
+    await this.persistSessions();
   }
 
-  logout(sid?: string, all = false): string {
+  async logout(sid?: string, all = false): Promise<string> {
     if (all) {
       this.sessions.clear();
     } else if (sid) {
       this.sessions.delete(sid);
     }
+    await this.persistSessions();
     return this.formatClearCookie();
   }
 }

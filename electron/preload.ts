@@ -227,6 +227,7 @@ const api: DesktopApi = {
   dockerStart: (options) => ipcRenderer.invoke('docker:start', options),
   dockerStop: () => ipcRenderer.invoke('docker:stop'),
   dockerRebuild: (options) => ipcRenderer.invoke('docker:rebuild', options),
+  dockerResetWebPassword: () => ipcRenderer.invoke('docker:reset-web-password'),
   dockerOpenFolder: () => ipcRenderer.invoke('docker:open-folder'),
   dockerOpenUrl: (url) => ipcRenderer.invoke('docker:open-url', url),
   dockerExportShortcuts: (target) => ipcRenderer.invoke('docker:export-shortcuts', target),

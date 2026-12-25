@@ -252,6 +252,7 @@ function createPreviewApi(): DesktopApi {
     dockerStart: unsupported,
     dockerStop: unsupported,
     dockerRebuild: unsupported,
+    dockerResetWebPassword: unsupported,
     dockerOpenFolder: unsupported,
     dockerOpenUrl: unsupported,
     dockerExportShortcuts: unsupported,

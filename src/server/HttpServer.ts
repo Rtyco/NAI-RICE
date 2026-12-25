@@ -152,6 +152,10 @@ function firstHeaderValue(value: string | string[] | undefined): string {
   return raw.split(',')[0]?.trim() ?? '';
 }
 
+function isLoopbackAddress(address: string | undefined): boolean {
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
 function asObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return value as Record<string, unknown>;
@@ -258,7 +262,24 @@ export class WebHttpServer {
     }
   }
 
+  private resolveTailscaleUser(req: IncomingMessage): string | undefined {
+    if (!this.options.trustProxy) return undefined;
+    const header = firstHeaderValue(req.headers['tailscale-user-login']);
+    return this.options.services.auth.authenticateTailscaleHeader(
+      header,
+      isLoopbackAddress(req.socket.remoteAddress),
+    );
+  }
+
   private requireAuth(req: IncomingMessage): string {
+    const tailscaleUser = this.resolveTailscaleUser(req);
+    if (tailscaleUser) return `tailscale:${tailscaleUser}`;
+    if (this.options.services.auth.mode === 'tailscale') {
+      throw new HttpError(
+        401,
+        'Tailscale 인증 정보를 확인할 수 없습니다. Tailscale HTTPS 주소로 접속하십시오.',
+      );
+    }
     const sid = this.options.services.auth.validateSession(req.headers.cookie);
     if (!sid) throw new HttpError(401, '로그인이 필요합니다.');
     return sid;
@@ -315,11 +336,14 @@ export class WebHttpServer {
     const { auth, library, exporter, tokenizers, transfers } = this.options.services;
 
     if (pathname === '/api/auth/status' && method === 'GET') {
-      sendJson(res, 200, auth.status(req.headers.cookie));
+      sendJson(res, 200, auth.status(req.headers.cookie, this.resolveTailscaleUser(req)));
       return;
     }
 
     if (pathname === '/api/auth/setup' && method === 'POST') {
+      if (auth.mode === 'tailscale') {
+        throw new HttpError(400, 'Tailscale 단독 인증 모드에서는 비밀번호를 설정하지 않습니다.');
+      }
       const body = asObject(await readJsonBody(req, 4096));
       if (typeof body.password !== 'string') throw new HttpError(400, '비밀번호를 입력하십시오.');
       const { cookie } = await auth.setup(body.password);
@@ -328,10 +352,16 @@ export class WebHttpServer {
     }
 
     if (pathname === '/api/auth/login' && method === 'POST') {
+      if (auth.mode === 'tailscale') {
+        throw new HttpError(
+          400,
+          'Tailscale 단독 인증 모드에서는 비밀번호 로그인을 사용하지 않습니다.',
+        );
+      }
       const body = asObject(await readJsonBody(req, 4096));
       if (typeof body.password !== 'string') throw new HttpError(400, '비밀번호를 입력하십시오.');
-      const result = auth.login(body.password);
-      if (result && 'locked' in result) {
+      const result = await auth.login(body.password);
+      if (!result.ok && result.locked) {
         sendJson(
           res,
           429,
@@ -342,8 +372,10 @@ export class WebHttpServer {
         );
         return;
       }
-      if (!result) {
-        sendJson(res, 401, { error: '비밀번호가 올바르지 않습니다.' });
+      if (!result.ok) {
+        sendJson(res, 401, {
+          error: `비밀번호가 올바르지 않습니다. (남은 시도 ${result.remainingAttempts}회)`,
+        });
         return;
       }
       sendJson(res, 200, { ok: true }, { 'Set-Cookie': result.cookie });
@@ -354,7 +386,7 @@ export class WebHttpServer {
       const sid = auth.validateSession(req.headers.cookie);
       const body = asObject(await readJsonBody(req, 4096));
       const all = body.all === true;
-      const cookie = auth.logout(sid, all);
+      const cookie = await auth.logout(sid, all);
       if (all) this.disconnectSessions();
       else if (sid) {
         for (const client of [...this.sseClients]) {
@@ -372,11 +404,19 @@ export class WebHttpServer {
     const sid = this.requireAuth(req);
 
     if (pathname === '/api/auth/sessions' && method === 'GET') {
-      sendJson(res, 200, { sessions: auth.sessionCount() });
+      const tailscaleUser = this.resolveTailscaleUser(req);
+      sendJson(res, 200, {
+        mode: auth.mode,
+        sessions: auth.sessionCount(),
+        ...(tailscaleUser ? { tailscaleUser } : {}),
+      });
       return;
     }
 
     if (pathname === '/api/auth/password' && method === 'POST') {
+      if (auth.mode === 'tailscale') {
+        throw new HttpError(400, 'Tailscale 단독 인증 모드에서는 비밀번호를 사용하지 않습니다.');
+      }
       const body = asObject(await readJsonBody(req, 4096));
       if (typeof body.currentPassword !== 'string' || typeof body.newPassword !== 'string') {
         throw new HttpError(400, '현재 비밀번호와 새 비밀번호를 입력하십시오.');
