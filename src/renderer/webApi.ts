@@ -141,7 +141,15 @@ function mediaPath(owner: MediaOwner, relative: string): string {
   return `/api/media/${segments.map(encodeURIComponent).join('/')}`;
 }
 
-export function createWebApi(options: { onUnauthorized?: () => void } = {}): DesktopApi {
+export function createWebApi(
+  options: {
+    onUnauthorized?: () => void;
+    authMode?: 'tailscale' | 'password' | 'proxy';
+  } = {},
+): DesktopApi {
+  const capabilities: AppCapabilities = options.authMode
+    ? { ...WEB_CAPABILITIES, authMode: options.authMode }
+    : WEB_CAPABILITIES;
   const clientId =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -506,7 +514,7 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     movedWorkspace: async () => null,
     finishWorkspaceMove: async () => undefined,
 
-    capabilities: () => WEB_CAPABILITIES,
+    capabilities: () => capabilities,
     appVersion: () => rpc<string>('app:version'),
     checkForUpdate: () => rpc<UpdateCheckResult>('app:check-update'),
     loadTokenizer: async (name) => {
@@ -607,6 +615,15 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     risuListCards: async () => [],
     risuSelectCard: () => unsupported('Risu 카드 편집기'),
     risuDeleteCard: () => unsupported('Risu 카드 편집기'),
+    risuRenameCard: () => unsupported('Risu 카드 편집기'),
+    risuDuplicateCard: () => unsupported('Risu 카드 편집기'),
+    risuReorderCards: () => unsupported('Risu 카드 편집기'),
+    risuSetCardsFolder: () => unsupported('Risu 카드 편집기'),
+    risuGroupCardsIntoFolder: () => unsupported('Risu 카드 편집기'),
+    risuMoveCardsIntoFolder: () => unsupported('Risu 카드 편집기'),
+    risuRenameCardFolder: () => unsupported('Risu 카드 편집기'),
+    risuUngroupCardFolder: () => unsupported('Risu 카드 편집기'),
+    risuRestoreCardLayout: () => unsupported('Risu 카드 편집기'),
     risuOpenDialog: () => unsupported('Risu 카드 편집기'),
     risuOpenPath: () => unsupported('Risu 카드 편집기'),
     risuOpenBytes: () => unsupported('Risu 카드 편집기'),

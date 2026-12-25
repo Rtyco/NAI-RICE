@@ -16,9 +16,14 @@ export const FOCUS_PARTS: Record<FocusLevel, FocusPart[]> = {
   all: ['sidebar', 'leftPanel', 'history', 'topBar', 'sidePanel', 'queueBar'],
 };
 
-type StagePanel = 'sidebarStage' | 'libraryListStage' | 'promptPanelStage' | 'risuListStage';
+type StagePanel =
+  'sidebarStage' | 'libraryListStage' | 'risuListStage' | 'mcpToolsStage' | 'promptPanelStage';
 type FoldPanel =
-  'filmstripCollapsed' | 'historyCollapsed' | 'sidePanelCollapsed' | 'topBarCollapsed';
+  | 'filmstripCollapsed'
+  | 'historyCollapsed'
+  | 'sidePanelCollapsed'
+  | 'topBarCollapsed'
+  | 'risuLoreCollapsed';
 
 /** 저장 키는 예전 접기 키 그대로다. 예전 '1'(접힘)은 지금의 아이콘만이다. */
 const STAGES: Record<
@@ -29,6 +34,7 @@ const STAGES: Record<
   // 목록의 아이콘만 남은 모양은 단계가 아니라 폭이다(panelWidths).
   libraryListStage: { key: 'library-list-collapsed', order: ['open', 'hidden'], part: 'leftPanel' },
   risuListStage: { key: 'risu-list-collapsed', order: ['open', 'hidden'], part: 'leftPanel' },
+  mcpToolsStage: { key: 'mcp-tools-collapsed', order: ['open', 'hidden'], part: 'leftPanel' },
   promptPanelStage: {
     key: 'prompt-panel-collapsed',
     order: ['open', 'hidden'],
@@ -42,6 +48,7 @@ const FOLDS: Record<FoldPanel, { key: string; part?: FocusPart }> = {
   historyCollapsed: { key: 'history-collapsed', part: 'history' },
   sidePanelCollapsed: { key: 'side-panel-collapsed', part: 'sidePanel' },
   topBarCollapsed: { key: 'top-bar-collapsed', part: 'topBar' },
+  risuLoreCollapsed: { key: 'risu-lore-collapsed' },
 };
 
 export type LayoutState = {
@@ -50,12 +57,14 @@ export type LayoutState = {
   sidebarStage: PanelStage;
   libraryListStage: PanelStage;
   risuListStage: PanelStage;
+  mcpToolsStage: PanelStage;
   promptPanelStage: PanelStage;
   filmstripCollapsed: boolean;
   historyCollapsed: boolean;
   sidePanelCollapsed: boolean;
   /** 설정 칩 줄과 씬 이동 줄 */
   topBarCollapsed: boolean;
+  risuLoreCollapsed: boolean;
   /** 집중 모드가 덮어 숨긴 곳. 저장하지 않는다. */
   focusHidden: FocusPart[];
   /** 창이 좁아 덮어 접은 곳(`widthFolds`). 저장하지 않고, 다시 열면 그곳만 빠진다. */
@@ -131,11 +140,13 @@ export const useLayout = create<LayoutState>(() => ({
   sidebarStage: readStage('sidebarStage'),
   libraryListStage: readStage('libraryListStage'),
   risuListStage: readStage('risuListStage'),
+  mcpToolsStage: readStage('mcpToolsStage'),
   promptPanelStage: readStage('promptPanelStage'),
   filmstripCollapsed: readFold('filmstripCollapsed'),
   historyCollapsed: readFold('historyCollapsed'),
   sidePanelCollapsed: readFold('sidePanelCollapsed'),
   topBarCollapsed: readFold('topBarCollapsed'),
+  risuLoreCollapsed: readFold('risuLoreCollapsed'),
   focusHidden: [],
   widthHidden: [],
   widthClass: 'wide',
@@ -172,10 +183,12 @@ const unfolded = (state: LayoutState, panel: FoldPanel) =>
 export const sidebarStageOf = (state: LayoutState) => shownStage(state, 'sidebarStage');
 export const libraryListStageOf = (state: LayoutState) => shownStage(state, 'libraryListStage');
 export const risuListStageOf = (state: LayoutState) => shownStage(state, 'risuListStage');
+export const mcpToolsStageOf = (state: LayoutState) => shownStage(state, 'mcpToolsStage');
 export const promptPanelStageOf = (state: LayoutState) => shownStage(state, 'promptPanelStage');
 export const historyShownOf = (state: LayoutState) => unfolded(state, 'historyCollapsed');
 export const sidePanelShownOf = (state: LayoutState) => unfolded(state, 'sidePanelCollapsed');
 export const topBarShownOf = (state: LayoutState) => unfolded(state, 'topBarCollapsed');
+export const risuLoreShownOf = (state: LayoutState) => unfolded(state, 'risuLoreCollapsed');
 export const queueBarShownOf = (state: LayoutState) => !forcedHidden(state, 'queueBar');
 export const focusingOf = (state: LayoutState) => state.focusHidden.length > 0;
 export const workspaceModeOf = (state: LayoutState) => state.workspaceMode;
@@ -280,6 +293,14 @@ export function cycleRisuList(): void {
   cycleStage('risuListStage');
 }
 
+export function cycleMcpTools(): void {
+  cycleStage('mcpToolsStage');
+}
+
+export function toggleRisuLore(): void {
+  toggleFold('risuLoreCollapsed');
+}
+
 export function cyclePromptPanel(): void {
   cycleStage('promptPanelStage');
 }
@@ -353,11 +374,13 @@ export function resetLayout(): void {
     sidebarStage: 'open',
     libraryListStage: 'open',
     risuListStage: 'open',
+    mcpToolsStage: 'open',
     promptPanelStage: 'open',
     filmstripCollapsed: false,
     historyCollapsed: false,
     sidePanelCollapsed: false,
     topBarCollapsed: false,
+    risuLoreCollapsed: false,
     focusHidden: [],
     peek: undefined,
     peekPinned: false,

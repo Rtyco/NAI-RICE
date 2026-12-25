@@ -4,6 +4,8 @@ export type ListMenuActions = {
   open: () => void;
   /** 작업만 */
   batchGenerate?: () => void;
+  /** 열기 바로 아래 추가 동작(예: 에이전트에 첨부) */
+  extraTop?: Array<{ label: string; accessKey: string; onSelect: () => void }>;
   /** 없으면 이름 바꾸기를 막는다(사이드바를 접었을 때). */
   rename?: () => void;
   duplicate: () => void;
@@ -41,6 +43,7 @@ export function listMenu(actions: ListMenuActions): MenuItem[] {
           },
         ]
       : []),
+    ...(actions.extraTop ?? []),
     {
       label: '이름 바꾸기',
       accessKey: 'M',

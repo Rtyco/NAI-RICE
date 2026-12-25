@@ -4,6 +4,7 @@ import {
   hasSidePanel,
   historyShownOf,
   libraryListStageOf,
+  mcpToolsStageOf,
   promptPanelStageOf,
   risuListStageOf,
   setPanelCompact,
@@ -54,6 +55,22 @@ export const PANELS = {
     max: 440,
     side: 'left',
     compact: 60,
+  },
+  'risu-lore': {
+    variable: '--risu-lore-width',
+    column: '--risu-lore-column',
+    initial: 240,
+    min: 190,
+    max: 420,
+    side: 'left',
+  },
+  'mcp-tools': {
+    variable: '--mcp-tools-width',
+    column: '--mcp-tools-column',
+    initial: 280,
+    min: 220,
+    max: 460,
+    side: 'left',
   },
   'prompt-panel': {
     variable: '--prompt-panel-width',
@@ -135,6 +152,8 @@ const YIELD_ORDER: PanelId[] = [
   'ai-agent',
   'library-list',
   'risu-list',
+  'risu-lore',
+  'mcp-tools',
   'prompt-panel',
   'side-panel',
 ];
@@ -178,6 +197,7 @@ function shownPanels(): ShownPanels {
   if (layout.agentDrawerOpen) panels.push('ai-agent');
   if (layout.workspaceMode === 'mcp') {
     const tab = useMcpStore.getState().activeTab;
+    if (tab === 'tools' && mcpToolsStageOf(layout) === 'open') panels.push('mcp-tools');
     if (tab === 'risu' && risuListStageOf(layout) === 'open') panels.push('risu-list');
     if (tab === 'console' && historyShownOf(layout)) panels.push('mcp-activity');
     return { panels, fixed: sidebar === 'icons' ? 60 : 0 };

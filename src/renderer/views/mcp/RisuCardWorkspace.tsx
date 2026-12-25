@@ -1,23 +1,19 @@
-import { useEffect, useMemo, useState, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import type { RisuCardListItem } from '../../../core/risu/types';
-import { showContextMenu } from '../../components/contextMenuStore';
 import { confirmDialog } from '../../components/dialogStack';
 import { Icon } from '../../components/Icon';
 import { PanelResizer } from '../../components/PanelResizer';
 import { Menu } from '../../components/ui';
 import { cycleRisuList, risuListStageOf, stageTitle, useLayout } from '../../layout';
 import {
-  attachOpenRisuCardToAgent,
   createNewRisuCard,
   createRisuCardFromCharacter,
   createRisuCardFromFolder,
   deleteRisuCard,
   deleteRisuCards,
   ensureRisuThumb,
-  exportRisuCard,
   openRisuCardFromDialog,
   openRisuCardFromFile,
-  selectRisuCard,
   useRisuStore,
 } from '../../risuStore';
 import { useStore } from '../../store';
@@ -109,61 +105,6 @@ export function RisuCardWorkspace() {
     else void deleteRisuCards(targets.map((item) => item.id));
   };
 
-  const openCardMenu = (
-    event: MouseEvent,
-    card: RisuCardListItem,
-    pickedCards: RisuCardListItem[],
-  ) => {
-    const multi = pickedCards.length > 1;
-    showContextMenu(event, [
-      {
-        label: '열기',
-        accessKey: 'O',
-        onSelect: () => void selectRisuCard(card.id),
-      },
-      {
-        label: '에이전트에 첨부',
-        accessKey: 'A',
-        onSelect: () =>
-          void selectRisuCard(card.id).then((ok) => {
-            if (ok) void attachOpenRisuCardToAgent();
-          }),
-      },
-      'divider',
-      {
-        label: 'CHARX 저장',
-        accessKey: 'X',
-        onSelect: () =>
-          void selectRisuCard(card.id).then((ok) => {
-            if (ok) void exportRisuCard('charx');
-          }),
-      },
-      {
-        label: 'PNG 저장',
-        accessKey: 'P',
-        onSelect: () =>
-          void selectRisuCard(card.id).then((ok) => {
-            if (ok) void exportRisuCard('png');
-          }),
-      },
-      {
-        label: 'JSON 저장',
-        accessKey: 'J',
-        onSelect: () =>
-          void selectRisuCard(card.id).then((ok) => {
-            if (ok) void exportRisuCard('json');
-          }),
-      },
-      'divider',
-      {
-        label: multi ? `선택한 ${pickedCards.length}개 제거` : '목록에서 제거',
-        accessKey: 'D',
-        danger: true,
-        onSelect: () => void confirmDeleteCards(multi ? pickedCards : [card]),
-      },
-    ]);
-  };
-
   useEffect(() => {
     if (summary?.portraitAssetId) void ensureRisuThumb(summary.portraitAssetId);
   }, [summary?.portraitAssetId]);
@@ -205,8 +146,8 @@ export function RisuCardWorkspace() {
           busy={busy}
           library={library}
           sheetMenuItems={sheetMenuItems}
+          ownsBulkShortcuts={subTab === 'basic'}
           onDeleteCards={(targets) => void confirmDeleteCards(targets)}
-          onOpenCardMenu={openCardMenu}
         />
         {listStage === 'open' && <PanelResizer panel="risu-list" />}
 

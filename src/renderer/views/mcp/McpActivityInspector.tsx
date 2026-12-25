@@ -16,7 +16,13 @@ function copyText(text: string, label: string): void {
   void navigator.clipboard.writeText(text).then(() => toast(`${label}을(를) 복사했습니다.`));
 }
 
-export function McpActivityInspector({ entry }: { entry: McpActivityEntry }) {
+export function McpActivityInspector({
+  entry,
+  onClose,
+}: {
+  entry: McpActivityEntry;
+  onClose?: () => void;
+}) {
   const [tab, setTab] = useState<InspectorTab>('summary');
   const queue = useStore((state) => state.queue);
   const project = useStore((state) =>
@@ -71,6 +77,17 @@ export function McpActivityInspector({ entry }: { entry: McpActivityEntry }) {
         <small className="mcp-inspector-meta">
           {formatMcpClock(entry.timestamp)} · {entry.durationMs}ms
         </small>
+        {onClose && (
+          <button
+            type="button"
+            className="icon-button"
+            title="호출 인스펙터 닫기 (F8)"
+            aria-label="호출 인스펙터 닫기"
+            onClick={onClose}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        )}
       </div>
 
       <div className="mcp-inspector-actions">

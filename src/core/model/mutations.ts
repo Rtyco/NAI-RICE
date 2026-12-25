@@ -67,7 +67,7 @@ export function moveItem<K extends Collection>(
 }
 
 /** 옮기는 항목끼리는 원래 순서를 지킨다. 끌어 온 항목이 대상보다 위였으면 대상 뒤, 아래였으면 앞. 옮길 수 없으면 undefined. */
-function moveNextToTarget<T extends { id: string }>(
+export function moveNextToTarget<T extends { id: string }>(
   list: T[],
   ids: string[],
   grabbedId: string,

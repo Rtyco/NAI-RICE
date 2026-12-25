@@ -4,6 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import type { RisuCardAttachment } from '../../src/core/ai/types';
 import type { ExportFormat, ExportProcessing } from '../../src/core/domain/types';
+import { uniqueName } from '../../src/core/model/mutations';
 import { sanitizeFilenameStem } from '../../src/core/output/OutputFilename';
 import {
   createBlankCardJson,
@@ -148,12 +149,21 @@ export class RisuWorkspace {
     this.sessions.set(next.sessionId, next);
   }
 
-  private syncIndexAndPersist(session?: ActiveRisuSession, immediate = false): void {
+  private syncIndexAndPersist(
+    session?: ActiveRisuSession,
+    immediate = false,
+    insertOptions?: { afterId?: string; folder?: string },
+  ): void {
     if (session) {
       this.sessions.delete(session.sessionId);
       this.sessions.set(session.sessionId, session);
     }
-    const evictedIds = this.store.recordAndSchedule(session, immediate, () => this.session);
+    const evictedIds = this.store.recordAndSchedule(
+      session,
+      immediate,
+      () => this.session,
+      insertOptions,
+    );
     for (const staleId of evictedIds) {
       const cached = this.sessions.get(staleId);
       if (cached) this.releaseSessionMemory(cached);
@@ -161,8 +171,12 @@ export class RisuWorkspace {
     }
   }
 
-  private emit(persist = true, immediate = false): void {
-    if (persist) this.syncIndexAndPersist(this.session, immediate);
+  private emit(
+    persist = true,
+    immediate = false,
+    insertOptions?: { afterId?: string; folder?: string },
+  ): void {
+    if (persist) this.syncIndexAndPersist(this.session, immediate, insertOptions);
     this.onChanged?.(this.getSummary());
     this.options?.onListChanged?.(this.listCards());
   }
@@ -249,6 +263,146 @@ export class RisuWorkspace {
       this.emit(false);
     }
     return { summary: this.getSummary(), cards: this.listCards() };
+  }
+
+  async renameCard(
+    id: string,
+    rawName: string,
+  ): Promise<{ summary: RisuCardSummary | null; cards: RisuCardListItem[] }> {
+    const name = rawName.trim();
+    if (!name) throw new Error('카드 이름을 입력하십시오.');
+    if (this.session?.sessionId === id) {
+      this.session.fields.name = name;
+      this.session.dirty = true;
+      this.emit(true, false);
+      return { summary: this.getSummary(), cards: this.listCards() };
+    }
+    await this.flush();
+    const now = new Date().toISOString();
+    const cached = this.sessions.get(id);
+    if (cached) {
+      cached.fields.name = name;
+      cached.dirty = true;
+      cached.updatedAt = now;
+      this.store.updateCardMeta(id, { name, dirty: true, updatedAt: now });
+      if (this.store.hasDisk) {
+        this.store.enqueuePersist(cached);
+        await this.store.waitChain();
+      }
+      this.options?.onListChanged?.(this.listCards());
+      return { summary: this.getSummary(), cards: this.listCards() };
+    }
+    const meta = this.store.findMeta(id);
+    if (!meta || !this.store.hasDisk) {
+      throw new Error('이름을 바꿀 Risu 카드를 찾을 수 없습니다.');
+    }
+    const bytes = await this.store.readCardBytes(id);
+    const loaded = parseRisuBytesToSession(meta.sourceName, bytes, undefined, {
+      sessionId: meta.id,
+      format: meta.format,
+      dirty: true,
+      updatedAt: now,
+      source: meta.source,
+    });
+    loaded.fields.name = name;
+    this.store.updateCardMeta(id, { name, dirty: true, updatedAt: now });
+    this.store.enqueuePersist(loaded);
+    await this.store.waitChain();
+    this.releaseSessionMemory(loaded);
+    this.options?.onListChanged?.(this.listCards());
+    return { summary: this.getSummary(), cards: this.listCards() };
+  }
+
+  async duplicateCard(
+    id: string,
+  ): Promise<{ summary: RisuCardSummary; cards: RisuCardListItem[] }> {
+    await this.flush();
+    const meta = this.store.findMeta(id);
+    const cached = this.session?.sessionId === id ? this.session : this.sessions.get(id);
+    let sourceBytes: Uint8Array;
+    let sourceLabel: string;
+    let sourceFormat: RisuCardListItem['format'];
+    let sourceLink: RisuCardSourceLink | undefined;
+
+    if (cached) {
+      sourceBytes = buildRisuCharxBytes(cached);
+      sourceLabel = cached.fields.name.trim() || cached.sourceName;
+      sourceFormat = cached.format;
+      sourceLink = cached.source;
+    } else if (meta && this.store.hasDisk) {
+      sourceBytes = await this.store.readCardBytes(id);
+      sourceLabel = meta.name;
+      sourceFormat = meta.format;
+      sourceLink = meta.source;
+    } else {
+      throw new Error('복제할 Risu 카드를 찾을 수 없습니다.');
+    }
+
+    const copyName = uniqueName(
+      `${sourceLabel} 복사본`,
+      this.store.listCards().map((item) => item.name),
+    );
+    const copyFile = `${sanitizeFilenameStem(copyName)}.charx`;
+    const duplicated = parseRisuBytesToSession(copyFile, sourceBytes, undefined, {
+      sessionId: randomUUID(),
+      format: sourceFormat,
+      dirty: true,
+      updatedAt: new Date().toISOString(),
+      source: sourceLink,
+    });
+    duplicated.fields.name = copyName;
+    duplicated.sourceName = copyFile;
+    this.activateSession(duplicated);
+    this.emit(true, true, { afterId: id, folder: meta?.folder });
+    return { summary: this.toSummary(duplicated), cards: this.listCards() };
+  }
+
+  reorderCards(
+    ids: string[],
+    grabbedId: string,
+    targetId: string,
+    keepFolder = false,
+  ): RisuCardListItem[] {
+    if (this.store.reorderCards(ids, grabbedId, targetId, keepFolder)) {
+      this.options?.onListChanged?.(this.listCards());
+    }
+    return this.listCards();
+  }
+
+  setCardsFolder(ids: string[], folder?: string): RisuCardListItem[] {
+    this.store.setCardsFolder(ids, folder);
+    this.options?.onListChanged?.(this.listCards());
+    return this.listCards();
+  }
+
+  groupCardsIntoFolder(ids: string[], name: string): RisuCardListItem[] {
+    this.store.groupCardsIntoFolder(ids, name);
+    this.options?.onListChanged?.(this.listCards());
+    return this.listCards();
+  }
+
+  moveCardsIntoFolder(ids: string[], name: string): RisuCardListItem[] {
+    this.store.moveCardsIntoFolder(ids, name);
+    this.options?.onListChanged?.(this.listCards());
+    return this.listCards();
+  }
+
+  renameCardFolder(from: string, to: string): RisuCardListItem[] {
+    this.store.renameCardFolder(from, to);
+    this.options?.onListChanged?.(this.listCards());
+    return this.listCards();
+  }
+
+  ungroupCardFolder(name: string): RisuCardListItem[] {
+    this.store.ungroupCardFolder(name);
+    this.options?.onListChanged?.(this.listCards());
+    return this.listCards();
+  }
+
+  restoreCardLayout(layout: Array<{ id: string; folder?: string }>): RisuCardListItem[] {
+    this.store.restoreCardLayout(layout);
+    this.options?.onListChanged?.(this.listCards());
+    return this.listCards();
   }
 
   createNew(name = '새 Risu 캐릭터'): RisuCardSummary {

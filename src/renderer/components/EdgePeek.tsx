@@ -4,6 +4,7 @@ import {
   hasSidePanel,
   historyShownOf,
   libraryListStageOf,
+  mcpToolsStageOf,
   promptPanelStageOf,
   risuListStageOf,
   setPeek,
@@ -23,7 +24,7 @@ const CLOSE_DELAY = 300;
 
 /** 겹쳐 보이는 패널, 가장자리 띠, 그 안에서 연 메뉴 위에서는 닫지 않는다. */
 const KEEP_OPEN =
-  '.edge-peek, .sidebar, .prompt-panel, .library-list, .risu-card-list, .history-panel, .mcp-activity-panel, .detail-side, .canvas-settings, .menu-popup, .context-menu, .modal-backdrop, .mobile-nav-bar, .mobile-thumb-dock';
+  '.edge-peek, .sidebar, .prompt-panel, .library-list, .risu-card-list, .mcp-tools-catalog, .history-panel, .mcp-inspector-slot, .detail-side, .canvas-settings, .menu-popup, .context-menu, .modal-backdrop, .mobile-nav-bar, .mobile-thumb-dock';
 
 /** 띠는 숨긴 패널이 있던 자리의 바깥 끝에 둔다. 보이는 사이드바·히스토리 위에는 두지 않는다. */
 function edges(
@@ -35,7 +36,8 @@ function edges(
   const mcp = state.workspaceMode === 'mcp';
   const results = !mcp && (kind === 'project' || kind === 'free');
   const leftHidden = mcp
-    ? mcpTab === 'risu' && risuListStageOf(state) === 'hidden'
+    ? (mcpTab === 'risu' && risuListStageOf(state) === 'hidden') ||
+      (mcpTab === 'tools' && mcpToolsStageOf(state) === 'hidden')
     : kind === 'library'
       ? libraryListStageOf(state) === 'hidden'
       : results && promptPanelStageOf(state) === 'hidden';
@@ -46,7 +48,7 @@ function edges(
   else if (leftHidden)
     left = sidebar === 'icons' ? '60px' : 'calc(var(--sidebar-column, 240px) + 4px)';
   let right: string | undefined;
-  if (results && !historyShownOf(state)) right = '0px';
+  if ((results || (mcp && mcpTab === 'console')) && !historyShownOf(state)) right = '0px';
   else if (!mcp && sidePanel && !sidePanelShownOf(state))
     right = kind === 'library' ? '0px' : 'calc(var(--history-panel-column, 220px) + 4px)';
   return { left, right };

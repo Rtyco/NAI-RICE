@@ -353,4 +353,90 @@ describe('RisuWorkspace lossless editor & scene asset packager', () => {
     expect(reloadedB.fields.name).toBe('카드B');
     expect(ws.cachedSessionCount()).toBe(1);
   });
+
+  it('supports folders, custom card ordering, inline rename, duplicate, and layout undo across restarts', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'risu-cards-folders-'));
+    tempDirs.push(dir);
+    const cardsDir = path.join(dir, 'risu-cards');
+
+    const makeWs = () =>
+      new RisuWorkspace(
+        {
+          root: dir,
+          listGenerations: async () => [],
+          findGeneration: async () => {
+            throw new Error('unused');
+          },
+          resolveProjectReal: async () => {
+            throw new Error('unused');
+          },
+          readReferenceImages: async () => null,
+          readImageDataUrl: async () => '',
+        },
+        {
+          showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+          showSaveDialog: async () => ({ canceled: true, filePath: '' }),
+        },
+        undefined,
+        { cardsDir },
+      );
+
+    const ws1 = makeWs();
+    await ws1.initialize();
+    const a = ws1.createNew('알파');
+    const b = ws1.createNew('베타');
+    const c = ws1.createNew('감마');
+    // 새 카드는 맨 앞에 추가된다.
+    expect(ws1.listCards().map((item) => item.id)).toEqual([c.sessionId, b.sessionId, a.sessionId]);
+
+    // 순서 변경 후 활성 카드를 편집해도 사용자 순서가 뒤바뀌지 않는다.
+    ws1.reorderCards([a.sessionId], a.sessionId, c.sessionId, false);
+    expect(ws1.listCards().map((item) => item.id)).toEqual([a.sessionId, c.sessionId, b.sessionId]);
+    ws1.updateFields({ ...c.fields, description: '수정됨' });
+    expect(ws1.listCards().map((item) => item.id)).toEqual([a.sessionId, c.sessionId, b.sessionId]);
+
+    // 폴더로 묶기 · 폴더 이름 변경 · 폴더에 끌어 넣기
+    ws1.groupCardsIntoFolder([a.sessionId, b.sessionId], '시리즈 1');
+    expect(ws1.listCards().map((item) => [item.id, item.folder])).toEqual([
+      [a.sessionId, '시리즈 1'],
+      [b.sessionId, '시리즈 1'],
+      [c.sessionId, undefined],
+    ]);
+    ws1.renameCardFolder('시리즈 1', '메인 시리즈');
+    ws1.moveCardsIntoFolder([c.sessionId], '메인 시리즈');
+    expect(ws1.listCards().map((item) => item.folder)).toEqual([
+      '메인 시리즈',
+      '메인 시리즈',
+      '메인 시리즈',
+    ]);
+
+    // 폴더 해제 후 실행 취소(레이아웃 복원)
+    const beforeUngroup = ws1.listCards().map((item) => ({ id: item.id, folder: item.folder }));
+    ws1.ungroupCardFolder('메인 시리즈');
+    expect(ws1.listCards().every((item) => item.folder === undefined)).toBe(true);
+    ws1.restoreCardLayout(beforeUngroup);
+    expect(ws1.listCards().every((item) => item.folder === '메인 시리즈')).toBe(true);
+
+    // 비활성 카드 이름 변경 + 복제(같은 폴더 상속, 원본 바로 아래 배치)
+    await ws1.renameCard(a.sessionId, '알파 리뉴얼');
+    const duplicated = await ws1.duplicateCard(a.sessionId);
+    expect(duplicated.summary.fields.name).toBe('알파 리뉴얼 복사본');
+    expect(duplicated.cards[0].id).toBe(a.sessionId);
+    expect(duplicated.cards[1].id).toBe(duplicated.summary.sessionId);
+    expect(duplicated.cards[1].folder).toBe('메인 시리즈');
+
+    await ws1.flush();
+
+    // 재시작 후 폴더·순서·이름 변경·복제 카드가 그대로 복원된다.
+    const ws2 = makeWs();
+    await ws2.initialize();
+    expect(ws2.listCards().map((item) => [item.name, item.folder])).toEqual([
+      ['알파 리뉴얼', '메인 시리즈'],
+      ['알파 리뉴얼 복사본', '메인 시리즈'],
+      ['베타', '메인 시리즈'],
+      ['감마', '메인 시리즈'],
+    ]);
+    const loadedA = await ws2.selectCard(a.sessionId);
+    expect(loadedA.fields.name).toBe('알파 리뉴얼');
+  });
 });

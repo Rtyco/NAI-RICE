@@ -78,6 +78,58 @@ export function registerRisuIpc(risu: RisuWorkspace): void {
   ipcMain.handle('risu:delete-card', (_event, id: unknown) =>
     risu.deleteCard(z.string().min(1).parse(id)),
   );
+  ipcMain.handle('risu:rename-card', (_event, id: unknown, name: unknown) =>
+    risu.renameCard(z.string().min(1).parse(id), z.string().min(1).parse(name)),
+  );
+  ipcMain.handle('risu:duplicate-card', (_event, id: unknown) =>
+    risu.duplicateCard(z.string().min(1).parse(id)),
+  );
+  ipcMain.handle(
+    'risu:reorder-cards',
+    (_event, ids: unknown, grabbedId: unknown, targetId: unknown, keepFolder?: unknown) =>
+      risu.reorderCards(
+        z.array(z.string().min(1)).min(1).parse(ids),
+        z.string().min(1).parse(grabbedId),
+        z.string().min(1).parse(targetId),
+        z.boolean().optional().parse(keepFolder),
+      ),
+  );
+  ipcMain.handle('risu:set-cards-folder', (_event, ids: unknown, folder?: unknown) =>
+    risu.setCardsFolder(
+      z.array(z.string().min(1)).min(1).parse(ids),
+      z.string().optional().parse(folder),
+    ),
+  );
+  ipcMain.handle('risu:group-cards-folder', (_event, ids: unknown, name: unknown) =>
+    risu.groupCardsIntoFolder(
+      z.array(z.string().min(1)).min(1).parse(ids),
+      z.string().min(1).parse(name),
+    ),
+  );
+  ipcMain.handle('risu:move-cards-folder', (_event, ids: unknown, name: unknown) =>
+    risu.moveCardsIntoFolder(
+      z.array(z.string().min(1)).min(1).parse(ids),
+      z.string().min(1).parse(name),
+    ),
+  );
+  ipcMain.handle('risu:rename-card-folder', (_event, from: unknown, to: unknown) =>
+    risu.renameCardFolder(z.string().min(1).parse(from), z.string().min(1).parse(to)),
+  );
+  ipcMain.handle('risu:ungroup-card-folder', (_event, name: unknown) =>
+    risu.ungroupCardFolder(z.string().min(1).parse(name)),
+  );
+  ipcMain.handle('risu:restore-card-layout', (_event, layout: unknown) =>
+    risu.restoreCardLayout(
+      z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            folder: z.string().optional(),
+          }),
+        )
+        .parse(layout),
+    ),
+  );
   ipcMain.handle('risu:open-dialog', () => risu.openFromDialog());
   ipcMain.handle('risu:open-path', (_event, filePath: unknown) =>
     risu.openFromPath(z.string().min(1).parse(filePath)),

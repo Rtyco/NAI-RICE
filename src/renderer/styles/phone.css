@@ -89,13 +89,15 @@
   .app-shell.width-phone.peek-left.sidebar-hidden > .sidebar,
   .app-shell.width-phone.peek-left .prompt-panel.stage-hidden,
   .app-shell.width-phone.peek-left .library-list.stage-hidden,
-  .app-shell.width-phone.peek-left .risu-card-list.stage-hidden {
+  .app-shell.width-phone.peek-left .risu-card-list.stage-hidden,
+  .app-shell.width-phone.peek-left .mcp-tools-catalog.stage-hidden {
     width: min(86vw, 320px);
     max-width: calc(100vw - 36px);
     animation: mobile-drawer-left 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
-  .app-shell.width-phone.peek-right .history-panel.stage-hidden {
-    width: min(82vw, 300px);
+  .app-shell.width-phone.peek-right .history-panel.stage-hidden,
+  .app-shell.width-phone.peek-right .mcp-inspector-slot.closed {
+    width: min(86vw, 340px);
     max-width: calc(100vw - 36px);
     animation: mobile-drawer-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }

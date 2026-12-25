@@ -62,6 +62,7 @@ export type RisuCardListItem = {
   imageAssetCount: number;
   dirty: boolean;
   active: boolean;
+  folder?: string;
   source?: RisuCardSourceLink;
 };
 

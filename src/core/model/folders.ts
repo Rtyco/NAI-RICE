@@ -18,6 +18,8 @@ export type FolderCollection =
   | 'projects'
   | 'pieceSets';
 
+export type FolderColorScope = FolderCollection | 'risuCards';
+
 type Foldered = { id: string; folder?: string };
 
 export const FOLDER_COLORS: FolderColor[] = [
@@ -126,7 +128,7 @@ export function setFolderBrief(
 
 export function setFolderColor(
   library: Library,
-  key: FolderCollection,
+  key: FolderColorScope,
   name: string,
   color: FolderColor | undefined,
 ): Library {

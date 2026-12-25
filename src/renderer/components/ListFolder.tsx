@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FolderColor } from '../../core/domain/types';
-import { FOLDER_COLORS, setFolderColor, type FolderCollection } from '../../core/model/folders';
+import { FOLDER_COLORS, setFolderColor, type FolderColorScope } from '../../core/model/folders';
 import { toggleFolder, updateLibrary, useStore } from '../store';
 import { folderColorClass, folderKey, useFolderColor } from './listFolders';
 import { showContextMenu, type MenuItem } from './contextMenuStore';
@@ -20,7 +20,7 @@ const COLOR_NAMES: Record<FolderColor, string> = {
 };
 
 function folderColorMenu(
-  scope: FolderCollection,
+  scope: FolderColorScope,
   name: string,
   current: FolderColor | undefined,
 ): MenuItem[] {
@@ -46,7 +46,7 @@ function folderColorMenu(
 
 /** 제목에 항목을 놓으면 폴더 끝으로 들어가고, 제목을 끌면 폴더째 옮긴다. */
 export function ListFolder(props: {
-  scope: FolderCollection;
+  scope: FolderColorScope;
   name: string;
   count: number;
   dragType: string;
@@ -191,7 +191,7 @@ export function ListFolder(props: {
 
 /** 아이콘 폭까지 줄인 목록의 폴더. 이름 대신 폴더 아이콘과 항목 수를 보인다. `itemClass`는 그 목록의 항목 버튼 모양. */
 export function IconFolder(props: {
-  scope: FolderCollection;
+  scope: FolderColorScope;
   name: string;
   count: number;
   /** 툴팁의 항목 이름(작업, 생성 설정 …) */

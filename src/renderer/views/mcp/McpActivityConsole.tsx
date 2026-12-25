@@ -4,8 +4,9 @@ import type { McpActivityEntry } from '../../../core/ai/types';
 import { showContextMenu } from '../../components/contextMenuStore';
 import { Icon } from '../../components/Icon';
 import { PanelResizer } from '../../components/PanelResizer';
+import { useBoxSelection } from '../../components/useBoxSelection';
 import { appCapabilities } from '../../desktop';
-import { historyShownOf, toggleHistory, useLayout } from '../../layout';
+import { historyShownOf, setPeek, toggleHistory, useLayout } from '../../layout';
 import {
   clearMcpActivities,
   openInNormalMode,
@@ -18,13 +19,45 @@ import {
   undoMcpActivity,
   useMcpStore,
 } from '../../mcpStore';
-import { useStore } from '../../store';
+import { toast, useStore } from '../../store';
+import { useShortcut } from '../../useShortcut';
 import { McpActivityInspector } from './McpActivityInspector';
 import { formatMcpClock } from './mcpFormat';
 
 type ActivityFilter = 'all' | 'changes' | 'errors';
 
 const KIND_LABEL = MCP_ACTIVITY_KIND_LABEL;
+
+function copyActivitiesSummary(entries: McpActivityEntry[]): void {
+  const text = entries
+    .map(
+      (entry) =>
+        `[${formatMcpClock(entry.timestamp)}] ${KIND_LABEL[entry.kind]} ${entry.tool} (${entry.durationMs}ms) — ${entry.summary}`,
+    )
+    .join('\n');
+  void navigator.clipboard
+    .writeText(text)
+    .then(() =>
+      toast(
+        entries.length > 1
+          ? `호출 요약 ${entries.length}건을 복사했습니다.`
+          : '호출 요약을 복사했습니다.',
+      ),
+    );
+}
+
+function copyActivitiesJson(entries: McpActivityEntry[]): void {
+  const payload = entries.length === 1 ? entries[0] : entries;
+  void navigator.clipboard
+    .writeText(JSON.stringify(payload, null, 2))
+    .then(() =>
+      toast(
+        entries.length > 1
+          ? `호출 JSON ${entries.length}건을 복사했습니다.`
+          : '호출 JSON을 복사했습니다.',
+      ),
+    );
+}
 
 function EmptyActivityState() {
   const status = useMcpStore((state) => state.status);
@@ -82,6 +115,8 @@ export function McpActivityConsole() {
   const selectedActivityId = useMcpStore((state) => state.selectedActivityId);
   const projects = useStore((state) => state.library!.projects);
   const inspectorOpen = useLayout(historyShownOf);
+  const peek = useLayout((state) => state.peek);
+  const peekPart = useLayout((state) => state.peekPart);
 
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const [query, setQuery] = useState('');
@@ -102,6 +137,18 @@ export function McpActivityConsole() {
     });
   }, [activities, filter, query, selectedProjectId]);
 
+  const visibleIds = useMemo(() => filtered.map((item) => item.id), [filtered]);
+  const selection = useBoxSelection<HTMLDivElement>(visibleIds, () => undefined, {
+    selectAllKey: () => visibleIds,
+    allowOnItems: true,
+  });
+
+  useShortcut(
+    'Ctrl+Shift+I',
+    () => selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id))),
+    visibleIds.length > 0,
+  );
+
   const activeEntry =
     filtered.find((item) => item.id === selectedActivityId) ?? filtered[0] ?? undefined;
   const filterProject = selectedProjectId
@@ -111,6 +158,15 @@ export function McpActivityConsole() {
   if (!activities.length) {
     return <EmptyActivityState />;
   }
+
+  const pickedEntries = filtered.filter((entry) => selection.isSelected(entry.id));
+  const inspectorPeeked = peek === 'right' && (!peekPart || peekPart === 'history');
+  const inspectorVisible = Boolean(activeEntry && (inspectorOpen || inspectorPeeked));
+
+  const closeInspector = () => {
+    if (inspectorPeeked) setPeek(undefined);
+    else if (inspectorOpen) toggleHistory();
+  };
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!filtered.length) return;
@@ -123,47 +179,66 @@ export function McpActivityConsole() {
   };
 
   const onRowContextMenu = (event: MouseEvent, entry: McpActivityEntry) => {
-    selectMcpActivity(entry.id);
+    const picked = selection.isSelected(entry.id);
+    const targets = picked && pickedEntries.length > 1 ? pickedEntries : [entry];
+    const multi = targets.length > 1;
+    if (!picked) selectMcpActivity(entry.id);
+
     showContextMenu(event, [
+      ...(!multi
+        ? [
+            {
+              label: '상세 보기',
+              accessKey: 'I',
+              onSelect: () => {
+                selectMcpActivity(entry.id);
+                if (!inspectorVisible) toggleHistory();
+              },
+            },
+            ...(entry.projectId
+              ? [
+                  {
+                    label: '작업 열기',
+                    accessKey: 'O',
+                    onSelect: () => openInNormalMode(entry.projectId!),
+                  },
+                ]
+              : []),
+            ...(entry.exportPath && appCapabilities().canOpenFolders
+              ? [
+                  {
+                    label: '폴더에서 보기',
+                    accessKey: 'E',
+                    onSelect: () => void openMcpExportFolder(entry.exportPath!),
+                  },
+                ]
+              : []),
+            ...(entry.undoable && !entry.undone
+              ? [
+                  {
+                    label: '실행 취소',
+                    accessKey: 'Z',
+                    onSelect: () => void undoMcpActivity(entry.id),
+                  },
+                ]
+              : []),
+            'divider' as const,
+          ]
+        : []),
       {
-        label: '상세 보기',
-        accessKey: 'I',
-        onSelect: () => {
-          selectMcpActivity(entry.id);
-          if (!inspectorOpen) toggleHistory();
-        },
+        label: multi ? `선택한 ${targets.length}건 요약 복사` : '요약 복사',
+        accessKey: 'C',
+        onSelect: () => copyActivitiesSummary(targets),
       },
-      ...(entry.projectId
-        ? [
-            {
-              label: '작업 열기',
-              accessKey: 'O',
-              onSelect: () => openInNormalMode(entry.projectId!),
-            },
-          ]
-        : []),
-      ...(entry.exportPath && appCapabilities().canOpenFolders
-        ? [
-            {
-              label: '폴더에서 보기',
-              accessKey: 'E',
-              onSelect: () => void openMcpExportFolder(entry.exportPath!),
-            },
-          ]
-        : []),
-      ...(entry.undoable && !entry.undone
-        ? [
-            {
-              label: '실행 취소',
-              accessKey: 'Z',
-              onSelect: () => void undoMcpActivity(entry.id),
-            },
-          ]
-        : []),
+      {
+        label: multi ? `선택한 ${targets.length}건 JSON 복사` : 'JSON 복사',
+        accessKey: 'J',
+        onSelect: () => copyActivitiesJson(targets),
+      },
       'divider',
       {
         label: '기록 비우기',
-        accessKey: 'C',
+        accessKey: 'D',
         danger: true,
         onSelect: () => void clearMcpActivities(),
       },
@@ -243,24 +318,75 @@ export function McpActivityConsole() {
         </button>
       </div>
 
+      {selection.selected.size > 0 && (
+        <div className="selection-bar mcp-timeline-selection">
+          <span className="selection-count">
+            {selection.selected.size}건<span className="bar-label"> 선택</span>
+          </span>
+          <button
+            type="button"
+            className="with-icon"
+            title="선택한 호출 요약 복사"
+            onClick={() => copyActivitiesSummary(pickedEntries)}
+          >
+            <Icon name="copy" size={13} />
+            <span className="bar-label">요약 복사</span>
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            title="선택한 호출 JSON 복사"
+            onClick={() => copyActivitiesJson(pickedEntries)}
+          >
+            JSON 복사
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            title="선택 반전 (Ctrl+Shift+I)"
+            onClick={() =>
+              selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
+            }
+          >
+            반전
+          </button>
+          <button
+            type="button"
+            className="link-button with-icon"
+            title="선택 해제 (Esc)"
+            onClick={selection.clear}
+          >
+            <Icon name="close" size={13} />
+            <span className="bar-label">선택 해제</span>
+          </button>
+        </div>
+      )}
+
       <div className={`mcp-master-detail ${inspectorOpen && activeEntry ? 'with-inspector' : ''}`}>
         <div
-          className="mcp-timeline-list"
+          className="mcp-timeline-list selectable"
           role="listbox"
           aria-label="MCP 호출 목록"
           tabIndex={0}
+          {...selection.containerProps}
           onKeyDown={onListKeyDown}
         >
           {filtered.length ? (
             filtered.map((entry) => {
               const selected = activeEntry?.id === entry.id;
+              const picked = selection.isSelected(entry.id);
               return (
                 <div
                   key={entry.id}
                   role="option"
+                  data-select-id={entry.id}
                   aria-selected={selected}
-                  className={`mcp-timeline-row kind-${entry.kind} ${selected ? 'selected' : ''}`}
-                  onClick={() => selectMcpActivity(entry.id)}
+                  className={`mcp-timeline-row kind-${entry.kind} ${selected ? 'selected' : ''} ${picked ? 'picked' : ''}`}
+                  onClick={(event) => {
+                    if (!selection.clickItem(event, entry.id)) {
+                      selectMcpActivity(entry.id);
+                    }
+                  }}
                   onContextMenu={(event) => onRowContextMenu(event, entry)}
                 >
                   <span className={`mcp-kind-badge kind-${entry.kind}`}>
@@ -310,15 +436,17 @@ export function McpActivityConsole() {
               )}
             </p>
           )}
+          {selection.boxElement}
         </div>
+
+        {inspectorOpen && activeEntry && <PanelResizer panel="mcp-activity" />}
 
         <div
           className={`mcp-inspector-slot ${inspectorOpen && activeEntry ? 'open' : 'closed'}`}
-          aria-hidden={!(inspectorOpen && activeEntry)}
-          inert={!(inspectorOpen && activeEntry)}
+          aria-hidden={!inspectorVisible}
+          inert={!inspectorVisible ? true : undefined}
         >
-          {inspectorOpen && activeEntry && <PanelResizer panel="mcp-activity" />}
-          {activeEntry && <McpActivityInspector entry={activeEntry} />}
+          {activeEntry && <McpActivityInspector entry={activeEntry} onClose={closeInspector} />}
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@ import type { AgentSessionSummary } from '../../core/ai/types';
 import {
   createAgentSession,
   deleteAgentSession,
+  deleteAgentSessions,
   exportAgentMarkdown,
   linkAgentSessionProject,
   renameAgentSession,
@@ -12,6 +13,7 @@ import {
 import { useStore } from '../store';
 import { showContextMenu } from './contextMenuStore';
 import { Icon } from './Icon';
+import { useBoxSelection } from './useBoxSelection';
 
 function formatShortDate(iso: string): string {
   try {
@@ -64,6 +66,20 @@ export function AgentSessionMenu({
     });
   }, [sessions, effectiveScope, currentProject, query]);
 
+  const visibleIds = useMemo(() => visibleSessions.map((item) => item.id), [visibleSessions]);
+
+  const removeMany = (ids: string[]) => {
+    if (running || !ids.length) return;
+    void deleteAgentSessions(ids);
+  };
+
+  const selection = useBoxSelection<HTMLUListElement>(visibleIds, removeMany);
+
+  const startRename = (item: AgentSessionSummary) => {
+    setEditingId(item.id);
+    setTitleDraft(item.title);
+  };
+
   const commitRename = (id: string) => {
     const trimmed = titleDraft.trim();
     setEditingId(null);
@@ -72,7 +88,8 @@ export function AgentSessionMenu({
   };
 
   const onListKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    if (running || !visibleSessions.length) return;
+    if (running || !visibleSessions.length || editingId) return;
+    const ctrl = (event.ctrlKey || event.metaKey) && !event.altKey;
     const idx = visibleSessions.findIndex((item) => item.active);
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -82,12 +99,26 @@ export function AgentSessionMenu({
       event.preventDefault();
       const prev = visibleSessions[Math.max(0, idx === -1 ? 0 : idx - 1)];
       if (prev && !prev.active) void switchAgentSession(prev.id);
+    } else if (event.key === 'F2' && idx >= 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      startRename(visibleSessions[idx]);
+    } else if (ctrl && !event.shiftKey && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      selection.selectAll(visibleIds);
+    } else if (ctrl && event.shiftKey && event.key.toLowerCase() === 'i') {
+      event.preventDefault();
+      selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)));
     }
   };
 
   const onItemContextMenu = (event: MouseEvent, item: AgentSessionSummary) => {
+    const picked = selection.isSelected(item.id);
+    const targetIds = picked && selection.selected.size > 1 ? [...selection.selected] : [item.id];
+    const multi = targetIds.length > 1;
+
     showContextMenu(event, [
-      ...(currentProject && item.projectId !== currentProject.id
+      ...(!multi && currentProject && item.projectId !== currentProject.id
         ? [
             {
               label: `「${currentProject.name}」 작업에 연결`,
@@ -100,7 +131,7 @@ export function AgentSessionMenu({
             },
           ]
         : []),
-      ...(item.projectId
+      ...(!multi && item.projectId
         ? [
             {
               label: '작업 연결 해제 (공통)',
@@ -109,21 +140,29 @@ export function AgentSessionMenu({
             },
           ]
         : []),
-      {
-        label: '이름 바꾸기',
-        accessKey: 'R',
-        onSelect: () => {
-          setEditingId(item.id);
-          setTitleDraft(item.title);
-        },
-      },
+      ...(!multi
+        ? [
+            {
+              label: '이름 바꾸기',
+              accessKey: 'R',
+              onSelect: () => startRename(item),
+            },
+          ]
+        : []),
       'divider',
       {
-        label: '삭제',
+        label: multi ? `선택한 ${targetIds.length}개 삭제` : '삭제',
         accessKey: 'D',
         danger: true,
         disabled: running,
-        onSelect: () => void deleteAgentSession(item.id),
+        onSelect: () => {
+          if (multi) {
+            removeMany(targetIds);
+            selection.clear();
+          } else {
+            void deleteAgentSession(item.id);
+          }
+        },
       },
     ]);
   };
@@ -226,22 +265,25 @@ export function AgentSessionMenu({
         </p>
       ) : (
         <ul
-          className="ai-session-list"
+          className="ai-session-list selectable"
           tabIndex={0}
           role="listbox"
           aria-label="저장된 컨텍스트"
+          {...selection.containerProps}
           onKeyDown={onListKeyDown}
         >
           {visibleSessions.map((item) => {
             const liveProjectName = item.projectId
               ? (projects.find((p) => p.id === item.projectId)?.name ?? item.projectName)
               : undefined;
+            const picked = selection.isSelected(item.id);
             return (
               <li
                 key={item.id}
                 role="option"
+                data-select-id={item.id}
                 aria-selected={item.active}
-                className={`ai-session-item ${item.active ? 'active' : ''}`}
+                className={`ai-session-item ${item.active ? 'active' : ''} ${picked ? 'picked' : ''}`}
                 onContextMenu={(event) => onItemContextMenu(event, item)}
               >
                 {editingId === item.id ? (
@@ -263,9 +305,14 @@ export function AgentSessionMenu({
                     type="button"
                     className="ai-session-pick"
                     disabled={running}
-                    onClick={() => {
+                    onClick={(event) => {
+                      if (selection.clickItem(event, item.id)) return;
                       onClose();
                       if (!item.active) void switchAgentSession(item.id);
+                    }}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      startRename(item);
                     }}
                   >
                     <span className="ai-session-title-line">
@@ -293,10 +340,7 @@ export function AgentSessionMenu({
                     className="icon-button"
                     title="이름 바꾸기"
                     aria-label="이름 바꾸기"
-                    onClick={() => {
-                      setEditingId(item.id);
-                      setTitleDraft(item.title);
-                    }}
+                    onClick={() => startRename(item)}
                   >
                     <Icon name="edit" size={12} />
                   </button>
@@ -314,7 +358,47 @@ export function AgentSessionMenu({
               </li>
             );
           })}
+          {selection.boxElement}
         </ul>
+      )}
+
+      {selection.selected.size > 0 && (
+        <div className="selection-bar ai-session-selection">
+          <span className="selection-count">
+            {selection.selected.size}개<span className="bar-label"> 선택</span>
+          </span>
+          <button
+            type="button"
+            className="with-icon danger-quiet"
+            disabled={running}
+            title="선택한 컨텍스트 삭제"
+            onClick={() => {
+              removeMany([...selection.selected]);
+              selection.clear();
+            }}
+          >
+            <Icon name="trash" size={13} />
+            <span className="bar-label">삭제</span>
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            title="선택 반전 (Ctrl+Shift+I)"
+            onClick={() =>
+              selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
+            }
+          >
+            반전
+          </button>
+          <button
+            type="button"
+            className="link-button with-icon"
+            title="선택 해제 (Esc)"
+            onClick={selection.clear}
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </div>
       )}
     </div>
   );

@@ -36,9 +36,12 @@ export function WebBootstrap() {
     }));
   }, []);
 
-  const attachApi = useCallback(() => {
-    window.referenceDesk = createWebApi({ onUnauthorized: handleUnauthorized });
-  }, [handleUnauthorized]);
+  const attachApi = useCallback(
+    (authMode: AuthMode) => {
+      window.referenceDesk = createWebApi({ onUnauthorized: handleUnauthorized, authMode });
+    },
+    [handleUnauthorized],
+  );
 
   const checkStatus = useCallback(async () => {
     try {
@@ -50,7 +53,7 @@ export function WebBootstrap() {
       };
       const mode: AuthMode =
         data.mode === 'tailscale' ? 'tailscale' : data.mode === 'proxy' ? 'proxy' : 'password';
-      if (data.authenticated) attachApi();
+      if (data.authenticated) attachApi(mode);
       setState({
         loading: false,
         mode,
@@ -102,7 +105,7 @@ export function WebBootstrap() {
       }
       setPassword('');
       setConfirm('');
-      attachApi();
+      attachApi('password');
       setState({ loading: false, mode: 'password', initialized: true, authenticated: true });
     } catch {
       setState((current) => ({

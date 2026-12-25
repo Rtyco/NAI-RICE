@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { buildRisuCbsSnippet } from '../../../../core/risu/RisuCardDocument';
 import type { RisuAssetInfo, RisuCardSummary } from '../../../../core/risu/types';
+import { showContextMenu } from '../../../components/contextMenuStore';
 import { openDialog } from '../../../components/dialogStack';
 import { Icon } from '../../../components/Icon';
+import { useBoxSelection } from '../../../components/useBoxSelection';
 import { formatBytes } from '../../../lib/bytes';
 import {
   addRisuAssetsFromDialog,
@@ -10,15 +12,31 @@ import {
   ensureRisuThumb,
   renameRisuAsset,
   saveRisuLorebook,
+  sendRisuAssetsToAid,
   sendRisuAssetToAid,
   sendRisuAssetToInpaint,
   setRisuAssetAsPortrait,
   useRisuStore,
 } from '../../../risuStore';
 import { toast } from '../../../store';
+import { useShortcut } from '../../../useShortcut';
 import { RisuPackScenesDialog } from '../RisuPackScenesDialog';
 
-function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: boolean }) {
+function AssetCard({
+  asset,
+  isPortrait,
+  picked,
+  onPick,
+  onContextMenu,
+  registerInput,
+}: {
+  asset: RisuAssetInfo;
+  isPortrait: boolean;
+  picked: boolean;
+  onPick: (event: MouseEvent) => boolean;
+  onContextMenu: (event: MouseEvent) => void;
+  registerInput: (el: HTMLInputElement | null) => void;
+}) {
   const thumb = useRisuStore((state) => state.thumbs[asset.id]);
   const [editingName, setEditingName] = useState(asset.name);
 
@@ -40,7 +58,15 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
   };
 
   return (
-    <article className={`risu-asset-card ${isPortrait ? 'portrait' : ''}`}>
+    <article
+      data-select-id={asset.id}
+      className={`risu-asset-card ${isPortrait ? 'portrait' : ''} ${picked ? 'picked' : ''}`}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('input, button')) return;
+        onPick(event);
+      }}
+      onContextMenu={onContextMenu}
+    >
       <div className="risu-asset-preview">
         {asset.isImage && thumb ? (
           <img src={thumb} alt={asset.name} loading="lazy" draggable={false} />
@@ -55,6 +81,7 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
       </div>
       <div className="risu-asset-meta">
         <input
+          ref={registerInput}
           type="text"
           value={editingName}
           aria-label="에셋 이름"
@@ -62,6 +89,10 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
           onBlur={commitName}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Escape') {
+              setEditingName(asset.name);
+              event.currentTarget.blur();
+            }
           }}
         />
         <small>
@@ -121,15 +152,118 @@ function AssetCard({ asset, isPortrait }: { asset: RisuAssetInfo; isPortrait: bo
 
 export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
   const [query, setQuery] = useState('');
+  const nameInputs = useRef(new Map<string, HTMLInputElement>());
   const imageAssets = useMemo(
     () => summary.assets.filter((item) => item.isImage),
     [summary.assets],
   );
+  const filtering = Boolean(query.trim());
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return imageAssets;
     return imageAssets.filter((item) => `${item.name} ${item.ext}`.toLowerCase().includes(q));
   }, [imageAssets, query]);
+
+  const visibleIds = useMemo(() => filtered.map((item) => item.id), [filtered]);
+  const deleteMany = (ids: string[]) => {
+    if (ids.length) void deleteRisuAssets(ids);
+  };
+  const selection = useBoxSelection<HTMLDivElement>(visibleIds, deleteMany, {
+    selectAllKey: () => visibleIds,
+    allowOnItems: true,
+  });
+
+  useShortcut(
+    'Ctrl+Shift+I',
+    () => selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id))),
+    visibleIds.length > 0,
+  );
+
+  const focusRenameInput = (assetId: string) => {
+    const el = nameInputs.current.get(assetId);
+    if (!el) return;
+    el.focus();
+    el.select();
+  };
+
+  const onCardContextMenu = (event: MouseEvent, asset: RisuAssetInfo) => {
+    const picked = selection.isSelected(asset.id);
+    const targetIds = picked && selection.selected.size > 1 ? [...selection.selected] : [asset.id];
+    const multi = targetIds.length > 1;
+    const isPortrait = asset.id === summary.portraitAssetId;
+
+    showContextMenu(event, [
+      ...(multi
+        ? [
+            {
+              label: `선택한 ${targetIds.length}개를 레퍼런스로 추가`,
+              accessKey: 'R',
+              onSelect: () => void sendRisuAssetsToAid(targetIds, 'characterReferences'),
+            },
+            {
+              label: `선택한 ${targetIds.length}개를 바이브로 추가`,
+              accessKey: 'V',
+              onSelect: () => void sendRisuAssetsToAid(targetIds, 'vibes'),
+            },
+          ]
+        : [
+            ...(!isPortrait
+              ? [
+                  {
+                    label: '대표 초상화로 지정',
+                    accessKey: 'P',
+                    onSelect: () => void setRisuAssetAsPortrait(asset.id),
+                  },
+                ]
+              : []),
+            {
+              label: '캐릭터 레퍼런스로 추가',
+              accessKey: 'R',
+              onSelect: () => void sendRisuAssetToAid(asset.id, 'characterReferences'),
+            },
+            {
+              label: '인페인트로 열기',
+              accessKey: 'E',
+              onSelect: () => void sendRisuAssetToInpaint(asset.id),
+            },
+            {
+              label: '바이브로 추가',
+              accessKey: 'V',
+              onSelect: () => void sendRisuAssetToAid(asset.id, 'vibes'),
+            },
+            {
+              label: '이름 바꾸기',
+              accessKey: 'M',
+              onSelect: () => focusRenameInput(asset.id),
+            },
+          ]),
+      'divider',
+      {
+        label: filtering ? '표시된 에셋 모두 선택' : '모두 선택',
+        accessKey: 'A',
+        hint: 'Ctrl+A',
+        disabled: visibleIds.length === 0,
+        onSelect: () => selection.selectAll(visibleIds),
+      },
+      {
+        label: '선택 반전',
+        accessKey: 'I',
+        hint: 'Ctrl+Shift+I',
+        disabled: visibleIds.length === 0,
+        onSelect: () => selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id))),
+      },
+      'divider',
+      {
+        label: multi ? `선택한 ${targetIds.length}개 삭제` : '삭제',
+        accessKey: 'D',
+        danger: true,
+        onSelect: () => {
+          deleteMany(targetIds);
+          if (multi) selection.clear();
+        },
+      },
+    ]);
+  };
 
   const copyCbs = () => {
     const snippet = buildRisuCbsSnippet(summary.assets);
@@ -191,6 +325,11 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
         <button type="button" className="link-button" onClick={addCbsLoreEntry}>
           로어북에 추가
         </button>
+        <small className="risu-assets-count">
+          {filtering
+            ? `표시 ${filtered.length}/${imageAssets.length}`
+            : `에셋 ${imageAssets.length}개`}
+        </small>
         <div className="header-spacer" />
         <input
           type="search"
@@ -209,9 +348,66 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
         />
       </div>
 
+      {selection.selected.size > 0 && (
+        <div className="selection-bar wide risu-assets-selection">
+          <span className="selection-count">
+            {selection.selected.size}개<span className="bar-label"> 선택</span>
+          </span>
+          <button
+            type="button"
+            className="with-icon"
+            title="선택한 에셋을 캐릭터 레퍼런스로 추가"
+            onClick={() => void sendRisuAssetsToAid([...selection.selected], 'characterReferences')}
+          >
+            <Icon name="portrait" size={14} />
+            <span className="bar-label">레퍼런스</span>
+          </button>
+          <button
+            type="button"
+            className="with-icon"
+            title="선택한 에셋을 바이브로 추가"
+            onClick={() => void sendRisuAssetsToAid([...selection.selected], 'vibes')}
+          >
+            <Icon name="vibe" size={14} />
+            <span className="bar-label">바이브</span>
+          </button>
+          <button
+            type="button"
+            className="with-icon danger-quiet"
+            title="선택한 에셋 삭제"
+            onClick={() => {
+              deleteMany([...selection.selected]);
+              selection.clear();
+            }}
+          >
+            <Icon name="trash" size={14} />
+            <span className="bar-label">삭제</span>
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            title="선택 반전 (Ctrl+Shift+I)"
+            onClick={() =>
+              selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
+            }
+          >
+            반전
+          </button>
+          <button
+            type="button"
+            className="link-button with-icon"
+            title="선택 해제 (Esc)"
+            onClick={selection.clear}
+          >
+            <Icon name="close" size={14} />
+            <span className="bar-label">선택 해제</span>
+          </button>
+        </div>
+      )}
+
       {filtered.length === 0 ? (
         <p className="hint pad">
-          {query.trim() ? (
+          {filtering ? (
             <>
               「{query.trim()}」 검색 결과가 없습니다.{' '}
               <button type="button" className="link-button" onClick={() => setQuery('')}>
@@ -223,14 +419,22 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
           )}
         </p>
       ) : (
-        <div className="risu-asset-grid">
+        <div className="risu-asset-grid selectable" {...selection.containerProps}>
           {filtered.map((asset) => (
             <AssetCard
               key={asset.id}
               asset={asset}
               isPortrait={asset.id === summary.portraitAssetId}
+              picked={selection.isSelected(asset.id)}
+              onPick={(event) => selection.clickItem(event, asset.id)}
+              onContextMenu={(event) => onCardContextMenu(event, asset)}
+              registerInput={(el) => {
+                if (el) nameInputs.current.set(asset.id, el);
+                else nameInputs.current.delete(asset.id);
+              }}
             />
           ))}
+          {selection.boxElement}
         </div>
       )}
     </div>

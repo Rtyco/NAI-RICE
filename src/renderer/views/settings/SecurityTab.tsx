@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Card } from '../../components/ui';
-import { appApi } from '../../desktop';
+import { appApi, appCapabilities } from '../../desktop';
 import { run, toast } from '../../store';
 
 export function SecurityTab() {
-  const [mode, setMode] = useState<'tailscale' | 'password' | 'proxy'>('password');
+  const [mode, setMode] = useState<'tailscale' | 'password' | 'proxy' | undefined>(
+    () => appCapabilities().authMode,
+  );
   const [externalUser, setExternalUser] = useState<string>();
   const [sessions, setSessions] = useState<number>();
+  const [loadFailed, setLoadFailed] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const loadSessions = useCallback(() => {
+    setLoadFailed(false);
     void appApi()
       .authSessionInfo?.()
       .then((info) => {
@@ -21,7 +25,7 @@ export function SecurityTab() {
         setExternalUser(info.tailscaleUser ?? info.proxyUser);
         setSessions(info.sessions);
       })
-      .catch(() => undefined);
+      .catch(() => setLoadFailed(true));
   }, []);
 
   useEffect(loadSessions, [loadSessions]);
@@ -41,6 +45,16 @@ export function SecurityTab() {
       loadSessions();
     });
   };
+
+  if (!mode) {
+    return (
+      <Card title="접속 · 보안">
+        <p className="hint">
+          {loadFailed ? '접속 인증 정보를 불러오지 못했습니다.' : '접속 인증 정보를 확인하는 중…'}
+        </p>
+      </Card>
+    );
+  }
 
   if (mode === 'tailscale' || mode === 'proxy') {
     return (

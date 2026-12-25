@@ -34,7 +34,7 @@ import {
   workspaceModeOf,
 } from './layout';
 import { initializeAgent, subscribeAgent } from './agentStore';
-import { initializeMcp, subscribeMcp } from './mcpStore';
+import { initializeMcp, subscribeMcp, useMcpStore } from './mcpStore';
 import { initializeRisu, subscribeRisu } from './risuStore';
 import { AiAgentDrawer } from './components/AiAgentDrawer';
 import { LibraryView } from './views/LibraryView';
@@ -64,7 +64,10 @@ function Toasts() {
   const panelShown = useLayout(sidePanelShownOf);
   const historyShown = useLayout(historyShownOf);
   const mcpMode = useLayout(workspaceModeOf) === 'mcp';
-  const besidePanel = mcpMode ? historyShown : hasPanel && panelShown;
+  const mcpInspectorVisible = useMcpStore(
+    (state) => state.activeTab === 'console' && state.activities.length > 0,
+  );
+  const besidePanel = mcpMode ? mcpInspectorVisible && historyShown : hasPanel && panelShown;
   const besideHistory = !mcpMode && besidePanel && hasHistory && historyShown;
   return (
     <div

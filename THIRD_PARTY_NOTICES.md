@@ -166,3 +166,14 @@ NovelAI는 외부 서비스이며 그 이름과 상표는 해당 소유자에게
 - 요청 주소와 마스크 동작은 공개된 서비스와 함께 쓰기 위해 구현했습니다. 서비스가 바뀌면 고쳐야 할
   수 있습니다.
 - 품질 태그와 UC 프리셋 문구는 [docs.novelai.net](https://docs.novelai.net/)의 공개 값을 따릅니다.
+
+## Character Card Spec V3 (`.charx`) · RisuAI 호환
+
+캐릭터 카드 편집·내보내기 기능은 공개된
+[Character Card Spec V3](https://github.com/kwaroran/character-card-spec-v3)(MIT 라이선스) 명세의
+`.charx` 컨테이너 구조, `card.json` 스키마 및 PNG `ccv3`/`chara` 청크 형식을 바탕으로 독자
+구현했습니다.
+
+- RisuAI는 별도 프로젝트이며 그 이름과 상표는 해당 프로젝트에 있습니다. NAI RICE는 RisuAI와 관련이
+  없는 비공식 호환 도구이며, RisuAI(GPL-3.0) 소스코드를 포함하거나 참조하지 않습니다.
+- 사용자가 여는 개별 캐릭터 카드 파일의 텍스트·로어북·이미지 저작권은 각 카드 원 제작자에게 있습니다.

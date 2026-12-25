@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { moveNextToTarget } from '../../../src/core/model/mutations';
 import type {
   RisuCardFormat,
   RisuCardListItem,
@@ -21,6 +22,7 @@ export type StoredRisuCardEntry = {
   loreCount: number;
   imageAssetCount: number;
   dirty: boolean;
+  folder?: string;
   source?: RisuCardSourceLink;
 };
 
@@ -30,7 +32,14 @@ type StoredRisuIndex = {
   cards: StoredRisuCardEntry[];
 };
 
-function toIndexEntry(session: ActiveRisuSession): StoredRisuCardEntry {
+function cleanFolder(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function toIndexEntry(session: ActiveRisuSession, folder?: string): StoredRisuCardEntry {
+  const clean = cleanFolder(folder);
   return {
     id: session.sessionId,
     name: session.fields.name.trim() || session.sourceName,
@@ -40,8 +49,19 @@ function toIndexEntry(session: ActiveRisuSession): StoredRisuCardEntry {
     loreCount: session.loreEntries.length,
     imageAssetCount: session.assets.filter((item) => item.isImage).length,
     dirty: session.dirty,
+    ...(clean ? { folder: clean } : {}),
     ...(session.source ? { source: { ...session.source } } : {}),
   };
+}
+
+function gatherAfter<T extends { id: string }>(list: T[], anchorId: string, rest: T[]): T[] {
+  if (!rest.length) return list;
+  const moving = new Set(rest.map((item) => item.id));
+  const others = list.filter((item) => !moving.has(item.id));
+  const at = others.findIndex((item) => item.id === anchorId);
+  if (at < 0) return list;
+  others.splice(at + 1, 0, ...rest);
+  return others;
 }
 
 export class RisuCardStore {
@@ -78,10 +98,17 @@ export class RisuCardStore {
         this.index = {
           schemaVersion: 1,
           activeId: typeof parsed.activeId === 'string' ? parsed.activeId : undefined,
-          cards: parsed.cards.filter(
-            (entry): entry is StoredRisuCardEntry =>
-              Boolean(entry) && typeof entry.id === 'string' && CARD_ID_RE.test(entry.id),
-          ),
+          cards: parsed.cards
+            .filter(
+              (entry): entry is StoredRisuCardEntry =>
+                Boolean(entry) && typeof entry.id === 'string' && CARD_ID_RE.test(entry.id),
+            )
+            .map((entry) => {
+              const folder = cleanFolder(entry.folder);
+              const next = { ...entry };
+              delete next.folder;
+              return folder ? { ...next, folder } : next;
+            }),
         };
       }
     } catch {
@@ -93,12 +120,10 @@ export class RisuCardStore {
   }
 
   listCards(activeId?: string): RisuCardListItem[] {
-    return [...this.index.cards]
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map((entry) => ({
-        ...entry,
-        active: entry.id === activeId,
-      }));
+    return this.index.cards.map((entry) => ({
+      ...entry,
+      active: entry.id === activeId,
+    }));
   }
 
   findMeta(id: string): StoredRisuCardEntry | undefined {
@@ -179,6 +204,7 @@ export class RisuCardStore {
     session: ActiveRisuSession | undefined,
     immediate: boolean,
     getActiveSession: () => ActiveRisuSession | undefined,
+    insertOptions?: { afterId?: string; folder?: string },
   ): string[] {
     if (!session) {
       this.clearTimer();
@@ -189,12 +215,34 @@ export class RisuCardStore {
     }
 
     session.updatedAt = new Date().toISOString();
-    const entry = toIndexEntry(session);
-    const next = [entry, ...this.index.cards.filter((item) => item.id !== entry.id)].sort((a, b) =>
-      b.updatedAt.localeCompare(a.updatedAt),
-    );
-    const evicted = next.slice(MAX_STORED_CARDS).map((item) => item.id);
-    this.index.cards = next.slice(0, MAX_STORED_CARDS);
+    const existingIndex = this.index.cards.findIndex((item) => item.id === session.sessionId);
+    const existingFolder =
+      existingIndex >= 0 ? this.index.cards[existingIndex].folder : insertOptions?.folder;
+    const entry = toIndexEntry(session, existingFolder);
+
+    let next: StoredRisuCardEntry[];
+    if (existingIndex >= 0) {
+      // 편집 중에는 사용자가 배치한 목록 순서를 유지한다.
+      next = this.index.cards.map((item, idx) => (idx === existingIndex ? entry : item));
+    } else if (insertOptions?.afterId) {
+      const afterIndex = this.index.cards.findIndex((item) => item.id === insertOptions.afterId);
+      next = [...this.index.cards];
+      if (afterIndex >= 0) next.splice(afterIndex + 1, 0, entry);
+      else next.unshift(entry);
+    } else {
+      next = [entry, ...this.index.cards];
+    }
+
+    const evicted: string[] = [];
+    if (next.length > MAX_STORED_CARDS) {
+      for (let idx = next.length - 1; idx >= 0 && next.length > MAX_STORED_CARDS; idx -= 1) {
+        if (next[idx].id === session.sessionId) continue;
+        evicted.push(next[idx].id);
+        next.splice(idx, 1);
+      }
+    }
+
+    this.index.cards = next;
     this.index.activeId = session.sessionId;
 
     if (this.cardsDir) {
@@ -214,6 +262,108 @@ export class RisuCardStore {
       }
     }
     return evicted;
+  }
+
+  updateCardMeta(
+    id: string,
+    patch: Partial<Pick<StoredRisuCardEntry, 'name' | 'dirty' | 'updatedAt'>>,
+  ): void {
+    this.index.cards = this.index.cards.map((item) =>
+      item.id === id ? { ...item, ...patch } : item,
+    );
+  }
+
+  reorderCards(ids: string[], grabbedId: string, targetId: string, keepFolder = false): boolean {
+    const moved = moveNextToTarget(this.index.cards, ids, grabbedId, targetId);
+    if (!moved) return false;
+    if (keepFolder) {
+      this.index.cards = moved;
+    } else {
+      const target = moved.find((item) => item.id === targetId);
+      const moving = new Set(ids);
+      const targetFolder = cleanFolder(target?.folder);
+      this.index.cards = moved.map((item) => {
+        if (!moving.has(item.id)) return item;
+        const next = { ...item };
+        delete next.folder;
+        return targetFolder ? { ...next, folder: targetFolder } : next;
+      });
+    }
+    this.enqueuePersist(undefined);
+    return true;
+  }
+
+  setCardsFolder(ids: string[], folder: string | undefined): void {
+    const moving = new Set(ids);
+    const clean = cleanFolder(folder);
+    this.index.cards = this.index.cards.map((item) => {
+      if (!moving.has(item.id)) return item;
+      const next = { ...item };
+      delete next.folder;
+      return clean ? { ...next, folder: clean } : next;
+    });
+    this.enqueuePersist(undefined);
+  }
+
+  groupCardsIntoFolder(ids: string[], name: string): void {
+    const clean = cleanFolder(name);
+    if (!clean) return;
+    const chosen = this.index.cards.filter((item) => ids.includes(item.id));
+    if (!chosen.length) return;
+    const [first, ...rest] = chosen;
+    this.index.cards = gatherAfter(this.index.cards, first.id, rest);
+    this.setCardsFolder(ids, clean);
+  }
+
+  moveCardsIntoFolder(ids: string[], name: string): void {
+    const clean = cleanFolder(name);
+    if (!clean) return;
+    const moving = new Set(ids);
+    const members = this.index.cards.filter(
+      (item) => item.folder === clean && !moving.has(item.id),
+    );
+    if (members.length) {
+      this.index.cards = gatherAfter(
+        this.index.cards,
+        members[members.length - 1].id,
+        this.index.cards.filter((item) => moving.has(item.id)),
+      );
+    }
+    this.setCardsFolder(ids, clean);
+  }
+
+  renameCardFolder(from: string, to: string): void {
+    const clean = cleanFolder(to);
+    if (!clean || clean === from) return;
+    const ids = this.index.cards.filter((item) => item.folder === from).map((item) => item.id);
+    if (!ids.length) return;
+    this.setCardsFolder(ids, clean);
+  }
+
+  ungroupCardFolder(name: string): void {
+    const ids = this.index.cards.filter((item) => item.folder === name).map((item) => item.id);
+    if (!ids.length) return;
+    this.setCardsFolder(ids, undefined);
+  }
+
+  restoreCardLayout(layout: Array<{ id: string; folder?: string }>): void {
+    const byId = new Map(this.index.cards.map((item) => [item.id, item]));
+    const placed = new Set<string>();
+    const restored: StoredRisuCardEntry[] = [];
+    for (const spec of layout) {
+      const existing = byId.get(spec.id);
+      if (!existing || placed.has(spec.id)) continue;
+      placed.add(spec.id);
+      const next = { ...existing };
+      delete next.folder;
+      const folder = cleanFolder(spec.folder);
+      restored.push(folder ? { ...next, folder } : next);
+    }
+    for (const item of this.index.cards) {
+      if (!placed.has(item.id)) restored.push(item);
+    }
+    this.index.cards = restored;
+    this.enqueuePersist(undefined);
   }
 
   setActiveId(id: string | undefined): void {

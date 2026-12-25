@@ -90,6 +90,19 @@
   .app-shell.agent-open > .panel-resizer.right {
     display: none;
   }
+  .ai-drawer-composer {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+}
+.ai-drawer-backdrop {
+  position: fixed;
+  top: var(--titlebar-height);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 44;
+  background: var(--overlay);
+  animation: fade-in 160ms ease both;
 }
 
 .ai-drawer-head {
@@ -1100,7 +1113,7 @@
 }
 .ai-session-list {
   margin: 0;
-  padding: 0;
+  padding: 0 0 18px;
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -1119,6 +1132,13 @@
 .ai-session-item.active {
   border-color: var(--accent-line);
   background: var(--accent-bg);
+}
+.ai-session-item.picked {
+  border-color: var(--accent);
+  background: var(--accent-a12);
+}
+.ai-session-selection {
+  margin: 0;
 }
 .ai-session-pick {
   flex: 1 1 0;

@@ -12,6 +12,7 @@ import { SECTIONS } from './sections';
 import { isTypingTarget } from './useShortcut';
 import {
   cycleLibraryList,
+  cycleMcpTools,
   cyclePromptPanel,
   cycleRisuList,
   cycleSidebar,
@@ -77,7 +78,9 @@ function cycleProject(step: 1 | -1): void {
 /** 라이브러리에서는 목록, 작업·자유 생성에서는 왼쪽 패널 */
 function cycleLeftPanel(): void {
   if (useLayout.getState().workspaceMode === 'mcp') {
-    if (useMcpStore.getState().activeTab === 'risu') cycleRisuList();
+    const tab = useMcpStore.getState().activeTab;
+    if (tab === 'risu') cycleRisuList();
+    else if (tab === 'tools') cycleMcpTools();
     return;
   }
   const { view } = useStore.getState();

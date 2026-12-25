@@ -13,7 +13,7 @@ import type {
   RisuEditableFields,
   RisuEditableLoreEntry,
 } from '../core/risu/types';
-import type { RisuPackScenesRequest } from '../shared/ipc';
+import type { RisuCardLayoutEntry, RisuPackScenesRequest } from '../shared/ipc';
 import { useAgentStore } from './agentStore';
 import { addAidFromImage, type AidSection } from './aidImport';
 import { risuApi } from './desktop';
@@ -140,6 +140,106 @@ export async function deleteRisuCards(ids: string[]): Promise<boolean> {
     return false;
   } finally {
     set({ busy: false });
+  }
+}
+
+export async function renameRisuCard(id: string, name: string): Promise<boolean> {
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  try {
+    const res = await risuApi().risuRenameCard(id, trimmed);
+    set({ summary: res.summary, cards: res.cards });
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function duplicateRisuCard(id: string): Promise<boolean> {
+  set({ busy: true });
+  try {
+    const res = await risuApi().risuDuplicateCard(id);
+    set((state) => {
+      const nextAvatars = { ...state.cardAvatars };
+      if (state.cardAvatars[id]) nextAvatars[res.summary.sessionId] = state.cardAvatars[id];
+      return { summary: res.summary, cards: res.cards, thumbs: {}, cardAvatars: nextAvatars };
+    });
+    toast(`「${res.summary.fields.name || res.summary.sourceName}」 카드를 복제했습니다.`);
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  } finally {
+    set({ busy: false });
+  }
+}
+
+export async function reorderRisuCards(
+  ids: string[],
+  grabbedId: string,
+  targetId: string,
+  keepFolder = false,
+): Promise<void> {
+  try {
+    const cards = await risuApi().risuReorderCards(ids, grabbedId, targetId, keepFolder);
+    set({ cards });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function setRisuCardsFolder(ids: string[], folder?: string): Promise<void> {
+  try {
+    const cards = await risuApi().risuSetCardsFolder(ids, folder);
+    set({ cards });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function groupRisuCardsIntoFolder(ids: string[], name: string): Promise<void> {
+  try {
+    const cards = await risuApi().risuGroupCardsIntoFolder(ids, name);
+    set({ cards });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function moveRisuCardsIntoFolder(ids: string[], name: string): Promise<void> {
+  try {
+    const cards = await risuApi().risuMoveCardsIntoFolder(ids, name);
+    set({ cards });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function renameRisuCardFolder(from: string, to: string): Promise<void> {
+  try {
+    const cards = await risuApi().risuRenameCardFolder(from, to);
+    set({ cards });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function ungroupRisuCardFolder(name: string): Promise<void> {
+  try {
+    const cards = await risuApi().risuUngroupCardFolder(name);
+    set({ cards });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+export async function restoreRisuCardLayout(layout: RisuCardLayoutEntry[]): Promise<void> {
+  try {
+    const cards = await risuApi().risuRestoreCardLayout(layout);
+    set({ cards });
+  } catch (error) {
+    toast(errorMessage(error), 'error');
   }
 }
 
@@ -416,26 +516,49 @@ export async function exportRisuCard(format: 'charx' | 'png' | 'json'): Promise<
 }
 
 export async function sendRisuAssetToAid(assetId: string, section: AidSection): Promise<void> {
-  const full = await risuApi().risuAssetFull(assetId);
-  if (!full) {
-    toast('이미지 데이터를 읽을 수 없습니다.', 'error');
-    return;
-  }
+  await sendRisuAssetsToAid([assetId], section);
+}
+
+export async function sendRisuAssetsToAid(assetIds: string[], section: AidSection): Promise<void> {
+  if (!assetIds.length) return;
   const project = currentProject();
+  const label = section === 'characterReferences' ? '캐릭터 레퍼런스' : '바이브';
   await run('라이브러리에 추가하는 중', async () => {
-    const id = await addAidFromImage(
-      section,
-      { name: full.filename, dataUrl: full.dataUrl },
-      full.name,
-      project?.id,
-    );
-    const label = section === 'characterReferences' ? '캐릭터 레퍼런스' : '바이브';
-    if (project)
-      toast(`「${full.name}」을(를) ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`);
-    else {
-      toast(`「${full.name}」을(를) 새 ${label}로 추가했습니다.`);
+    let added = 0;
+    let lastId: string | undefined;
+    let lastName = '';
+    for (const assetId of assetIds) {
+      const full = await risuApi().risuAssetFull(assetId);
+      if (!full) continue;
+      lastId = await addAidFromImage(
+        section,
+        { name: full.filename, dataUrl: full.dataUrl },
+        full.name,
+        project?.id,
+      );
+      lastName = full.name;
+      added += 1;
+    }
+    if (!added) {
+      toast('이미지 데이터를 읽을 수 없습니다.', 'error');
+      return;
+    }
+    if (added === 1) {
+      if (project) {
+        toast(`「${lastName}」을(를) ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`);
+      } else if (lastId) {
+        toast(`「${lastName}」을(를) 새 ${label}로 추가했습니다.`);
+        setWorkspaceMode('normal');
+        openLibrary(section, lastId);
+      }
+      return;
+    }
+    if (project) {
+      toast(`에셋 ${added}개를 ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`);
+    } else if (lastId) {
+      toast(`에셋 ${added}개를 새 ${label}로 추가했습니다.`);
       setWorkspaceMode('normal');
-      openLibrary(section, id);
+      openLibrary(section, lastId);
     }
   });
 }

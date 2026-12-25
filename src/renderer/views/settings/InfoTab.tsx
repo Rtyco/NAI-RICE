@@ -18,6 +18,7 @@ const CREDITS: Array<[string, string]> = [
   ['sharp', 'Apache-2.0'],
   ['libvips (sharp 포함)', 'LGPL-3.0-or-later'],
   ['태그 목록 (dbr-e621-lists-archive · Danbooru)', 'Unlicense'],
+  ['Character Card Spec V3 (.charx 규격 참고)', 'MIT'],
 ];
 
 export function InfoTab() {

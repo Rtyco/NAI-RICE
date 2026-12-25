@@ -36,6 +36,8 @@ describe('창에 맞춘 패널 폭', () => {
     sidebar: 400,
     'library-list': 480,
     'risu-list': 440,
+    'risu-lore': 420,
+    'mcp-tools': 460,
     'prompt-panel': 600,
     'side-panel': 640,
     'history-panel': 420,

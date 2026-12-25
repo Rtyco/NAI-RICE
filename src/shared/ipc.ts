@@ -477,6 +477,7 @@ export type AppCapabilities = {
   mcpAvailable: boolean;
   dockerAvailable: boolean;
   hasAuth: boolean;
+  authMode?: 'tailscale' | 'password' | 'proxy';
 };
 
 export const DESKTOP_CAPABILITIES: AppCapabilities = {
@@ -664,6 +665,11 @@ export type RisuCardDraftInput = {
   source?: RisuCardSourceLink;
 };
 
+export type RisuCardLayoutEntry = {
+  id: string;
+  folder?: string;
+};
+
 export type RisuApi = {
   risuGetSummary: () => Promise<RisuCardSummary | null>;
   risuListCards: () => Promise<RisuCardListItem[]>;
@@ -671,6 +677,25 @@ export type RisuApi = {
   risuDeleteCard: (
     id: string,
   ) => Promise<{ summary: RisuCardSummary | null; cards: RisuCardListItem[] }>;
+  risuRenameCard: (
+    id: string,
+    name: string,
+  ) => Promise<{ summary: RisuCardSummary | null; cards: RisuCardListItem[] }>;
+  risuDuplicateCard: (
+    id: string,
+  ) => Promise<{ summary: RisuCardSummary; cards: RisuCardListItem[] }>;
+  risuReorderCards: (
+    ids: string[],
+    grabbedId: string,
+    targetId: string,
+    keepFolder?: boolean,
+  ) => Promise<RisuCardListItem[]>;
+  risuSetCardsFolder: (ids: string[], folder?: string) => Promise<RisuCardListItem[]>;
+  risuGroupCardsIntoFolder: (ids: string[], name: string) => Promise<RisuCardListItem[]>;
+  risuMoveCardsIntoFolder: (ids: string[], name: string) => Promise<RisuCardListItem[]>;
+  risuRenameCardFolder: (from: string, to: string) => Promise<RisuCardListItem[]>;
+  risuUngroupCardFolder: (name: string) => Promise<RisuCardListItem[]>;
+  risuRestoreCardLayout: (layout: RisuCardLayoutEntry[]) => Promise<RisuCardListItem[]>;
   risuOpenDialog: () => Promise<RisuCardSummary | null>;
   risuOpenPath: (filePath: string) => Promise<RisuCardSummary>;
   risuOpenBytes: (filename: string, bytes: Uint8Array) => Promise<RisuCardSummary>;

@@ -274,6 +274,7 @@ export function Sidebar() {
   const view = useStore((state) => state.view);
   const queue = useStore((state) => state.queue);
   const workspaceMode = useLayout(workspaceModeOf);
+  const mcpTab = useMcpStore((state) => state.activeTab);
   const mcpProjectId = useMcpStore((state) => state.selectedProjectId);
   const mcpTouched = useMcpStore((state) => state.touchedProjects);
   // 숨김 단계에서도 펼친 모습으로 그려 둬야 가장자리 보기가 그대로 보여 준다.
@@ -312,7 +313,10 @@ export function Sidebar() {
   };
   const touch = useGroupTarget({
     picked: () => (collapsed ? [] : [...selection.selected]),
-    current: () => (!collapsed && view.kind === 'project' ? view.projectId : undefined),
+    current: () =>
+      !collapsed && workspaceMode === 'normal' && view.kind === 'project'
+        ? view.projectId
+        : undefined,
     group,
   });
 
@@ -346,7 +350,7 @@ export function Sidebar() {
         collapsed={collapsed}
         active={
           isMcp
-            ? mcpProjectId === project.id
+            ? mcpTab === 'console' && mcpProjectId === project.id
             : view.kind === 'project' && view.projectId === project.id
         }
         dragType={DRAG_TYPE}

@@ -607,6 +607,26 @@ export async function deleteAgentSession(id: string): Promise<boolean> {
   }
 }
 
+export async function deleteAgentSessions(ids: string[]): Promise<boolean> {
+  if (!ids.length) return false;
+  if (ids.length === 1) return deleteAgentSession(ids[0]);
+  try {
+    let lastState = get().session;
+    let lastSessions = get().sessions;
+    for (const id of ids) {
+      const result = await agentApi().agentDeleteSession(id);
+      lastState = result.state;
+      lastSessions = result.sessions;
+    }
+    set({ session: lastState, sessions: lastSessions, localMessages: [] });
+    toast(`컨텍스트 ${ids.length}개를 삭제했습니다.`);
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
 export async function exportAgentMarkdown(): Promise<void> {
   try {
     const markdown = await agentApi().agentExportMarkdown();

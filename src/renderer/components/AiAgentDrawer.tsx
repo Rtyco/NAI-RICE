@@ -48,6 +48,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const view = useStore((state) => state.view);
   const detailEmotionId = useStore((state) => state.detailEmotionId);
   const workspaceMode = useLayout(workspaceModeOf);
+  const widthClass = useLayout((state) => state.widthClass);
   const session = useAgentStore((state) => state.session);
   const sessions = useAgentStore((state) => state.sessions);
   const localMessages = useAgentStore((state) => state.localMessages);
@@ -145,6 +146,22 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
     const el = feedRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [feedMessages.length, session.pendingApproval, session.pendingPlan, session.running]);
+
+  const narrowOverlay = open && (widthClass === 'narrow' || widthClass === 'phone');
+  useEffect(() => {
+    if (!narrowOverlay) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('.modal-backdrop, .context-menu, .menu-popup')) return;
+      if (openPopover !== 'none') {
+        setOpenPopover('none');
+        return;
+      }
+      setAgentDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [narrowOverlay, openPopover]);
 
   if (!agent) return null;
 
@@ -434,505 +451,514 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const shownPopover = open ? openPopover : 'none';
 
   return (
-    <aside
-      className={`ai-agent-drawer ${open ? 'open' : 'closed'} ${dragOver ? 'drag-over' : ''}`}
-      aria-label="AI 에이전트"
-      aria-hidden={!open}
-      inert={!open}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-    >
-      <header className="ai-drawer-head">
-        <Icon name="agent" size={15} />
-        <button
-          type="button"
-          className="ai-session-head-btn"
-          title={`컨텍스트 전환 · ${session.sessionTitle || '새 대화'}${liveSessionProject ? ` (작업: ${liveSessionProject})` : ' (공통)'}`}
-          onClick={() => togglePopover('history')}
-        >
-          <b>
-            {session.sessionTitle && session.sessionTitle !== '새 대화'
-              ? session.sessionTitle
-              : 'AI 에이전트'}
-          </b>
-          {liveSessionProject && <span className="ai-head-proj">{liveSessionProject}</span>}
-        </button>
-        <span className={`pill ${trustBadge.cls}`} title={trustBadge.title}>
-          {trustBadge.label}
-        </span>
-        <div className="header-spacer" />
-        <button
-          type="button"
-          className={`icon-button ${shownPopover === 'history' ? 'active' : ''}`}
-          title={`컨텍스트 목록 (${sessions.length})`}
-          aria-label="컨텍스트 목록"
-          aria-expanded={shownPopover === 'history'}
-          onClick={() => togglePopover('history')}
-        >
-          <Icon name="history" size={14} />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          title="새 컨텍스트"
-          aria-label="새 컨텍스트"
-          disabled={session.running}
-          onClick={() => void createAgentSession({ bindCurrentProject: view.kind === 'project' })}
-        >
-          <Icon name="plus" size={14} />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          title="AI 에이전트 설정"
-          aria-label="AI 에이전트 설정"
-          onClick={() => void openMcpAgentSettings()}
-        >
-          <Icon name="settings" size={14} />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          title="닫기 (Ctrl+Shift+A)"
-          aria-label="닫기"
+    <>
+      {narrowOverlay && (
+        <div
+          className="ai-drawer-backdrop"
+          aria-hidden="true"
           onClick={() => setAgentDrawerOpen(false)}
-        >
-          <Icon name="close" size={14} />
-        </button>
-      </header>
-
-      {shownPopover === 'history' && (
-        <AgentSessionMenu
-          sessions={sessions}
-          running={session.running}
-          hasMessages={session.messages.length > 0}
-          onClose={() => setOpenPopover('none')}
         />
       )}
+      <aside
+        className={`ai-agent-drawer ${open ? 'open' : 'closed'} ${dragOver ? 'drag-over' : ''}`}
+        aria-label="AI 에이전트"
+        aria-hidden={!open}
+        inert={!open}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <header className="ai-drawer-head">
+          <Icon name="agent" size={15} />
+          <button
+            type="button"
+            className="ai-session-head-btn"
+            title={`컨텍스트 전환 · ${session.sessionTitle || '새 대화'}${liveSessionProject ? ` (작업: ${liveSessionProject})` : ' (공통)'}`}
+            onClick={() => togglePopover('history')}
+          >
+            <b>
+              {session.sessionTitle && session.sessionTitle !== '새 대화'
+                ? session.sessionTitle
+                : 'AI 에이전트'}
+            </b>
+            {liveSessionProject && <span className="ai-head-proj">{liveSessionProject}</span>}
+          </button>
+          <span className={`pill ${trustBadge.cls}`} title={trustBadge.title}>
+            {trustBadge.label}
+          </span>
+          <div className="header-spacer" />
+          <button
+            type="button"
+            className={`icon-button ${shownPopover === 'history' ? 'active' : ''}`}
+            title={`컨텍스트 목록 (${sessions.length})`}
+            aria-label="컨텍스트 목록"
+            aria-expanded={shownPopover === 'history'}
+            onClick={() => togglePopover('history')}
+          >
+            <Icon name="history" size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title="새 컨텍스트"
+            aria-label="새 컨텍스트"
+            disabled={session.running}
+            onClick={() => void createAgentSession({ bindCurrentProject: view.kind === 'project' })}
+          >
+            <Icon name="plus" size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title="AI 에이전트 설정"
+            aria-label="AI 에이전트 설정"
+            onClick={() => void openMcpAgentSettings()}
+          >
+            <Icon name="settings" size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title="닫기 (Ctrl+Shift+A)"
+            aria-label="닫기"
+            onClick={() => setAgentDrawerOpen(false)}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </header>
 
-      <div className="ai-drawer-subbar">
-        <button
-          type="button"
-          className="ai-model-chip"
-          title="모델 설정"
-          onClick={() => void openMcpAgentSettings()}
-        >
-          <span>{agent.model || '모델 미지정'}</span>
-        </button>
-        <label className="ai-context-toggle" title="현재 화면 참고">
-          <input
-            type="checkbox"
-            checked={agent.includeContext}
-            onChange={(event) => patchAgent({ includeContext: event.target.checked })}
-          />
-          <span>{contextLabel}</span>
-        </label>
-        <button
-          type="button"
-          className={`ai-style-trigger ${shownPopover === 'refs' ? 'active' : ''}`}
-          aria-expanded={shownPopover === 'refs'}
-          title="인용 중인 콘텐츠"
-          onClick={() => togglePopover('refs')}
-        >
-          인용 {totalRefCount}
-        </button>
-        <button
-          type="button"
-          className={`ai-style-trigger ${shownPopover === 'style' ? 'active' : ''}`}
-          aria-expanded={shownPopover === 'style'}
-          title={`자연어 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel}`}
-          onClick={() => togglePopover('style')}
-        >
-          스타일 ▾
-        </button>
-      </div>
-
-      {shownPopover === 'refs' && (
-        <AgentReferencesPopover
-          sessionId={session.sessionId}
-          sessionProjectId={session.projectId}
-          sessionProjectName={session.projectName}
-          pendingRefs={pendingRefs}
-          activeRefs={activeRefs}
-          onToggleIncludeContext={() => patchAgent({ includeContext: !agent.includeContext })}
-          onOpenAttachedCard={() => {
-            if (!attachedCard) return;
-            void openDialog((close) => <RisuCardDetailModal card={attachedCard} close={close} />);
-          }}
-          onClose={() => setOpenPopover('none')}
-        />
-      )}
-
-      {shownPopover === 'style' && (
-        <div className="ai-style-popover" role="group" aria-label="자연어 제어">
-          <label>
-            <span>캐릭터</span>
-            <select
-              value={agent.characterPromptStyle}
-              onChange={(event) =>
-                patchAgent({ characterPromptStyle: event.target.value as AgentPromptStyle })
-              }
-            >
-              {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.shortLabel}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>씬</span>
-            <select
-              value={agent.scenePromptStyle}
-              onChange={(event) =>
-                patchAgent({ scenePromptStyle: event.target.value as AgentPromptStyle })
-              }
-            >
-              {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.shortLabel}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-
-      {((session.conversationTurns ?? 0) > 0 || session.running) && (
-        <AgentMetricsBar
-          metrics={session.metrics}
-          running={session.running}
-          hasConversation={(session.conversationTurns ?? 0) > 0}
-          open={shownPopover === 'metrics'}
-          onToggle={() => togglePopover('metrics')}
-        />
-      )}
-
-      {attachedCard && (
-        <div className="ai-risu-card-bar">
-          {attachedCard.portrait && (
-            <img
-              src={attachedCard.portrait.dataUrl}
-              alt={attachedCard.name}
-              className="ai-risu-thumb"
-            />
-          )}
-          <div className="ai-risu-info">
-            <b>{attachedCard.name}</b>
-            <small>
-              {attachedCard.format.toUpperCase()}
-              {attachedCard.loreEntries.length > 0
-                ? ` · 로어 ${attachedCard.loreEntries.length}`
-                : ''}
-            </small>
-          </div>
-          <div className="ai-risu-actions">
-            {attachedCard.portrait && (
-              <button
-                type="button"
-                className="link-button"
-                title="캐릭터 레퍼런스로 추가"
-                onClick={() => void addAttachedPortraitAsReference()}
-              >
-                레퍼런스
-              </button>
-            )}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() =>
-                void openDialog((close) => (
-                  <RisuCardDetailModal card={attachedCard} close={close} />
-                ))
-              }
-            >
-              보기
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              title="첨부 해제"
-              aria-label="첨부 해제"
-              onClick={detachRisuCard}
-            >
-              <Icon name="close" size={13} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div ref={feedRef} className="ai-drawer-feed">
-        {feedMessages.length === 0 ? (
-          <div className="ai-drawer-empty">
-            {!ready ? (
-              <div className="ai-setup-card">
-                <b>API 또는 로컬 AI를 연결하십시오.</b>
-                <div className="agent-step-actions">
-                  <button
-                    type="button"
-                    className="accent"
-                    onClick={() => void openMcpAgentSettings()}
-                  >
-                    설정 열기
-                  </button>
-                  <button type="button" onClick={() => setSettingsOpen(true, 'agent')}>
-                    설정 창
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <section className="ai-empty-section">
-                  <span className="ai-empty-label">
-                    {attachedCard ? `「${attachedCard.name}」 예시 요청` : '예시 요청'}
-                  </span>
-                  <div className="ai-starter-list">
-                    {starterExamples.map((example) => (
-                      <button
-                        key={example}
-                        type="button"
-                        className="ai-starter-btn"
-                        title="입력창에 채우기"
-                        onClick={() => insertIntoComposer(example)}
-                      >
-                        {example}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-                <section className="ai-empty-section">
-                  <span className="ai-empty-label">명령어</span>
-                  <div className="ai-cmd-grid">
-                    {AGENT_SLASH_COMMANDS.map((cmd) => (
-                      <button
-                        key={cmd.id}
-                        type="button"
-                        className="ai-cmd-chip"
-                        title={`${cmd.name}${cmd.args ? ` ${cmd.args}` : ''} 입력`}
-                        onClick={() => insertIntoComposer(cmd.insertText)}
-                      >
-                        <code>{cmd.name}</code>
-                        <span>{cmd.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              </>
-            )}
-          </div>
-        ) : (
-          feedMessages.map((message, idx) => {
-            const prev = idx > 0 ? feedMessages[idx - 1] : undefined;
-            const showCutoff = Boolean(prev?.compacted && !message.compacted);
-            return (
-              <div key={message.id} className="agent-msg-wrap">
-                {showCutoff && (
-                  <div className="ai-context-cutoff" role="separator">
-                    <span>이전 대화는 압축됨</span>
-                  </div>
-                )}
-                <AgentMessageItem
-                  message={message}
-                  isLocal={localIds.has(message.id)}
-                  running={session.running}
-                  cacheActive={cacheActive}
-                  sessionMessages={session.messages}
-                  sessionIndex={sessionIndexMap.get(message.id) ?? -1}
-                  pendingStepId={session.pendingApproval?.stepId}
-                />
-              </div>
-            );
-          })
-        )}
-
-        {session.pendingPlan && (
-          <AgentPlanCard key={session.pendingPlan.planId} plan={session.pendingPlan} />
-        )}
-
-        {session.running && !session.pendingApproval && !session.pendingPlan && (
-          <div className="ai-running-indicator">
-            <span className="mcp-dot running" />
-            <span>
-              응답 중… ({session.stepCount}/{session.maxSteps})
-              {session.activePlan ? ` · ${session.activePlan.stageLabel}` : ''}
-            </span>
-          </div>
-        )}
-      </div>
-
-      <div className="ai-drawer-composer">
-        {shownPopover === 'auto' && (
-          <AgentAutoApprovePopover
-            agent={agent}
-            onPatch={patchAgent}
+        {shownPopover === 'history' && (
+          <AgentSessionMenu
+            sessions={sessions}
+            running={session.running}
+            hasMessages={session.messages.length > 0}
             onClose={() => setOpenPopover('none')}
           />
         )}
 
-        {slashMatches.length > 0 && (
-          <div className="ai-slash-menu" role="listbox" aria-label="슬래시 명령어">
-            {slashMatches.map((cmd, idx) => (
-              <button
-                key={cmd.id}
-                type="button"
-                role="option"
-                aria-selected={idx === clampedSlashIndex}
-                className={`ai-slash-item ${idx === clampedSlashIndex ? 'active' : ''}`}
-                onMouseMove={() => idx !== clampedSlashIndex && setSlashIndex(idx)}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  applySlashCommand(cmd, true);
-                }}
+        <div className="ai-drawer-subbar">
+          <button
+            type="button"
+            className="ai-model-chip"
+            title="모델 설정"
+            onClick={() => void openMcpAgentSettings()}
+          >
+            <span>{agent.model || '모델 미지정'}</span>
+          </button>
+          <label className="ai-context-toggle" title="현재 화면 참고">
+            <input
+              type="checkbox"
+              checked={agent.includeContext}
+              onChange={(event) => patchAgent({ includeContext: event.target.checked })}
+            />
+            <span>{contextLabel}</span>
+          </label>
+          <button
+            type="button"
+            className={`ai-style-trigger ${shownPopover === 'refs' ? 'active' : ''}`}
+            aria-expanded={shownPopover === 'refs'}
+            title="인용 중인 콘텐츠"
+            onClick={() => togglePopover('refs')}
+          >
+            인용 {totalRefCount}
+          </button>
+          <button
+            type="button"
+            className={`ai-style-trigger ${shownPopover === 'style' ? 'active' : ''}`}
+            aria-expanded={shownPopover === 'style'}
+            title={`자연어 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel}`}
+            onClick={() => togglePopover('style')}
+          >
+            스타일 ▾
+          </button>
+        </div>
+
+        {shownPopover === 'refs' && (
+          <AgentReferencesPopover
+            sessionId={session.sessionId}
+            sessionProjectId={session.projectId}
+            sessionProjectName={session.projectName}
+            pendingRefs={pendingRefs}
+            activeRefs={activeRefs}
+            onToggleIncludeContext={() => patchAgent({ includeContext: !agent.includeContext })}
+            onOpenAttachedCard={() => {
+              if (!attachedCard) return;
+              void openDialog((close) => <RisuCardDetailModal card={attachedCard} close={close} />);
+            }}
+            onClose={() => setOpenPopover('none')}
+          />
+        )}
+
+        {shownPopover === 'style' && (
+          <div className="ai-style-popover" role="group" aria-label="자연어 제어">
+            <label>
+              <span>캐릭터</span>
+              <select
+                value={agent.characterPromptStyle}
+                onChange={(event) =>
+                  patchAgent({ characterPromptStyle: event.target.value as AgentPromptStyle })
+                }
               >
-                <code>
-                  {cmd.name}
-                  {cmd.args ? ` ${cmd.args}` : ''}
-                </code>
-                <span>{cmd.label}</span>
-              </button>
-            ))}
+                {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>씬</span>
+              <select
+                value={agent.scenePromptStyle}
+                onChange={(event) =>
+                  patchAgent({ scenePromptStyle: event.target.value as AgentPromptStyle })
+                }
+              >
+                {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         )}
 
-        {mentionCandidates.length > 0 && (
-          <div className="ai-slash-menu" role="listbox" aria-label="항목 참조">
-            {mentionCandidates.map((cand, idx) => (
-              <button
-                key={`${cand.kind}-${cand.id}`}
-                type="button"
-                role="option"
-                aria-selected={idx === clampedMentionIndex}
-                className={`ai-slash-item ${idx === clampedMentionIndex ? 'active' : ''}`}
-                onMouseMove={() => idx !== clampedMentionIndex && setMentionIndex(idx)}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  applyMentionCandidate(cand);
-                }}
-              >
-                <span className="ai-mention-row">
-                  <span className="pill">{cand.badge}</span>
-                  <b>{cand.label}</b>
-                </span>
-                {cand.sublabel && <span className="ai-mention-sub">{cand.sublabel}</span>}
-              </button>
-            ))}
-          </div>
+        {((session.conversationTurns ?? 0) > 0 || session.running) && (
+          <AgentMetricsBar
+            metrics={session.metrics}
+            running={session.running}
+            hasConversation={(session.conversationTurns ?? 0) > 0}
+            open={shownPopover === 'metrics'}
+            onToggle={() => togglePopover('metrics')}
+          />
         )}
 
-        {attachedMentions.length > 0 && (
-          <div className="ai-mention-chips">
-            {attachedMentions.map((ref) => (
-              <span key={`${ref.kind}-${ref.id}`} className="ai-mention-chip">
-                <small>{mentionKindLabel(ref.kind)}</small>
-                <span>{ref.label}</span>
+        {attachedCard && (
+          <div className="ai-risu-card-bar">
+            {attachedCard.portrait && (
+              <img
+                src={attachedCard.portrait.dataUrl}
+                alt={attachedCard.name}
+                className="ai-risu-thumb"
+              />
+            )}
+            <div className="ai-risu-info">
+              <b>{attachedCard.name}</b>
+              <small>
+                {attachedCard.format.toUpperCase()}
+                {attachedCard.loreEntries.length > 0
+                  ? ` · 로어 ${attachedCard.loreEntries.length}`
+                  : ''}
+              </small>
+            </div>
+            <div className="ai-risu-actions">
+              {attachedCard.portrait && (
                 <button
                   type="button"
-                  title="참조 제거"
-                  aria-label={`${ref.label} 참조 제거`}
-                  onClick={() => removeAttachedMention(ref.kind, ref.id)}
+                  className="link-button"
+                  title="캐릭터 레퍼런스로 추가"
+                  onClick={() => void addAttachedPortraitAsReference()}
                 >
-                  ×
+                  레퍼런스
                 </button>
-              </span>
-            ))}
+              )}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() =>
+                  void openDialog((close) => (
+                    <RisuCardDetailModal card={attachedCard} close={close} />
+                  ))
+                }
+              >
+                보기
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                title="첨부 해제"
+                aria-label="첨부 해제"
+                onClick={detachRisuCard}
+              >
+                <Icon name="close" size={13} />
+              </button>
+            </div>
           </div>
         )}
 
-        <textarea
-          ref={composerRef}
-          value={draft}
-          rows={3}
-          disabled={session.running}
-          placeholder={
-            ready ? '메시지, @항목, /명령어 입력…' : '설정 필요 (/help · /model 사용 가능)'
-          }
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setCursorPos(event.target.selectionStart ?? event.target.value.length);
-            setSlashDismissed(false);
-            setSlashIndex(0);
-            setMentionDismissed(false);
-            setMentionIndex(0);
-          }}
-          onClick={(event) => setCursorPos(event.currentTarget.selectionStart ?? 0)}
-          onKeyUp={(event) => setCursorPos(event.currentTarget.selectionStart ?? 0)}
-          onKeyDown={onKeyDown}
-        />
-        <div className="ai-composer-bar">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".charx,.png,.json"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void attachRisuCardFile(file);
-              event.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            className="link-button with-icon"
-            title="Risu 카드 첨부"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Icon name="card" size={13} /> Risu 카드
-          </button>
-          <button
-            type="button"
-            className={`ai-auto-trigger with-icon ${shownPopover === 'auto' ? 'active' : ''} ${autoApproveElevated ? 'has-elevated' : ''}`}
-            aria-expanded={shownPopover === 'auto'}
-            title="자동 승인 설정"
-            onClick={() => togglePopover('auto')}
-          >
-            <Icon name="shield" size={12} />
-            <span>{autoApproveSummary}</span>
-          </button>
-          <button
-            type="button"
-            className={`ai-plan-toggle ${agent.planMode ? 'active' : ''}`}
-            aria-pressed={agent.planMode}
-            title="단계 선택 계획 모드 (/plan)"
-            onClick={() => patchAgent({ planMode: !agent.planMode }, true)}
-          >
-            계획{agent.planMode ? ' 켬' : ''}
-          </button>
-          <div className="header-spacer" />
-          {draftTokensEstimate > 0 && !session.running && (
-            <small className="ai-draft-tok" title="예상 입력 토큰">
-              ~{formatCompactTokens(draftTokensEstimate)} tok
-            </small>
-          )}
-          {session.running ? (
-            <button
-              type="button"
-              className="danger-quiet with-icon"
-              onClick={() => void stopAgent()}
-            >
-              <Icon name="close" size={13} /> 중지
-            </button>
+        <div ref={feedRef} className="ai-drawer-feed">
+          {feedMessages.length === 0 ? (
+            <div className="ai-drawer-empty">
+              {!ready ? (
+                <div className="ai-setup-card">
+                  <b>API 또는 로컬 AI를 연결하십시오.</b>
+                  <div className="agent-step-actions">
+                    <button
+                      type="button"
+                      className="accent"
+                      onClick={() => void openMcpAgentSettings()}
+                    >
+                      설정 열기
+                    </button>
+                    <button type="button" onClick={() => setSettingsOpen(true, 'agent')}>
+                      설정 창
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <section className="ai-empty-section">
+                    <span className="ai-empty-label">
+                      {attachedCard ? `「${attachedCard.name}」 예시 요청` : '예시 요청'}
+                    </span>
+                    <div className="ai-starter-list">
+                      {starterExamples.map((example) => (
+                        <button
+                          key={example}
+                          type="button"
+                          className="ai-starter-btn"
+                          title="입력창에 채우기"
+                          onClick={() => insertIntoComposer(example)}
+                        >
+                          {example}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                  <section className="ai-empty-section">
+                    <span className="ai-empty-label">명령어</span>
+                    <div className="ai-cmd-grid">
+                      {AGENT_SLASH_COMMANDS.map((cmd) => (
+                        <button
+                          key={cmd.id}
+                          type="button"
+                          className="ai-cmd-chip"
+                          title={`${cmd.name}${cmd.args ? ` ${cmd.args}` : ''} 입력`}
+                          onClick={() => insertIntoComposer(cmd.insertText)}
+                        >
+                          <code>{cmd.name}</code>
+                          <span>{cmd.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                </>
+              )}
+            </div>
           ) : (
-            <button
-              type="button"
-              className="accent"
-              disabled={
-                !draft.trim().startsWith('/') && (!ready || (!draft.trim() && !attachedCard))
-              }
-              onClick={submit}
-            >
-              전송
-            </button>
+            feedMessages.map((message, idx) => {
+              const prev = idx > 0 ? feedMessages[idx - 1] : undefined;
+              const showCutoff = Boolean(prev?.compacted && !message.compacted);
+              return (
+                <div key={message.id} className="agent-msg-wrap">
+                  {showCutoff && (
+                    <div className="ai-context-cutoff" role="separator">
+                      <span>이전 대화는 압축됨</span>
+                    </div>
+                  )}
+                  <AgentMessageItem
+                    message={message}
+                    isLocal={localIds.has(message.id)}
+                    running={session.running}
+                    cacheActive={cacheActive}
+                    sessionMessages={session.messages}
+                    sessionIndex={sessionIndexMap.get(message.id) ?? -1}
+                    pendingStepId={session.pendingApproval?.stepId}
+                  />
+                </div>
+              );
+            })
+          )}
+
+          {session.pendingPlan && (
+            <AgentPlanCard key={session.pendingPlan.planId} plan={session.pendingPlan} />
+          )}
+
+          {session.running && !session.pendingApproval && !session.pendingPlan && (
+            <div className="ai-running-indicator">
+              <span className="mcp-dot running" />
+              <span>
+                응답 중… ({session.stepCount}/{session.maxSteps})
+                {session.activePlan ? ` · ${session.activePlan.stageLabel}` : ''}
+              </span>
+            </div>
           )}
         </div>
-      </div>
 
-      {dragOver && (
-        <div className="ai-drawer-drop-overlay">
-          <b>Risu 카드 놓기</b>
-          <span>.charx · .png · .json</span>
+        <div className="ai-drawer-composer">
+          {shownPopover === 'auto' && (
+            <AgentAutoApprovePopover
+              agent={agent}
+              onPatch={patchAgent}
+              onClose={() => setOpenPopover('none')}
+            />
+          )}
+
+          {slashMatches.length > 0 && (
+            <div className="ai-slash-menu" role="listbox" aria-label="슬래시 명령어">
+              {slashMatches.map((cmd, idx) => (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === clampedSlashIndex}
+                  className={`ai-slash-item ${idx === clampedSlashIndex ? 'active' : ''}`}
+                  onMouseMove={() => idx !== clampedSlashIndex && setSlashIndex(idx)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    applySlashCommand(cmd, true);
+                  }}
+                >
+                  <code>
+                    {cmd.name}
+                    {cmd.args ? ` ${cmd.args}` : ''}
+                  </code>
+                  <span>{cmd.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mentionCandidates.length > 0 && (
+            <div className="ai-slash-menu" role="listbox" aria-label="항목 참조">
+              {mentionCandidates.map((cand, idx) => (
+                <button
+                  key={`${cand.kind}-${cand.id}`}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === clampedMentionIndex}
+                  className={`ai-slash-item ${idx === clampedMentionIndex ? 'active' : ''}`}
+                  onMouseMove={() => idx !== clampedMentionIndex && setMentionIndex(idx)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    applyMentionCandidate(cand);
+                  }}
+                >
+                  <span className="ai-mention-row">
+                    <span className="pill">{cand.badge}</span>
+                    <b>{cand.label}</b>
+                  </span>
+                  {cand.sublabel && <span className="ai-mention-sub">{cand.sublabel}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {attachedMentions.length > 0 && (
+            <div className="ai-mention-chips">
+              {attachedMentions.map((ref) => (
+                <span key={`${ref.kind}-${ref.id}`} className="ai-mention-chip">
+                  <small>{mentionKindLabel(ref.kind)}</small>
+                  <span>{ref.label}</span>
+                  <button
+                    type="button"
+                    title="참조 제거"
+                    aria-label={`${ref.label} 참조 제거`}
+                    onClick={() => removeAttachedMention(ref.kind, ref.id)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <textarea
+            ref={composerRef}
+            value={draft}
+            rows={3}
+            disabled={session.running}
+            placeholder={
+              ready ? '메시지, @항목, /명령어 입력…' : '설정 필요 (/help · /model 사용 가능)'
+            }
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setCursorPos(event.target.selectionStart ?? event.target.value.length);
+              setSlashDismissed(false);
+              setSlashIndex(0);
+              setMentionDismissed(false);
+              setMentionIndex(0);
+            }}
+            onClick={(event) => setCursorPos(event.currentTarget.selectionStart ?? 0)}
+            onKeyUp={(event) => setCursorPos(event.currentTarget.selectionStart ?? 0)}
+            onKeyDown={onKeyDown}
+          />
+          <div className="ai-composer-bar">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".charx,.png,.json"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void attachRisuCardFile(file);
+                event.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="link-button with-icon"
+              title="Risu 카드 첨부"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Icon name="card" size={13} /> Risu 카드
+            </button>
+            <button
+              type="button"
+              className={`ai-auto-trigger with-icon ${shownPopover === 'auto' ? 'active' : ''} ${autoApproveElevated ? 'has-elevated' : ''}`}
+              aria-expanded={shownPopover === 'auto'}
+              title="자동 승인 설정"
+              onClick={() => togglePopover('auto')}
+            >
+              <Icon name="shield" size={12} />
+              <span>{autoApproveSummary}</span>
+            </button>
+            <button
+              type="button"
+              className={`ai-plan-toggle ${agent.planMode ? 'active' : ''}`}
+              aria-pressed={agent.planMode}
+              title="단계 선택 계획 모드 (/plan)"
+              onClick={() => patchAgent({ planMode: !agent.planMode }, true)}
+            >
+              계획{agent.planMode ? ' 켬' : ''}
+            </button>
+            <div className="header-spacer" />
+            {draftTokensEstimate > 0 && !session.running && (
+              <small className="ai-draft-tok" title="예상 입력 토큰">
+                ~{formatCompactTokens(draftTokensEstimate)} tok
+              </small>
+            )}
+            {session.running ? (
+              <button
+                type="button"
+                className="danger-quiet with-icon"
+                onClick={() => void stopAgent()}
+              >
+                <Icon name="close" size={13} /> 중지
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="accent"
+                disabled={
+                  !draft.trim().startsWith('/') && (!ready || (!draft.trim() && !attachedCard))
+                }
+                onClick={submit}
+              >
+                전송
+              </button>
+            )}
+          </div>
         </div>
-      )}
-    </aside>
+
+        {dragOver && (
+          <div className="ai-drawer-drop-overlay">
+            <b>Risu 카드 놓기</b>
+            <span>.charx · .png · .json</span>
+          </div>
+        )}
+      </aside>
+    </>
   );
 }
