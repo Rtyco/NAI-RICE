@@ -108,6 +108,11 @@ export function useCanvasToolbarFit(ref: RefObject<HTMLElement | null>): void {
   useFitLevels(ref, 8, clipped);
 }
 
+/** AI · MCP 통합 머리줄을 한 줄로 단계 압축한다(mcp.css의 .fit-1 … .fit-4). */
+export function useAiStudioHeaderFit(ref: RefObject<HTMLElement | null>, mode: string): void {
+  useFitLevels(ref, 4, clipped, 0, mode);
+}
+
 /**
  * 펼친 설정 줄을 한 줄로 둔다(chips.css의 .fit-1 … .fit-6). 머리줄에 접은 칩은 useHeaderFit이 맡는다.
  * 줄바꿈을 고른 사용자면 줄이지 않는다(.wrap). 막대의 className을 돌려준다.

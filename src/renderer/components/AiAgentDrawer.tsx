@@ -599,13 +599,15 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
         </div>
       )}
 
-      <AgentMetricsBar
-        metrics={session.metrics}
-        running={session.running}
-        hasConversation={(session.conversationTurns ?? 0) > 0}
-        open={shownPopover === 'metrics'}
-        onToggle={() => togglePopover('metrics')}
-      />
+      {((session.conversationTurns ?? 0) > 0 || session.running) && (
+        <AgentMetricsBar
+          metrics={session.metrics}
+          running={session.running}
+          hasConversation={(session.conversationTurns ?? 0) > 0}
+          open={shownPopover === 'metrics'}
+          onToggle={() => togglePopover('metrics')}
+        />
+      )}
 
       {attachedCard && (
         <div className="ai-risu-card-bar">

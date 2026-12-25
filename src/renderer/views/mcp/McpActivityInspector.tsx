@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MCP_ACTIVITY_KIND_LABEL } from '../../../core/ai/toolCatalog';
+import { MCP_ACTIVITY_KIND_LABEL, mcpToolTitle } from '../../../core/ai/toolCatalog';
 import type { McpActivityEntry } from '../../../core/ai/types';
 import { isActive } from '../../../core/jobs/JobLifecycle';
 import { Icon } from '../../components/Icon';
@@ -64,7 +64,9 @@ export function McpActivityInspector({ entry }: { entry: McpActivityEntry }) {
           <span className={`mcp-kind-badge kind-${entry.kind}`}>
             {MCP_ACTIVITY_KIND_LABEL[entry.kind]}
           </span>
-          <code className="mcp-inspector-tool">{entry.tool}</code>
+          <b className="mcp-inspector-tool" title={entry.tool}>
+            {mcpToolTitle(entry.tool)}
+          </b>
         </div>
         <small className="mcp-inspector-meta">
           {formatMcpClock(entry.timestamp)} · {entry.durationMs}ms

@@ -563,7 +563,30 @@
 .ai-composer-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+}
+.ai-composer-bar button {
+  flex: none;
+  white-space: nowrap;
+}
+.ai-composer-bar .ai-auto-trigger {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 116px;
+  overflow: hidden;
+}
+.ai-composer-bar .ai-auto-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-composer-bar .ai-draft-tok {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-drawer-drop-overlay {
@@ -760,6 +783,28 @@
   resize: vertical;
 }
 
+.titlebar-action.titlebar-agent-btn {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+}
+.titlebar-agent-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (max-width: 1160px) {
+  .titlebar-action.titlebar-agent-btn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+  .titlebar-agent-label {
+    display: none;
+  }
+}
 .titlebar-action.agent-running {
   position: relative;
 }

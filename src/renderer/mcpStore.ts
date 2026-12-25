@@ -80,8 +80,8 @@ export const useMcpStore = create<McpStoreState>(() => ({
   tools: [],
   clientStatuses: [],
   unreadCount: 0,
-  activeTab: 'console',
-  lastMcpTab: 'console',
+  activeTab: 'connect',
+  lastMcpTab: 'connect',
   selectedClient: readSelectedClient(),
   busy: false,
   touchedProjects: {},
@@ -91,6 +91,7 @@ const set = useMcpStore.setState;
 const get = useMcpStore.getState;
 
 let mcpInitialized = false;
+let userPickedMcpTab = false;
 
 export async function initializeMcp(): Promise<void> {
   if (mcpInitialized) return;
@@ -102,14 +103,18 @@ export async function initializeMcp(): Promise<void> {
       mcpApi().mcpTools(),
       mcpApi().mcpClientStatuses(),
     ]);
-    set({
+    const defaultSubTab: McpSubTab = activities.length > 0 ? 'console' : 'connect';
+    set((state) => ({
       status,
       activities,
       tools,
       clientStatuses,
       selectedActivityId: activities[0]?.id,
       selectedToolName: tools[0]?.name,
-    });
+      ...(!userPickedMcpTab && (state.activeTab === 'connect' || state.activeTab === 'console')
+        ? { activeTab: defaultSubTab, lastMcpTab: defaultSubTab }
+        : {}),
+    }));
   } catch {
     // 초기화 실패는 무시하고 필요 시 수동 시작에서 알린다.
   }
@@ -158,6 +163,7 @@ export function subscribeMcp(): () => void {
 }
 
 export function setMcpTab(activeTab: McpConsoleTab): void {
+  userPickedMcpTab = true;
   if (activeTab === 'console' || activeTab === 'connect' || activeTab === 'tools') {
     set({ activeTab, lastMcpTab: activeTab });
   } else {
@@ -166,6 +172,7 @@ export function setMcpTab(activeTab: McpConsoleTab): void {
 }
 
 export function setAiStudioSection(section: AiStudioSection): void {
+  userPickedMcpTab = true;
   if (section === 'mcp') {
     set({ activeTab: get().lastMcpTab });
   } else {

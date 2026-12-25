@@ -136,7 +136,7 @@ export function McpGuardrailsSection({
             개별 차단된 도구 <b>{mcp.disabledTools.length}개</b>
           </span>
           <button type="button" className="link-button" onClick={() => setMcpTab('tools')}>
-            도구 테스트에서 관리
+            도구 관리에서 보기
           </button>
         </div>
       )}

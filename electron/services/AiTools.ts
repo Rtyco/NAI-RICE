@@ -448,7 +448,7 @@ export class AiTools {
       const channelLabel = policy.source === 'agent' ? 'AI 에이전트' : 'MCP';
       if (policy.disabledTools?.includes(name)) {
         throw new Error(
-          `도구 「${name}」이(가) 차단되어 있습니다. MCP 도구 테스트 탭에서 허용하십시오.`,
+          `도구 「${name}」이(가) 차단되어 있습니다. MCP 도구 관리 탭에서 허용하십시오.`,
         );
       }
       if (kind === 'write' && !policy.allowWrite) {

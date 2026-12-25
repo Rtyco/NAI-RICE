@@ -1,8 +1,10 @@
+import { useRef } from 'react';
 import { validateAgentEndpointUrl } from '../../../core/ai/agentSecurity';
 import { isActive } from '../../../core/jobs/JobLifecycle';
 import { confirmDialog } from '../../components/dialogStack';
 import { Icon } from '../../components/Icon';
 import { Menu } from '../../components/ui';
+import { useAiStudioHeaderFit } from '../../components/useHeaderFit';
 import { testAgentConnection, useAgentStore } from '../../agentStore';
 import { appCapabilities, libraryApi } from '../../desktop';
 import { historyShownOf, setAgentDrawerOpen, toggleHistory, useLayout } from '../../layout';
@@ -291,10 +293,12 @@ export function McpWorkspaceView() {
   const risuCardCount = useRisuStore((state) => state.cards.length);
   const freeOnly = useStore((state) => state.library!.settings.mcp.freeOnly);
   const section = sectionOfTab(activeTab);
+  const headerRef = useRef<HTMLElement>(null);
+  useAiStudioHeaderFit(headerRef, section);
 
   return (
     <section className="mcp-console-view" aria-label="AI · MCP">
-      <header className="ai-studio-header">
+      <header ref={headerRef} className="ai-studio-header">
         <div className="ai-studio-sections" role="tablist" aria-label="AI · MCP 구역">
           <button
             type="button"
@@ -317,7 +321,7 @@ export function McpWorkspaceView() {
             onClick={() => setAiStudioSection('agent')}
           >
             <Icon name="agent" size={14} />
-            <span>AI 에이전트</span>
+            <span>에이전트 설정</span>
           </button>
 
           <button
@@ -359,18 +363,6 @@ export function McpWorkspaceView() {
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'console'}
-            className={`mcp-subtab ${activeTab === 'console' ? 'active' : ''}`}
-            onClick={() => setMcpTab('console')}
-          >
-            <Icon name="queue" size={13} />
-            <span>활동</span>
-            <span className="mcp-tab-count">{activities.length}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
             aria-selected={activeTab === 'connect'}
             className={`mcp-subtab ${activeTab === 'connect' ? 'active' : ''}`}
             onClick={() => setMcpTab('connect')}
@@ -388,8 +380,20 @@ export function McpWorkspaceView() {
             onClick={() => setMcpTab('tools')}
           >
             <Icon name="mcp" size={13} />
-            <span>도구 테스트</span>
+            <span>도구 관리</span>
             <span className="mcp-tab-count">{tools.length || 19}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'console'}
+            className={`mcp-subtab ${activeTab === 'console' ? 'active' : ''}`}
+            onClick={() => setMcpTab('console')}
+          >
+            <Icon name="queue" size={13} />
+            <span>활동</span>
+            <span className="mcp-tab-count">{activities.length}</span>
           </button>
         </div>
       )}

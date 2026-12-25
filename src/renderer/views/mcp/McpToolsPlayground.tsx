@@ -1,5 +1,9 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { MCP_ACTIVITY_KIND_LABEL, RISU_CARD_TOOL_NAMES } from '../../../core/ai/toolCatalog';
+import {
+  MCP_ACTIVITY_KIND_LABEL,
+  mcpToolTitle,
+  RISU_CARD_TOOL_NAMES,
+} from '../../../core/ai/toolCatalog';
 import type { McpSettings, McpToolInfo, McpToolTestResult } from '../../../core/ai/types';
 import { showContextMenu } from '../../components/contextMenuStore';
 import { Icon } from '../../components/Icon';
@@ -52,6 +56,7 @@ export function McpToolsPlayground() {
     return tools.filter(
       (tool) =>
         tool.name.toLowerCase().includes(q) ||
+        mcpToolTitle(tool.name).toLowerCase().includes(q) ||
         tool.description.toLowerCase().includes(q) ||
         KIND_LABEL[tool.kind].includes(q),
     );
@@ -362,7 +367,10 @@ export function McpToolsPlayground() {
                         <span className={`mcp-kind-badge kind-${tool.kind}`}>
                           {KIND_LABEL[tool.kind]}
                         </span>
-                        <code>{tool.name}</code>
+                        <span className="mcp-catalog-item-text">
+                          <span className="mcp-catalog-item-title">{mcpToolTitle(tool.name)}</span>
+                          <code>{tool.name}</code>
+                        </span>
                         {block.blocked && <small className="mcp-blocked-tag">차단</small>}
                       </button>
                     </div>

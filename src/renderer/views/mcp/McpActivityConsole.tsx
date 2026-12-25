@@ -1,5 +1,5 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import { MCP_ACTIVITY_KIND_LABEL } from '../../../core/ai/toolCatalog';
+import { MCP_ACTIVITY_KIND_LABEL, mcpToolTitle } from '../../../core/ai/toolCatalog';
 import { Icon } from '../../components/Icon';
 import { PanelResizer } from '../../components/PanelResizer';
 import { historyShownOf, useLayout } from '../../layout';
@@ -14,7 +14,6 @@ import {
   undoMcpActivity,
   useMcpStore,
 } from '../../mcpStore';
-import { confirmMcpRiskWarning } from '../../mcpWarning';
 import { useStore } from '../../store';
 import { McpActivityInspector } from './McpActivityInspector';
 import { formatMcpClock } from './mcpFormat';
@@ -65,21 +64,7 @@ function EmptyActivityState() {
             className="with-icon"
             onClick={() => openMcpToolPlayground('list_projects')}
           >
-            <Icon name="mcp" size={13} /> 도구 테스트
-          </button>
-        </div>
-
-        <div className="mcp-empty-risk">
-          <Icon name="shield" size={14} />
-          <span>
-            외부 AI 연결 시 데이터 학습 및 외부 API·NovelAI 계정 이용 제한 위험이 있습니다.
-          </span>
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => void confirmMcpRiskWarning({ force: true })}
-          >
-            주의 사항
+            <Icon name="mcp" size={13} /> 도구 관리
           </button>
         </div>
       </div>
@@ -106,6 +91,7 @@ export function McpActivityConsole() {
       if (!q) return true;
       return (
         entry.tool.toLowerCase().includes(q) ||
+        mcpToolTitle(entry.tool).toLowerCase().includes(q) ||
         entry.summary.toLowerCase().includes(q) ||
         (entry.projectName?.toLowerCase().includes(q) ?? false)
       );
@@ -229,6 +215,7 @@ export function McpActivityConsole() {
                   </span>
                   <div className="mcp-timeline-main">
                     <div className="mcp-timeline-head">
+                      <b className="mcp-tool-title">{mcpToolTitle(entry.tool)}</b>
                       <code className="mcp-tool-name">{entry.tool}</code>
                       {entry.projectName && <span className="pill">{entry.projectName}</span>}
                       {entry.undone && <span className="mcp-undone-tag">취소됨</span>}
@@ -261,12 +248,14 @@ export function McpActivityConsole() {
           )}
         </div>
 
-        {inspectorOpen && activeEntry && (
-          <>
-            <PanelResizer panel="mcp-activity" />
-            <McpActivityInspector entry={activeEntry} />
-          </>
-        )}
+        <div
+          className={`mcp-inspector-slot ${inspectorOpen && activeEntry ? 'open' : 'closed'}`}
+          aria-hidden={!(inspectorOpen && activeEntry)}
+          inert={!(inspectorOpen && activeEntry)}
+        >
+          {inspectorOpen && activeEntry && <PanelResizer panel="mcp-activity" />}
+          {activeEntry && <McpActivityInspector entry={activeEntry} />}
+        </div>
       </div>
     </div>
   );

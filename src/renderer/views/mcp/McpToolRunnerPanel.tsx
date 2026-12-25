@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { MCP_ACTIVITY_KIND_LABEL } from '../../../core/ai/toolCatalog';
+import { MCP_ACTIVITY_KIND_LABEL, mcpToolTitle } from '../../../core/ai/toolCatalog';
 import type { McpToolInfo, McpToolTestResult } from '../../../core/ai/types';
 import type { Project } from '../../../core/domain/types';
 import { Icon } from '../../components/Icon';
@@ -88,9 +88,8 @@ export function McpToolRunnerPanel({
           <span className={`mcp-kind-badge kind-${tool.kind}`}>
             {MCP_ACTIVITY_KIND_LABEL[tool.kind]}
           </span>
-          <h2>
-            <code>{tool.name}</code>
-          </h2>
+          <h2>{mcpToolTitle(tool.name)}</h2>
+          <code className="mcp-tool-id-pill">{tool.name}</code>
           <span className={`pill ${blocked ? 'warn' : 'safe'}`}>
             {blocked ? reasons.join(' · ') : '허용됨'}
           </span>

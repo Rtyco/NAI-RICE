@@ -43,8 +43,8 @@ function locationOf({ library, view, detailEmotionId }: StoreState): string {
 const MCP_TAB_LABELS = {
   console: 'MCP 서버 › 활동',
   connect: 'MCP 서버 › 연결 · 권한',
-  tools: 'MCP 서버 › 도구 테스트',
-  agent: 'AI 에이전트',
+  tools: 'MCP 서버 › 도구 관리',
+  agent: '에이전트 설정',
   risu: 'Risu 카드',
 } as const;
 
@@ -152,19 +152,20 @@ export function TitleBar() {
       <div className="titlebar-actions">
         {caps.mcpAvailable && (
           <button
-            className={`titlebar-action ${agentOpen ? 'active' : ''} ${agentRunning ? 'agent-running' : ''} ${agentApproval ? 'agent-approval' : ''}`}
+            className={`titlebar-action titlebar-agent-btn ${agentOpen ? 'active' : ''} ${agentRunning ? 'agent-running' : ''} ${agentApproval ? 'agent-approval' : ''}`}
             title={
               agentApproval
-                ? 'AI 에이전트 · 승인 대기 (Ctrl+Shift+A)'
+                ? 'AI 채팅 · 승인 대기 (Ctrl+Shift+A)'
                 : agentOpen
-                  ? 'AI 에이전트 닫기 (Ctrl+Shift+A)'
-                  : 'AI 에이전트 열기 (Ctrl+Shift+A)'
+                  ? 'AI 채팅 닫기 (Ctrl+Shift+A)'
+                  : 'AI 채팅 열기 (Ctrl+Shift+A)'
             }
-            aria-label="AI 에이전트"
+            aria-label="AI 채팅"
             aria-pressed={agentOpen}
             onClick={toggleAgentDrawer}
           >
             <Icon name="agent" size={16} />
+            <span className="titlebar-agent-label">AI 채팅</span>
           </button>
         )}
         <button

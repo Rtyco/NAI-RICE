@@ -17,7 +17,6 @@ import {
   regenerateMcpToken,
   selectMcpClient,
   startMcpServer,
-  stopMcpServer,
   useMcpStore,
 } from '../../mcpStore';
 import { confirmMcpRiskWarning } from '../../mcpWarning';
@@ -140,7 +139,7 @@ export function McpConnectPermissions() {
     <div className="mcp-connect-grid">
       <div className="mcp-connect-col">
         <Card
-          title="클라이언트 자동 연결"
+          title="클라이언트 연결"
           actions={
             <button type="button" className="link-button" onClick={() => void refreshMcpClients()}>
               새로 고침
@@ -149,44 +148,44 @@ export function McpConnectPermissions() {
         >
           <div className="mcp-client-list">{clientStatuses.map(renderClientRow)}</div>
 
-          <div className="mcp-connect-caveats">
-            <b>주의 사항</b>
-            <ul>
-              <li>
-                연결·해제 후 해당 AI 앱을 <b>새로고침 또는 재시작</b>하십시오(Claude Desktop은
-                트레이 종료 후 재실행).
-              </li>
-              <li>
-                수정 전 원본은 같은 폴더에 <code>.nai-rice.bak</code>으로 백업되며, JSON 문법 오류가
-                있는 파일은 덮어쓰지 않습니다.
-              </li>
-              <li>포트 변경 또는 토큰 재발급 후에는 설정을 다시 갱신하십시오.</li>
-              <li>
-                Claude Desktop은 <code>npx mcp-remote</code> 실행에 Node.js가 필요합니다.
-              </li>
-            </ul>
-          </div>
+          <details className="mcp-manual-details">
+            <summary>수동 설정 JSON 복사</summary>
+            <div className="mcp-manual-body">
+              <div className="mcp-client-pills" role="tablist" aria-label="AI 클라이언트">
+                {MCP_CLIENTS.map((client) => (
+                  <button
+                    key={client.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedClient === client.id}
+                    className={selectedClient === client.id ? 'active' : ''}
+                    onClick={() => selectMcpClient(client.id)}
+                  >
+                    {client.shortLabel}
+                  </button>
+                ))}
+              </div>
+
+              {preview && (
+                <>
+                  <div className="mcp-snippet-meta">
+                    <small>{preview.filename}</small>
+                    <button
+                      type="button"
+                      className="with-icon"
+                      onClick={() => void copyMcpConfig(selectedClient)}
+                    >
+                      <Icon name="copy" size={13} /> 설정 복사
+                    </button>
+                  </div>
+                  <pre className="mcp-snippet-box">{preview.content}</pre>
+                </>
+              )}
+            </div>
+          </details>
         </Card>
 
-        <Card title="로컬 MCP 서버">
-          <div className="mcp-status-row">
-            <span className="mcp-kv-status">
-              <span
-                className={`mcp-dot ${status.running ? 'running' : status.error ? 'error' : ''}`}
-              />
-              <b>{status.running ? '실행 중' : '중지됨'}</b>
-              <code>{status.url}</code>
-            </span>
-            <button
-              type="button"
-              className={status.running ? '' : 'accent'}
-              disabled={busy}
-              onClick={() => void (status.running ? stopMcpServer() : startMcpServer(mcp.port))}
-            >
-              {status.running ? '중지' : '시작'}
-            </button>
-          </div>
-
+        <Card title="서버 옵션">
           <div className="two-column-fields mcp-port-fields">
             <NumberField
               label="포트"
@@ -225,62 +224,17 @@ export function McpConnectPermissions() {
           <McpGuardrailsSection mcp={mcp} onPatch={patchMcp} variant="console" />
         </Card>
 
-        <Card
-          title="외부 AI 주의 사항"
-          actions={
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => void confirmMcpRiskWarning({ force: true })}
-            >
-              전문 보기
-            </button>
-          }
-        >
-          <div className="mcp-risk-banner">
-            <p>
-              <b>데이터 학습 위험:</b> 로컬 AI가 아닌 외부 AI에 연결하면 프롬프트·설정이 서비스
-              정책에 따라 학습에 쓰일 수 있습니다.
-            </p>
-            <p>
-              <b>계정 · API 제한 위험:</b> 연결한 외부 AI 서비스·API와 NovelAI 양쪽 모두 정책 위반
-              시 계정 또는 API 이용이 제한될 수 있습니다.
-            </p>
-          </div>
-        </Card>
-
-        <Card title="수동 설정 복사">
-          <div className="mcp-client-pills" role="tablist" aria-label="AI 클라이언트">
-            {MCP_CLIENTS.map((client) => (
-              <button
-                key={client.id}
-                type="button"
-                role="tab"
-                aria-selected={selectedClient === client.id}
-                className={selectedClient === client.id ? 'active' : ''}
-                onClick={() => selectMcpClient(client.id)}
-              >
-                {client.shortLabel}
-              </button>
-            ))}
-          </div>
-
-          {preview && (
-            <>
-              <div className="mcp-snippet-meta">
-                <small>{preview.filename}</small>
-                <button
-                  type="button"
-                  className="with-icon"
-                  onClick={() => void copyMcpConfig(selectedClient)}
-                >
-                  <Icon name="copy" size={13} /> 설정 복사
-                </button>
-              </div>
-              <pre className="mcp-snippet-box">{preview.content}</pre>
-            </>
-          )}
-        </Card>
+        <div className="mcp-risk-strip">
+          <Icon name="shield" size={14} />
+          <span>외부 AI 연결 시 데이터 학습 및 외부 AI·NovelAI 계정 제한 위험이 있습니다.</span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => void confirmMcpRiskWarning({ force: true })}
+          >
+            전문 보기
+          </button>
+        </div>
       </div>
     </div>
   );
