@@ -456,25 +456,49 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
   const permissionsCard = (
     <Card title="에이전트 권한">
       <Toggle
-        label="읽기 자동 승인"
+        label="읽기 자동 승인 (Risu 카드 제외)"
         checked={agent.autoApproveRead}
         onChange={(autoApproveRead) => patchAgent({ autoApproveRead })}
       />
-      <Toggle
-        label="라이브러리 쓰기 허용"
-        checked={agent.allowWrite}
-        onChange={(allowWrite) => patchAgent({ allowWrite })}
-      />
-      <Toggle
-        label="생성 큐 등록 허용"
-        checked={agent.allowGenerate}
-        onChange={(allowGenerate) => patchAgent({ allowGenerate })}
-      />
-      <Toggle
-        label="내보내기 허용"
-        checked={agent.allowExport}
-        onChange={(allowExport) => patchAgent({ allowExport })}
-      />
+      <div className="agent-perm-pair">
+        <Toggle
+          label="라이브러리 쓰기 허용"
+          checked={agent.allowWrite}
+          onChange={(allowWrite) => patchAgent({ allowWrite })}
+        />
+        <Toggle
+          label="쓰기 자동 승인"
+          checked={agent.autoApproveWrite}
+          disabled={!agent.allowWrite}
+          onChange={(autoApproveWrite) => patchAgent({ autoApproveWrite })}
+        />
+      </div>
+      <div className="agent-perm-pair">
+        <Toggle
+          label="생성 큐 등록 허용"
+          checked={agent.allowGenerate}
+          onChange={(allowGenerate) => patchAgent({ allowGenerate })}
+        />
+        <Toggle
+          label="생성 큐 자동 승인"
+          checked={agent.autoApproveGenerate}
+          disabled={!agent.allowGenerate}
+          onChange={(autoApproveGenerate) => patchAgent({ autoApproveGenerate })}
+        />
+      </div>
+      <div className="agent-perm-pair">
+        <Toggle
+          label="내보내기 허용"
+          checked={agent.allowExport}
+          onChange={(allowExport) => patchAgent({ allowExport })}
+        />
+        <Toggle
+          label="내보내기 자동 승인"
+          checked={agent.autoApproveExport}
+          disabled={!agent.allowExport}
+          onChange={(autoApproveExport) => patchAgent({ autoApproveExport })}
+        />
+      </div>
       <Toggle
         label="이미지 외부 전송 허용"
         checked={agent.allowImageTransfer}

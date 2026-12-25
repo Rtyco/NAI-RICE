@@ -13,6 +13,11 @@ import {
   parseAgentSlashCommand,
 } from '../../src/core/ai/agentCommands';
 import {
+  parseAgentInlineSegments,
+  parseNaiRiceLink,
+  sortTargetLinks,
+} from '../../src/core/ai/agentLinks';
+import {
   extractMentionQuery,
   formatMentionBlock,
   searchMentionCandidates,
@@ -1246,5 +1251,265 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     // 작업 연결 해제 테스트
     const unlinked = await agent.linkSessionProject({ sessionId: created1.state.sessionId });
     expect(unlinked.state.projectId).toBeUndefined();
+  });
+
+  it('parses safe nai-rice:// inline links and rejects arbitrary schemes', () => {
+    expect(parseNaiRiceLink('nai-rice://project/proj-1')).toEqual({
+      kind: 'project',
+      id: 'proj-1',
+    });
+    expect(parseNaiRiceLink('nai-rice://emotion-set/emo-2')).toEqual({
+      kind: 'emotionSet',
+      id: 'emo-2',
+    });
+    expect(
+      parseNaiRiceLink('nai-rice://folderBrief/%EB%A3%A8%EB%82%98%20%EC%8B%9C%EB%A6%AC%EC%A6%88'),
+    ).toEqual({
+      kind: 'folderBrief',
+      id: '루나 시리즈',
+    });
+    expect(parseNaiRiceLink('nai-rice://risu')).toEqual({ kind: 'risu', id: 'open' });
+
+    expect(parseNaiRiceLink('https://example.com')).toBeNull();
+    expect(parseNaiRiceLink('javascript:alert(1)')).toBeNull();
+    expect(parseNaiRiceLink('file:///C:/secret.txt')).toBeNull();
+    expect(parseNaiRiceLink('nai-rice://unknown/123')).toBeNull();
+    expect(parseNaiRiceLink('nai-rice://project/')).toBeNull();
+
+    const segments = parseAgentInlineSegments(
+      '작업 [루나 작업](nai-rice://project/p1)과 `tag` 및 **강조**, 그리고 [외부](https://evil.example) 완료.',
+    );
+    expect(segments).toEqual([
+      { type: 'text', value: '작업 ' },
+      { type: 'link', label: '루나 작업', kind: 'project', id: 'p1' },
+      { type: 'text', value: '과 ' },
+      { type: 'code', value: 'tag' },
+      { type: 'text', value: ' 및 ' },
+      { type: 'bold', value: '강조' },
+      { type: 'text', value: ', 그리고 [외부](https://evil.example) 완료.' },
+    ]);
+
+    expect(
+      sortTargetLinks([
+        { kind: 'folderBrief', id: 'f', label: 'f' },
+        { kind: 'emotionSet', id: 'e', label: 'e' },
+        { kind: 'project', id: 'p', label: 'p' },
+        { kind: 'character', id: 'c', label: 'c' },
+      ]).map((l) => l.kind),
+    ).toEqual(['project', 'character', 'emotionSet', 'folderBrief']);
+  });
+
+  it('supports granular auto-approve, live mid-run auto-approve, Risu card manual guard, and builds jump links', async () => {
+    const { tools, getLibrary } = createFakeTools();
+    const existingProject = getLibrary().projects[0];
+    let turn = 0;
+
+    const mockFetch = vi.fn(async () => {
+      turn += 1;
+      if (turn === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '먼저 기존 작업을 확인하고 캐릭터·씬·새 작업·시리즈 시트를 만듭니다.',
+                  tool_calls: [
+                    {
+                      id: 'c-read',
+                      type: 'function',
+                      function: {
+                        name: 'get_project',
+                        arguments: JSON.stringify({ projectId: existingProject.id }),
+                      },
+                    },
+                    {
+                      id: 'c-char',
+                      type: 'function',
+                      function: {
+                        name: 'upsert_character',
+                        arguments: JSON.stringify({
+                          name: '루나',
+                          promptSets: [
+                            { name: '기본', positive: '1girl, blue hair', negative: '' },
+                          ],
+                        }),
+                      },
+                    },
+                    {
+                      id: 'c-emo',
+                      type: 'function',
+                      function: {
+                        name: 'upsert_emotion_set',
+                        arguments: JSON.stringify({
+                          name: '루나 씬',
+                          emotions: [{ name: '미소', prompt: 'smile' }],
+                        }),
+                      },
+                    },
+                    {
+                      id: 'c-proj',
+                      type: 'function',
+                      function: {
+                        name: 'create_project',
+                        arguments: JSON.stringify({
+                          name: '루나 작업',
+                          folder: '루나 시리즈',
+                          characterName: '루나',
+                          emotionSetName: '루나 씬',
+                        }),
+                      },
+                    },
+                    {
+                      id: 'c-brief',
+                      type: 'function',
+                      function: {
+                        name: 'upsert_folder_brief',
+                        arguments: JSON.stringify({
+                          folder: '루나 시리즈',
+                          summary: '아이돌 무대 시리즈',
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 120, completion_tokens: 40 },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '모든 항목을 생성했습니다.' } }],
+          usage: { prompt_tokens: 200, completion_tokens: 15 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    let settings: AgentSettings = {
+      ...DEFAULT_AGENT_SETTINGS,
+      autoApproveRead: true,
+      autoApproveWrite: false,
+      allowWrite: true,
+    };
+
+    // 1단계 쓰기 승인 시 실행 도중에 autoApproveWrite를 켜면 같은 턴의 나머지 쓰기(씬·작업·시리즈 시트)는 즉시 자동 승인된다.
+    const promptedSteps: string[] = [];
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => undefined },
+      getSettings: () => ({ agent: settings, mcp: DEFAULT_MCP_SETTINGS }),
+      fetchImpl: mockFetch,
+      onStateChanged: (state) => {
+        if (state.pendingApproval && !promptedSteps.includes(state.pendingApproval.stepId)) {
+          promptedSteps.push(state.pendingApproval.stepId);
+          settings = { ...settings, autoApproveWrite: true };
+          queueMicrotask(() => agent.resolveApproval(state.pendingApproval!.stepId, true));
+        }
+      },
+    });
+
+    const state = await agent.sendMessage({ text: '루나 세트 구성해 줘' });
+    expect(promptedSteps).toEqual(['c-char']);
+
+    const steps = state.messages.flatMap((m) => m.steps ?? []);
+    expect(steps.every((s) => s.status === 'done')).toBe(true);
+    expect(steps.find((s) => s.id === 'c-char')?.target?.kind).toBe('character');
+    expect(steps.find((s) => s.id === 'c-emo')?.target?.kind).toBe('emotionSet');
+    expect(steps.find((s) => s.id === 'c-proj')?.target?.kind).toBe('project');
+    expect(steps.find((s) => s.id === 'c-brief')?.target).toEqual({
+      kind: 'folderBrief',
+      id: '루나 시리즈',
+      label: '루나 시리즈',
+      action: '시리즈 시트',
+    });
+
+    // 최종 응답 바로 가기 링크: 수정/생성 항목만 포함되고 project가 맨 앞에 정렬된다(단순 조회한 기존 프로젝트는 제외).
+    const finalMsg = state.messages.at(-1);
+    expect(finalMsg?.links?.map((l) => l.kind)).toEqual([
+      'project',
+      'character',
+      'emotionSet',
+      'folderBrief',
+    ]);
+    expect(finalMsg?.links?.some((l) => l.id === existingProject.id)).toBe(false);
+
+    // get_open_risu_card는 모든 자동 승인이 켜져 있어도 반드시 수동 확인을 거친다.
+    let risuTurn = 0;
+    const risuPrompts: string[] = [];
+    const risuAgent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => undefined },
+      getSettings: () => ({
+        agent: {
+          ...DEFAULT_AGENT_SETTINGS,
+          autoApproveRead: true,
+          autoApproveWrite: true,
+          autoApproveGenerate: true,
+          autoApproveExport: true,
+          allowWrite: false,
+        },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: vi.fn(async () => {
+        risuTurn += 1;
+        if (risuTurn === 1) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: '',
+                    tool_calls: [
+                      {
+                        id: 'c-risu',
+                        type: 'function',
+                        function: { name: 'get_open_risu_card', arguments: '{}' },
+                      },
+                      {
+                        id: 'c-denied-write',
+                        type: 'function',
+                        function: {
+                          name: 'upsert_character',
+                          arguments: JSON.stringify({
+                            name: '차단캐',
+                            promptSets: [{ name: '기본', positive: '1girl', negative: '' }],
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+              usage: { prompt_tokens: 50, completion_tokens: 10 },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '확인했습니다.' } }],
+            usage: { prompt_tokens: 60, completion_tokens: 10 },
+          }),
+          { status: 200 },
+        );
+      }),
+      onStateChanged: (st) => {
+        if (st.pendingApproval && !risuPrompts.includes(st.pendingApproval.stepId)) {
+          risuPrompts.push(st.pendingApproval.stepId);
+          queueMicrotask(() => risuAgent.resolveApproval(st.pendingApproval!.stepId, false));
+        }
+      },
+    });
+
+    const risuState = await risuAgent.sendMessage({ text: '열린 카드 읽고 캐릭터 만들어 줘' });
+    expect(risuPrompts).toEqual(['c-risu']);
+    const deniedWrite = risuState.messages
+      .flatMap((m) => m.steps ?? [])
+      .find((s) => s.id === 'c-denied-write');
+    expect(deniedWrite?.status).toBe('error');
+    expect(deniedWrite?.error).toContain('쓰기 권한이 꺼져 있습니다');
   });
 });

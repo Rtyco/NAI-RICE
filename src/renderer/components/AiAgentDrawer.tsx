@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { matchSlashCommands, type AgentSlashCommandDef } from '../../core/ai/agentCommands';
+import { TARGET_KIND_LABEL } from '../../core/ai/agentLinks';
 import {
   extractMentionQuery,
   formatMentionBlock,
@@ -14,10 +15,12 @@ import type {
   AgentContextRefItem,
   AgentMessage,
   AgentPromptStyle,
+  AgentSettings,
   AgentToolStep,
   McpActivityKind,
   RisuCardAttachment,
 } from '../../core/ai/types';
+import { agentTargetIcon, navigateToAgentTarget } from '../agentNavigation';
 import {
   addAttachedMention,
   addAttachedPortraitAsReference,
@@ -42,8 +45,9 @@ import {
 } from '../agentStore';
 import { setAgentDrawerOpen, useLayout, workspaceModeOf } from '../layout';
 import { openMcpAgentSettings } from '../mcpStore';
-import { setSettingsOpen, toast, useStore } from '../store';
+import { flushSaves, setSettingsOpen, toast, useStore } from '../store';
 import { patchSettings } from '../views/settings/patchSettings';
+import { AgentMessageText } from './AgentMessageText';
 import { AgentMetricsBar } from './AgentMetricsBar';
 import { AgentReferencesPopover } from './AgentReferencesPopover';
 import { AgentSessionMenu } from './AgentSessionMenu';
@@ -296,13 +300,43 @@ function RegenerateConfirmModal({
   );
 }
 
+const AUTO_APPROVE_KEY_BY_KIND: Partial<
+  Record<
+    McpActivityKind,
+    {
+      key: keyof Pick<
+        AgentSettings,
+        'autoApproveRead' | 'autoApproveWrite' | 'autoApproveGenerate' | 'autoApproveExport'
+      >;
+      label: string;
+    }
+  >
+> = {
+  read: { key: 'autoApproveRead', label: '읽기 자동 승인' },
+  write: { key: 'autoApproveWrite', label: '쓰기 자동 승인' },
+  generate: { key: 'autoApproveGenerate', label: '생성 자동 승인' },
+  export: { key: 'autoApproveExport', label: '내보내기 자동 승인' },
+};
+
 function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boolean }) {
   const [expanded, setExpanded] = useState(isPending);
   const paused = useStore((state) => state.queue.paused);
+  const autoMeta =
+    step.tool === 'get_open_risu_card' ? undefined : AUTO_APPROVE_KEY_BY_KIND[step.kind];
 
   useEffect(() => {
     if (isPending) setExpanded(true);
   }, [isPending]);
+
+  const approveAndAutoEnable = async () => {
+    if (!autoMeta) return;
+    patchSettings((current) => ({
+      ...current,
+      agent: { ...current.agent, [autoMeta.key]: true },
+    }));
+    await flushSaves();
+    await approveAgentStep(step.id, true);
+  };
 
   return (
     <div className={`agent-step-card status-${step.status}`}>
@@ -355,6 +389,16 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
           >
             <Icon name="check-square" size={13} /> 승인
           </button>
+          {autoMeta && (
+            <button
+              type="button"
+              className="link-button"
+              title={`${autoMeta.label} 켜고 실행`}
+              onClick={() => void approveAndAutoEnable()}
+            >
+              {autoMeta.label}
+            </button>
+          )}
           <button
             type="button"
             className="danger-quiet"
@@ -367,6 +411,17 @@ function ToolStepCard({ step, isPending }: { step: AgentToolStep; isPending: boo
 
       {step.status === 'done' && (
         <div className="agent-step-actions">
+          {step.target && (
+            <button
+              type="button"
+              className="agent-step-jump with-icon"
+              title={`${TARGET_KIND_LABEL[step.target.kind]} 열기`}
+              onClick={() => navigateToAgentTarget(step.target!)}
+            >
+              <Icon name={agentTargetIcon(step.target.kind)} size={12} />
+              <span>{step.target.label} 열기</span>
+            </button>
+          )}
           {step.undoable && step.activityId && !step.undone && (
             <button
               type="button"
@@ -675,7 +730,11 @@ function MessageItem({
           </div>
         </div>
       ) : (
-        message.text && <div className="agent-msg-text">{message.text}</div>
+        message.text && (
+          <div className="agent-msg-text">
+            {message.role === 'assistant' ? <AgentMessageText text={message.text} /> : message.text}
+          </div>
+        )
       )}
 
       {message.error && <div className="agent-msg-error">{message.error}</div>}
@@ -685,6 +744,27 @@ function MessageItem({
             <ToolStepCard key={step.id} step={step} isPending={step.id === pendingStepId} />
           ))}
         </div>
+      )}
+      {message.links && message.links.length > 0 && (
+        <nav className="agent-links-bar" aria-label="바로 가기">
+          <span className="agent-links-title">바로 가기</span>
+          <div className="agent-links-list">
+            {message.links.map((link) => (
+              <button
+                key={`${link.kind}:${link.id}`}
+                type="button"
+                className="agent-link-chip"
+                title={`${TARGET_KIND_LABEL[link.kind]} 열기`}
+                onClick={() => navigateToAgentTarget(link)}
+              >
+                <Icon name={agentTargetIcon(link.kind)} size={12} />
+                <span className="agent-link-kind">{TARGET_KIND_LABEL[link.kind]}</span>
+                <span className="agent-link-name">{link.label}</span>
+                {link.action && <small className="agent-link-act">{link.action}</small>}
+              </button>
+            ))}
+          </div>
+        </nav>
       )}
     </article>
   );
@@ -706,9 +786,9 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const [draft, setDraft] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
   const [dragOver, setDragOver] = useState(false);
-  const [openPopover, setOpenPopover] = useState<'none' | 'style' | 'metrics' | 'history' | 'refs'>(
-    'none',
-  );
+  const [openPopover, setOpenPopover] = useState<
+    'none' | 'style' | 'metrics' | 'history' | 'refs' | 'auto'
+  >('none');
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -819,16 +899,39 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
           }
         : { label: '주의', cls: 'warn', title: endpoint.notice };
 
-  const patchAgent = (patch: Partial<typeof agent>) =>
+  const patchAgent = (patch: Partial<typeof agent>, flush = false) => {
     patchSettings((current) => ({ ...current, agent: { ...current.agent, ...patch } }));
+    if (flush) void flushSaves();
+  };
 
-  const togglePopover = (target: 'style' | 'metrics' | 'history' | 'refs') => {
+  const togglePopover = (target: 'style' | 'metrics' | 'history' | 'refs' | 'auto') => {
     setOpenPopover((current) => {
       const next = current === target ? 'none' : target;
       if (next === 'history') void refreshAgentSessions();
       return next;
     });
   };
+
+  const autoCategories = [
+    agent.autoApproveRead ? '읽기' : null,
+    agent.allowWrite && agent.autoApproveWrite ? '쓰기' : null,
+    agent.allowGenerate && agent.autoApproveGenerate ? '생성' : null,
+    agent.allowExport && agent.autoApproveExport ? '내보내기' : null,
+  ].filter((item): item is string => Boolean(item));
+  const allowedCategoryCount =
+    1 + (agent.allowWrite ? 1 : 0) + (agent.allowGenerate ? 1 : 0) + (agent.allowExport ? 1 : 0);
+  const autoApproveElevated =
+    (agent.allowWrite && agent.autoApproveWrite) ||
+    (agent.allowGenerate && agent.autoApproveGenerate) ||
+    (agent.allowExport && agent.autoApproveExport);
+  const autoApproveSummary =
+    autoCategories.length === 0
+      ? '자동: 꺼짐'
+      : autoCategories.length === allowedCategoryCount && allowedCategoryCount >= 2
+        ? '자동: 전체'
+        : autoCategories.length <= 2
+          ? `자동: ${autoCategories.join('·')}`
+          : `자동: ${autoCategories.length}/${allowedCategoryCount}`;
 
   const pendingRefs: AgentContextRefItem[] = [];
   if (agent.includeContext) {
@@ -1338,6 +1441,105 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
       </div>
 
       <div className="ai-drawer-composer">
+        {shownPopover === 'auto' && (
+          <div
+            className="ai-auto-approve-popover"
+            role="region"
+            aria-label="자동 승인 설정"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpenPopover('none');
+              }
+            }}
+          >
+            <div className="ai-auto-head">
+              <b>자동 승인</b>
+              <div className="ai-auto-head-actions">
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() =>
+                    patchAgent(
+                      {
+                        autoApproveRead: true,
+                        autoApproveWrite: false,
+                        autoApproveGenerate: false,
+                        autoApproveExport: false,
+                      },
+                      true,
+                    )
+                  }
+                >
+                  읽기만
+                </button>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() =>
+                    patchAgent(
+                      {
+                        autoApproveRead: true,
+                        autoApproveWrite: agent.allowWrite,
+                        autoApproveGenerate: agent.allowGenerate,
+                        autoApproveExport: agent.allowExport,
+                      },
+                      true,
+                    )
+                  }
+                >
+                  모두 켜기
+                </button>
+              </div>
+            </div>
+
+            <label className="ai-auto-row">
+              <input
+                type="checkbox"
+                checked={agent.autoApproveRead}
+                onChange={(event) => patchAgent({ autoApproveRead: event.target.checked }, true)}
+              />
+              <span>읽기 자동 승인</span>
+              <small className="ai-auto-badge">Risu 카드 제외</small>
+            </label>
+            <label className={`ai-auto-row ${!agent.allowWrite ? 'is-disabled' : ''}`}>
+              <input
+                type="checkbox"
+                checked={agent.autoApproveWrite}
+                disabled={!agent.allowWrite}
+                onChange={(event) => patchAgent({ autoApproveWrite: event.target.checked }, true)}
+              />
+              <span>쓰기 자동 승인</span>
+              {!agent.allowWrite && <small className="ai-auto-badge">권한 꺼짐</small>}
+            </label>
+            <label className={`ai-auto-row ${!agent.allowGenerate ? 'is-disabled' : ''}`}>
+              <input
+                type="checkbox"
+                checked={agent.autoApproveGenerate}
+                disabled={!agent.allowGenerate}
+                onChange={(event) =>
+                  patchAgent({ autoApproveGenerate: event.target.checked }, true)
+                }
+              />
+              <span>생성 큐 자동 승인</span>
+              <small className="ai-auto-badge">
+                {agent.allowGenerate ? '비용 제한 적용' : '권한 꺼짐'}
+              </small>
+            </label>
+            <label className={`ai-auto-row ${!agent.allowExport ? 'is-disabled' : ''}`}>
+              <input
+                type="checkbox"
+                checked={agent.autoApproveExport}
+                disabled={!agent.allowExport}
+                onChange={(event) => patchAgent({ autoApproveExport: event.target.checked }, true)}
+              />
+              <span>내보내기 자동 승인</span>
+              {!agent.allowExport && <small className="ai-auto-badge">권한 꺼짐</small>}
+            </label>
+          </div>
+        )}
+
         {slashMatches.length > 0 && (
           <div className="ai-slash-menu" role="listbox" aria-label="슬래시 명령어">
             {slashMatches.map((cmd, idx) => (
@@ -1447,14 +1649,16 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
           >
             <Icon name="portrait" size={13} /> Risu 카드
           </button>
-          <label className="ai-auto-read" title="읽기 자동 승인">
-            <input
-              type="checkbox"
-              checked={agent.autoApproveRead}
-              onChange={(event) => patchAgent({ autoApproveRead: event.target.checked })}
-            />
-            <span>읽기 자동</span>
-          </label>
+          <button
+            type="button"
+            className={`ai-auto-trigger with-icon ${shownPopover === 'auto' ? 'active' : ''} ${autoApproveElevated ? 'has-elevated' : ''}`}
+            aria-expanded={shownPopover === 'auto'}
+            title="자동 승인 설정"
+            onClick={() => togglePopover('auto')}
+          >
+            <Icon name="shield" size={12} />
+            <span>{autoApproveSummary}</span>
+          </button>
           <div className="header-spacer" />
           {draftTokensEstimate > 0 && !session.running && (
             <small className="ai-draft-tok" title="예상 입력 토큰">

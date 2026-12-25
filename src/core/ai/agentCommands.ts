@@ -216,10 +216,10 @@ export function formatContextReport(input: {
   const charStyle = promptStyleOption(agent.characterPromptStyle).shortLabel;
   const sceneStyle = promptStyleOption(agent.scenePromptStyle).shortLabel;
   const perms = [
-    agent.autoApproveRead ? '읽기 자동' : '읽기 확인',
-    agent.allowWrite ? '쓰기' : null,
-    agent.allowGenerate ? '생성' : null,
-    agent.allowExport ? '내보내기' : null,
+    agent.autoApproveRead ? '읽기(자동)' : '읽기(확인)',
+    agent.allowWrite ? (agent.autoApproveWrite ? '쓰기(자동)' : '쓰기') : null,
+    agent.allowGenerate ? (agent.autoApproveGenerate ? '생성(자동)' : '생성') : null,
+    agent.allowExport ? (agent.autoApproveExport ? '내보내기(자동)' : '내보내기') : null,
     agent.allowImageTransfer ? '이미지 전송' : null,
   ]
     .filter(Boolean)

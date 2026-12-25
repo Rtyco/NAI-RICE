@@ -25,7 +25,15 @@ import { agentApi, fileApi, queueApi } from './desktop';
 import { setAgentDrawerOpen, useLayout } from './layout';
 import { openMcpExportFolder, undoMcpActivity } from './mcpStore';
 import { confirmRisuCardAiWarning } from './risuWarning';
-import { currentProject, errorMessage, openLibrary, run, toast, useStore } from './store';
+import {
+  currentProject,
+  errorMessage,
+  flushSaves,
+  openLibrary,
+  run,
+  toast,
+  useStore,
+} from './store';
 import { patchSettings } from './views/settings/patchSettings';
 
 const INITIAL_SESSION: AgentSessionState = {
@@ -395,6 +403,8 @@ export async function sendAgentMessage(text: string): Promise<boolean> {
   if (card) set({ attachedCard: undefined });
   if (mentions.length) set({ attachedMentions: [] });
   try {
+    // 서랍에서 방금 바꾼 자동 승인·권한·스타일 설정이 메인 프로세스에 반영된 뒤 요청을 보낸다.
+    await flushSaves();
     const session = await agentApi().agentSend({
       text,
       context,

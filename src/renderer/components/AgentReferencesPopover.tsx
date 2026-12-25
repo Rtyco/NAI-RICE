@@ -1,9 +1,9 @@
 import { formatCompactTokens } from '../../core/ai/agentMetrics';
 import type { AgentContextRefItem, AgentContextRefSource } from '../../core/ai/types';
+import { navigateToAgentTarget } from '../agentNavigation';
 import { detachRisuCard, linkAgentSessionProject, removeAttachedMention } from '../agentStore';
 import { setWorkspaceMode } from '../layout';
-import { openMcpAgentSettings, setAiStudioSection } from '../mcpStore';
-import { openLibrary, openProject, useStore } from '../store';
+import { openProject, useStore } from '../store';
 import { Icon } from './Icon';
 
 const SOURCE_LABEL: Record<AgentContextRefSource, string> = {
@@ -16,38 +16,7 @@ const SOURCE_LABEL: Record<AgentContextRefSource, string> = {
 
 function navigateToRef(ref: AgentContextRefItem, onClose: () => void): void {
   if (!ref.targetKind) return;
-  if (ref.targetKind === 'project' && ref.targetId) {
-    setWorkspaceMode('normal');
-    openProject(ref.targetId);
-    onClose();
-    return;
-  }
-  if (ref.targetKind === 'character' && ref.targetId) {
-    setWorkspaceMode('normal');
-    openLibrary('characters', ref.targetId);
-    onClose();
-    return;
-  }
-  if (ref.targetKind === 'emotionSet' && ref.targetId) {
-    setWorkspaceMode('normal');
-    openLibrary('emotionSets', ref.targetId);
-    onClose();
-    return;
-  }
-  if (ref.targetKind === 'pieceSet' && ref.targetId) {
-    setWorkspaceMode('normal');
-    openLibrary('pieceSets', ref.targetId);
-    onClose();
-    return;
-  }
-  if (ref.targetKind === 'risu') {
-    setWorkspaceMode('mcp');
-    setAiStudioSection('risu');
-    onClose();
-    return;
-  }
-  if (ref.targetKind === 'settings') {
-    void openMcpAgentSettings();
+  if (navigateToAgentTarget({ kind: ref.targetKind, id: ref.targetId })) {
     onClose();
   }
 }

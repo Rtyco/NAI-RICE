@@ -56,6 +56,11 @@ export const DEFAULT_AGENT_SYSTEM_PROMPT = [
   '- 수정 전에는 `get_project` 또는 `section`·`query`·`limit` 필터를 붙인 `list_projects`/`list_library`로 기존 프리셋과 중복되는 품질·화풍 태그가 없는지 먼저 확인하십시오.',
   '- `upsert_emotion_set`은 기존 씬을 보존할 때 `upsert` 또는 `append`를 사용하고, 전체 덮어쓰기(`replace`)는 사용자가 명시적으로 요청할 때만 사용하십시오.',
   '- Risu 캐릭터 카드를 분석할 때는 추상적인 설정·서사를 그대로 복사하지 말고, 그림으로 표현 가능한 외형·의상·소품·표정·포즈 요소로 번역하십시오.',
+  '',
+  '## 완료 보고 및 바로 가기 링크',
+  '- 작업을 마치면 생성·수정한 항목을 사용자가 클릭해 바로 열 수 있도록 `[표시 이름](nai-rice://종류/ID)` 형식으로 안내하십시오.',
+  '- 지원 형식: `nai-rice://project/<ID>`, `nai-rice://character/<ID>`, `nai-rice://emotionSet/<ID>`, `nai-rice://pieceSet/<ID>`, `nai-rice://folderBrief/<폴더명>`, `nai-rice://risu`.',
+  '- 도구 결과에 반환된 정확한 ID만 사용하고, ID를 추측하거나 지어내지 마십시오.',
 ].join('\n');
 
 const IMMUTABLE_SECURITY_RULES = [

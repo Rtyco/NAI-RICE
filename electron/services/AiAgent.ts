@@ -1,4 +1,5 @@
 import { createSign, randomUUID } from 'node:crypto';
+import { sortTargetLinks } from '../../src/core/ai/agentLinks';
 import {
   calculateTurnCost,
   calibrateBreakdown,
@@ -32,6 +33,7 @@ import type {
   AgentSessionState,
   AgentSessionSummary,
   AgentSettings,
+  AgentTargetLink,
   AgentTokenUsage,
   AgentToolStep,
   McpActivityEntry,
@@ -125,6 +127,96 @@ function truncateToolPayload(value: unknown): string {
   }
   if (raw.length <= MAX_TOOL_RESULT_CHARS) return raw;
   return `${raw.slice(0, MAX_TOOL_RESULT_CHARS)}… (결과가 길어 앞부분만 전달함)`;
+}
+
+function extractStepTargets(
+  toolName: string,
+  args: Record<string, unknown>,
+  activity: McpActivityEntry,
+  data: unknown,
+): { primary?: AgentTargetLink; extra?: AgentTargetLink[] } {
+  const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+  const str = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+  if (toolName === 'upsert_character') {
+    const id = str(obj?.characterId);
+    const label = str(obj?.name) ?? str(args.name) ?? '캐릭터';
+    return id ? { primary: { kind: 'character', id, label, action: '저장' } } : {};
+  }
+  if (toolName === 'upsert_emotion_set') {
+    const id = str(obj?.emotionSetId);
+    const label = str(obj?.name) ?? str(args.name) ?? '씬 모음';
+    const primary: AgentTargetLink | undefined = id
+      ? { kind: 'emotionSet', id, label, action: '저장' }
+      : undefined;
+    const extra: AgentTargetLink[] = [];
+    if (activity.projectId) {
+      extra.push({
+        kind: 'project',
+        id: activity.projectId,
+        label: activity.projectName || activity.projectId,
+        action: '씬 연결',
+      });
+    }
+    return { primary, ...(extra.length ? { extra } : {}) };
+  }
+  if (toolName === 'upsert_piece_set') {
+    const id = str(obj?.pieceSetId);
+    const label = str(obj?.name) ?? str(args.name) ?? '조각 모음';
+    return id ? { primary: { kind: 'pieceSet', id, label, action: '저장' } } : {};
+  }
+  if (toolName === 'upsert_folder_brief') {
+    if (obj?.cleared === true) return {};
+    const folder = str(obj?.folder) ?? str(args.folder);
+    return folder
+      ? { primary: { kind: 'folderBrief', id: folder, label: folder, action: '시리즈 시트' } }
+      : {};
+  }
+  if (toolName === 'get_open_risu_card') {
+    if (obj?.open !== true) return {};
+    const fields =
+      obj.fields && typeof obj.fields === 'object'
+        ? (obj.fields as Record<string, unknown>)
+        : undefined;
+    const label = str(fields?.name) ?? str(obj.sourceName) ?? 'Risu 카드';
+    return { primary: { kind: 'risu', id: 'open', label } };
+  }
+  if (toolName === 'update_open_risu_card') {
+    const label = str(obj?.name) ?? 'Risu 카드';
+    return { primary: { kind: 'risu', id: 'open', label, action: '수정' } };
+  }
+  if (toolName === 'add_risu_asset') {
+    const label = str(obj?.cardName) ?? 'Risu 카드';
+    return { primary: { kind: 'risu', id: 'open', label, action: '에셋 추가' } };
+  }
+
+  const projectId = activity.projectId ?? str(obj?.projectId) ?? str(obj?.id);
+  if (projectId) {
+    const label =
+      activity.projectName ??
+      str(obj?.projectName) ??
+      str(obj?.name) ??
+      str(args.name) ??
+      projectId;
+    const actionMap: Record<string, string | undefined> = {
+      create_project: '새 작업',
+      update_project: '수정',
+      set_favorite: '대표 지정',
+      enqueue_scenes: '큐 등록',
+      export_project: '내보내기',
+      import_scene_result: '이미지 등록',
+    };
+    return {
+      primary: {
+        kind: 'project',
+        id: projectId,
+        label,
+        ...(actionMap[toolName] ? { action: actionMap[toolName] } : {}),
+      },
+    };
+  }
+  return {};
 }
 
 function extractToolRef(
@@ -1906,7 +1998,7 @@ export class AiAgentService {
   }
 
   private async runAgentLoop(): Promise<AgentSessionState> {
-    const { agent, mcp } = this.deps.getSettings();
+    const { agent } = this.deps.getSettings();
     const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
     if (!endpoint.ok) throw new Error(endpoint.error);
     if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
@@ -1924,8 +2016,17 @@ export class AiAgentService {
 
     const controller = new AbortController();
     this.abortController = controller;
-    const policy = this.buildPolicy(agent, mcp);
     const definitions = this.deps.tools.definitions();
+    const mutatedLinks = new Map<string, AgentTargetLink>();
+    const readLinks = new Map<string, AgentTargetLink>();
+    const recordTarget = (target: AgentTargetLink, mutated: boolean) => {
+      const bucket = mutated ? mutatedLinks : readLinks;
+      bucket.set(`${target.kind}:${target.id}`, target);
+    };
+    const buildFinalLinks = (): AgentTargetLink[] | undefined => {
+      const chosen = mutatedLinks.size > 0 ? [...mutatedLinks.values()] : [...readLinks.values()];
+      return chosen.length ? sortTargetLinks(chosen).slice(0, 8) : undefined;
+    };
 
     try {
       for (let step = 0; step < agent.maxSteps; step += 1) {
@@ -1952,12 +2053,14 @@ export class AiAgentService {
           status: 'pending',
         }));
 
+        const finalLinks = reply.toolCalls.length === 0 ? buildFinalLinks() : undefined;
         const assistantMsg: AgentMessage = {
           id: randomUUID(),
           role: 'assistant',
           text: reply.text,
           timestamp: new Date().toISOString(),
           ...(steps.length ? { steps } : {}),
+          ...(finalLinks ? { links: finalLinks } : {}),
           ...(messageUsage.inputTokens || messageUsage.outputTokens ? { usage: messageUsage } : {}),
         };
         this.state.messages.push(assistantMsg);
@@ -1980,13 +2083,16 @@ export class AiAgentService {
           const uiStep = steps[i];
           const def = definitions.find((d) => d.name === call.name);
           const isReadOnly = def?.annotations?.readOnlyHint === true;
+          // 실행 도중 사용자가 자동 승인이나 권한을 바꾸면 같은 턴의 다음 단계부터 즉시 반영한다.
+          const { agent: liveAgent, mcp: liveMcp } = this.deps.getSettings();
+          const livePolicy = this.buildPolicy(liveAgent, liveMcp);
 
           const deniedReason =
-            uiStep.kind === 'write' && !policy.allowWrite
+            uiStep.kind === 'write' && !livePolicy.allowWrite
               ? 'AI 에이전트 설정에서 라이브러리 쓰기 권한이 꺼져 있습니다.'
-              : uiStep.kind === 'generate' && !policy.allowGenerate
+              : uiStep.kind === 'generate' && !livePolicy.allowGenerate
                 ? 'AI 에이전트 설정에서 생성 큐 등록 권한이 꺼져 있습니다.'
-                : uiStep.kind === 'export' && !policy.allowExport
+                : uiStep.kind === 'export' && !livePolicy.allowExport
                   ? 'AI 에이전트 설정에서 내보내기 권한이 꺼져 있습니다.'
                   : undefined;
 
@@ -2005,10 +2111,20 @@ export class AiAgentService {
             continue;
           }
 
-          // 열려 있는 Risu 카드 조회는 외부 전송 위험이 있으므로 읽기 자동 승인에서도 항상 확인받는다.
-          const needsApproval =
-            !isReadOnly || !agent.autoApproveRead || call.name === 'get_open_risu_card';
-          if (needsApproval) {
+          // 열려 있는 Risu 카드 조회는 외부 전송 위험이 있으므로 자동 승인에서도 항상 확인받는다.
+          const autoApproved =
+            call.name === 'get_open_risu_card'
+              ? false
+              : uiStep.kind === 'read' || isReadOnly
+                ? liveAgent.autoApproveRead
+                : uiStep.kind === 'write'
+                  ? liveAgent.autoApproveWrite
+                  : uiStep.kind === 'generate'
+                    ? liveAgent.autoApproveGenerate
+                    : uiStep.kind === 'export'
+                      ? liveAgent.autoApproveExport
+                      : false;
+          if (!autoApproved) {
             const approved = await this.waitForApproval({
               stepId: uiStep.id,
               messageId: assistantMsg.id,
@@ -2045,7 +2161,7 @@ export class AiAgentService {
           uiStep.status = 'running';
           this.emit();
 
-          const output = await this.deps.tools.callTool(call.name, call.args, policy);
+          const output = await this.deps.tools.callTool(call.name, call.args, livePolicy);
           uiStep.activityId = output.activity.id;
           uiStep.summary = output.activity.summary;
           uiStep.resultSummary = output.activity.resultSummary;
@@ -2058,8 +2174,21 @@ export class AiAgentService {
             uiStep.error = output.activity.summary;
           } else {
             uiStep.status = 'done';
+            const extracted = extractStepTargets(
+              call.name,
+              call.args,
+              output.activity,
+              output.data,
+            );
+            if (extracted.primary) {
+              uiStep.target = extracted.primary;
+              recordTarget(extracted.primary, !isReadOnly);
+            }
+            for (const extraTarget of extracted.extra ?? []) {
+              recordTarget(extraTarget, !isReadOnly);
+            }
           }
-          if (policy.allowImageTransfer && output.images?.length) {
+          if (livePolicy.allowImageTransfer && output.images?.length) {
             collectedImages.push(...output.images.slice(0, 4 - collectedImages.length));
           }
 
@@ -2083,7 +2212,8 @@ export class AiAgentService {
           this.emit();
         }
 
-        if (collectedImages.length && policy.allowImageTransfer) {
+        const allowImg = this.deps.getSettings().agent.allowImageTransfer;
+        if (collectedImages.length && allowImg) {
           this.conversation.push({
             role: 'user',
             messageId: assistantMsg.id,
@@ -2093,11 +2223,13 @@ export class AiAgentService {
         }
 
         if (step === agent.maxSteps - 1 && !controller.signal.aborted) {
+          const overflowLinks = buildFinalLinks();
           this.state.messages.push({
             id: randomUUID(),
             role: 'assistant',
             text: `1회 최대 도구 호출 횟수(${agent.maxSteps}단계)에 도달해 중단했습니다. 계속 진행하려면 이어서 요청하십시오.`,
             timestamp: new Date().toISOString(),
+            ...(overflowLinks ? { links: overflowLinks } : {}),
           });
         }
       }

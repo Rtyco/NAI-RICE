@@ -596,6 +596,18 @@ export const agentSettingsSchema = z.object({
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.autoApproveRead)
     .default(DEFAULT_AGENT_SETTINGS.autoApproveRead),
+  autoApproveWrite: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.autoApproveWrite)
+    .default(DEFAULT_AGENT_SETTINGS.autoApproveWrite),
+  autoApproveGenerate: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.autoApproveGenerate)
+    .default(DEFAULT_AGENT_SETTINGS.autoApproveGenerate),
+  autoApproveExport: z
+    .boolean()
+    .catch(DEFAULT_AGENT_SETTINGS.autoApproveExport)
+    .default(DEFAULT_AGENT_SETTINGS.autoApproveExport),
   allowWrite: z
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.allowWrite)

@@ -38,6 +38,12 @@ export type AgentSettings = {
   scenePromptStyle: AgentPromptStyle;
   /** 읽기 전용 도구 자동 승인 */
   autoApproveRead: boolean;
+  /** 라이브러리 쓰기 도구 자동 승인 */
+  autoApproveWrite: boolean;
+  /** 생성 큐 등록 도구 자동 승인 */
+  autoApproveGenerate: boolean;
+  /** 내보내기 도구 자동 승인 */
+  autoApproveExport: boolean;
   /** 라이브러리 쓰기 도구 허용 (외부 MCP와 별도 제어) */
   allowWrite: boolean;
   /** 생성 큐 등록 도구 허용 (외부 MCP와 별도 제어) */
@@ -76,6 +82,9 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   characterPromptStyle: 'tags-first',
   scenePromptStyle: 'tags-first',
   autoApproveRead: true,
+  autoApproveWrite: false,
+  autoApproveGenerate: false,
+  autoApproveExport: false,
   allowWrite: true,
   allowGenerate: true,
   allowExport: true,
@@ -291,6 +300,16 @@ export type AgentContextSummary = {
   libraryItemName?: string;
 };
 
+export type AgentTargetKind =
+  'project' | 'character' | 'emotionSet' | 'pieceSet' | 'folderBrief' | 'risu';
+
+export type AgentTargetLink = {
+  kind: AgentTargetKind;
+  id: string;
+  label: string;
+  action?: string;
+};
+
 export type AgentToolStepStatus = 'pending' | 'running' | 'done' | 'rejected' | 'error';
 
 export type AgentToolStep = {
@@ -308,6 +327,7 @@ export type AgentToolStep = {
   enqueuedCount?: number;
   anlasEstimate?: number;
   exportPath?: string;
+  target?: AgentTargetLink;
 };
 
 export type AgentCostSource = 'exact' | 'catalog' | 'custom' | 'local' | 'unknown';
@@ -388,8 +408,7 @@ export type AgentSessionMetrics = {
 
 export type AgentContextRefSource = 'screen' | 'card' | 'mention' | 'tool' | 'custom-rule';
 
-export type AgentContextRefTargetKind =
-  'project' | 'character' | 'emotionSet' | 'pieceSet' | 'folderBrief' | 'risu' | 'settings';
+export type AgentContextRefTargetKind = AgentTargetKind | 'settings';
 
 export type AgentContextRefItem = {
   key: string;
@@ -429,6 +448,8 @@ export type AgentMessage = {
   /** 이전 압축으로 모델 컨텍스트에서 제외된 메시지 */
   compacted?: boolean;
   steps?: AgentToolStep[];
+  /** 에이전트 실행으로 생성·수정·조회한 앱 항목 바로 가기 링크 */
+  links?: AgentTargetLink[];
   usage?: AgentTokenUsage;
   error?: string;
 };
