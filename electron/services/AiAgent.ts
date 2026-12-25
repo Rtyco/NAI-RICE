@@ -17,8 +17,10 @@ import {
   validateAgentEndpointUrl,
   type VertexServiceAccount,
 } from '../../src/core/ai/agentSecurity';
+import { toAnthropicSchema, toGeminiSchema, toOpenAiSchema } from '../../src/core/ai/toolSchema';
 import type {
   AgentCacheStatus,
+  AgentContextRefItem,
   AgentContextSummary,
   AgentCostSource,
   AgentCustomPricing,
@@ -32,6 +34,7 @@ import type {
   AgentSettings,
   AgentTokenUsage,
   AgentToolStep,
+  McpActivityEntry,
   McpActivityKind,
   McpSettings,
   RisuCardAttachment,
@@ -79,6 +82,7 @@ type RawProviderUsage = {
 
 type ProviderResponse = {
   text: string;
+  reasoningContent?: string;
   toolCalls: InternalToolCall[];
   usage: RawProviderUsage;
 };
@@ -123,16 +127,176 @@ function truncateToolPayload(value: unknown): string {
   return `${raw.slice(0, MAX_TOOL_RESULT_CHARS)}… (결과가 길어 앞부분만 전달함)`;
 }
 
-/** Gemini functionDeclarations는 additionalProperties·default 키를 거부하므로 제거한다. */
-function sanitizeGeminiSchema(schema: unknown): unknown {
-  if (Array.isArray(schema)) return schema.map(sanitizeGeminiSchema);
-  if (!schema || typeof schema !== 'object') return schema;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
-    if (key === 'additionalProperties' || key === 'default' || key === 'multipleOf') continue;
-    out[key] = sanitizeGeminiSchema(value);
+function extractToolRef(
+  toolName: string,
+  args: Record<string, unknown>,
+  activity: McpActivityEntry,
+  data: unknown,
+  payloadText: string,
+): AgentContextRefItem | undefined {
+  const approxTokens = estimateTextTokens(payloadText);
+  if (activity.projectId || activity.projectName) {
+    return {
+      key: `tool:project:${activity.projectId ?? activity.projectName}`,
+      source: 'tool',
+      targetKind: 'project',
+      targetId: activity.projectId,
+      label: activity.projectName || activity.projectId || '작업',
+      detail: toolName,
+      approxTokens,
+    };
   }
-  return out;
+  if (
+    toolName === 'get_open_risu_card' ||
+    toolName === 'update_open_risu_card' ||
+    toolName === 'add_risu_asset'
+  ) {
+    const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+    const cardName = typeof obj?.name === 'string' && obj.name ? obj.name : '열린 Risu 카드';
+    return {
+      key: `tool:risu:${cardName}`,
+      source: 'tool',
+      targetKind: 'risu',
+      label: cardName,
+      detail: toolName,
+      approxTokens,
+    };
+  }
+  if (toolName === 'upsert_character') {
+    const name = typeof args.name === 'string' ? args.name : '캐릭터';
+    const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+    const id = typeof obj?.characterId === 'string' ? obj.characterId : undefined;
+    return {
+      key: `tool:character:${id ?? name}`,
+      source: 'tool',
+      targetKind: 'character',
+      targetId: id,
+      label: name,
+      detail: toolName,
+      approxTokens,
+    };
+  }
+  if (toolName === 'upsert_emotion_set') {
+    const name = typeof args.name === 'string' ? args.name : '씬 모음';
+    const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+    const id = typeof obj?.emotionSetId === 'string' ? obj.emotionSetId : undefined;
+    return {
+      key: `tool:emotionSet:${id ?? name}`,
+      source: 'tool',
+      targetKind: 'emotionSet',
+      targetId: id,
+      label: name,
+      detail: toolName,
+      approxTokens,
+    };
+  }
+  if (toolName === 'upsert_piece_set') {
+    const name = typeof args.name === 'string' ? args.name : '프롬프트 조각';
+    const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+    const id = typeof obj?.pieceSetId === 'string' ? obj.pieceSetId : undefined;
+    return {
+      key: `tool:pieceSet:${id ?? name}`,
+      source: 'tool',
+      targetKind: 'pieceSet',
+      targetId: id,
+      label: name,
+      detail: toolName,
+      approxTokens,
+    };
+  }
+  if (toolName === 'upsert_folder_brief') {
+    const folder = typeof args.folder === 'string' ? args.folder : '시리즈';
+    return {
+      key: `tool:folderBrief:${folder}`,
+      source: 'tool',
+      targetKind: 'folderBrief',
+      targetId: folder,
+      label: `${folder} (시리즈 시트)`,
+      detail: toolName,
+      approxTokens,
+    };
+  }
+  if (toolName === 'list_library') {
+    const section = typeof args.section === 'string' && args.section ? args.section : '전체';
+    return {
+      key: `tool:list_library:${section}`,
+      source: 'tool',
+      label: `라이브러리 (${section})`,
+      detail: toolName,
+      approxTokens,
+    };
+  }
+  if (toolName === 'list_projects') {
+    return {
+      key: 'tool:list_projects',
+      source: 'tool',
+      label: '작업 목록',
+      detail: toolName,
+      approxTokens,
+    };
+  }
+  return undefined;
+}
+
+function buildUserTurnRefs(input: {
+  includeContext: boolean;
+  context?: AgentContextSummary;
+  card?: RisuCardAttachment;
+  mentions?: AgentMentionRef[];
+  mentionContext?: string;
+}): AgentContextRefItem[] {
+  const refs: AgentContextRefItem[] = [];
+  if (input.includeContext && input.context) {
+    const ctx = input.context;
+    if (ctx.projectId || ctx.projectName) {
+      refs.push({
+        key: `screen:project:${ctx.projectId ?? ctx.projectName}`,
+        source: 'screen',
+        targetKind: 'project',
+        targetId: ctx.projectId,
+        label: ctx.emotionName
+          ? `${ctx.projectName || '작업'} › ${ctx.emotionName}`
+          : ctx.projectName || '현재 작업',
+        detail: '화면 참고',
+        approxTokens: 40,
+      });
+    } else if (ctx.librarySection && ctx.libraryItemName) {
+      refs.push({
+        key: `screen:lib:${ctx.librarySection}:${ctx.libraryItemName}`,
+        source: 'screen',
+        label: ctx.libraryItemName,
+        detail: '화면 참고',
+        approxTokens: 35,
+      });
+    }
+  }
+  if (input.card) {
+    const cardText = formatRisuCardForAgent(input.card);
+    refs.push({
+      key: `card:${input.card.name}:${input.card.sourceName}`,
+      source: 'card',
+      label: input.card.name,
+      detail: input.card.sourceName,
+      approxTokens: estimateTextTokens(cardText),
+    });
+  }
+  if (input.mentions?.length) {
+    const perMention = input.mentionContext
+      ? Math.max(20, Math.round(estimateTextTokens(input.mentionContext) / input.mentions.length))
+      : 60;
+    for (const m of input.mentions) {
+      refs.push({
+        key: `mention:${m.kind}:${m.id}`,
+        source: 'mention',
+        targetKind: m.kind,
+        targetId: m.id,
+        label: m.label,
+        detail: '@멘션',
+        approxTokens: perMention,
+      });
+    }
+  }
+  return refs;
 }
 
 function formatContextBlock(context?: AgentContextSummary): string {
@@ -270,6 +434,8 @@ export class AiAgentService {
   private sessionId: string = randomUUID();
   private sessionTitle = '새 대화';
   private sessionCreatedAt = new Date().toISOString();
+  private sessionProjectId?: string;
+  private sessionProjectName?: string;
   private conversation: InternalTurn[] = [];
   private state: AgentSessionState = {
     sessionId: this.sessionId,
@@ -331,6 +497,8 @@ export class AiAgentService {
     this.sessionId = session.id;
     this.sessionTitle = session.title;
     this.sessionCreatedAt = session.createdAt;
+    this.sessionProjectId = session.projectId;
+    this.sessionProjectName = session.projectName;
     this.conversation = structuredClone(session.conversation);
     this.totalCostUsd = session.totalCostUsd;
     this.totalCacheSavingsUsd = session.totalCacheSavingsUsd;
@@ -360,6 +528,7 @@ export class AiAgentService {
 
   private toPersistedSession(): PersistedAgentSession {
     const { agent } = this.deps.getSettings();
+    const activeRefs = this.computeActiveReferences();
     return {
       schemaVersion: 1,
       id: this.sessionId,
@@ -367,6 +536,9 @@ export class AiAgentService {
       createdAt: this.sessionCreatedAt,
       updatedAt: new Date().toISOString(),
       model: agent.model,
+      ...(this.sessionProjectId ? { projectId: this.sessionProjectId } : {}),
+      ...(this.sessionProjectName ? { projectName: this.sessionProjectName } : {}),
+      refCount: activeRefs.length,
       messages: structuredClone(this.state.messages),
       conversation: structuredClone(this.conversation),
       totalUsage: structuredClone(this.state.totalUsage),
@@ -387,8 +559,31 @@ export class AiAgentService {
 
   private async persistCurrent(force = false): Promise<void> {
     if (!this.sessionStore) return;
-    if (!force && this.state.messages.length === 0) return;
+    if (!force && this.state.messages.length === 0 && !this.sessionStore.has(this.sessionId))
+      return;
     await this.sessionStore.save(this.toPersistedSession(), true).catch(() => undefined);
+  }
+
+  private computeActiveReferences(): AgentContextRefItem[] {
+    const byKey = new Map<string, AgentContextRefItem>();
+    for (const turn of this.conversation) {
+      if (turn.role === 'user' && turn.refs?.length) {
+        for (const ref of turn.refs) {
+          const prev = byKey.get(ref.key);
+          byKey.set(ref.key, {
+            ...ref,
+            approxTokens: (prev?.approxTokens ?? 0) + (ref.approxTokens ?? 0),
+          });
+        }
+      } else if (turn.role === 'tool' && turn.ref) {
+        const prev = byKey.get(turn.ref.key);
+        byKey.set(turn.ref.key, {
+          ...turn.ref,
+          approxTokens: (prev?.approxTokens ?? 0) + (turn.ref.approxTokens ?? 0),
+        });
+      }
+    }
+    return [...byKey.values()];
   }
 
   private measureConversationChars(): number {
@@ -529,6 +724,9 @@ export class AiAgentService {
   private refreshStateMetadata(): void {
     this.state.sessionId = this.sessionId;
     this.state.sessionTitle = this.sessionTitle;
+    this.state.projectId = this.sessionProjectId;
+    this.state.projectName = this.sessionProjectName;
+    this.state.activeReferences = this.computeActiveReferences();
     this.state.conversationTurns = this.conversation.length;
     this.state.estimatedChars = this.measureConversationChars();
     this.state.metrics = this.computeMetrics();
@@ -554,6 +752,9 @@ export class AiAgentService {
           updatedAt: new Date().toISOString(),
           messageCount: this.state.messages.length,
           model: this.deps.getSettings().agent.model,
+          ...(this.sessionProjectId ? { projectId: this.sessionProjectId } : {}),
+          ...(this.sessionProjectName ? { projectName: this.sessionProjectName } : {}),
+          refCount: this.computeActiveReferences().length,
           totalCostUsd: this.totalCostUsd,
           totalTokens: this.state.totalUsage.inputTokens + this.state.totalUsage.outputTokens,
           active: true,
@@ -640,10 +841,55 @@ export class AiAgentService {
     this.emit();
   }
 
+  async createSession(input?: {
+    title?: string;
+    projectId?: string;
+    projectName?: string;
+  }): Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }> {
+    if (this.state.running) {
+      throw new Error('응답 실행 중에는 새 대화를 만들 수 없습니다.');
+    }
+    await this.persistCurrent();
+    const existingList = await this.listSessions();
+    const defaultTitle = input?.title?.trim()
+      ? input.title.trim().slice(0, 80)
+      : input?.projectName?.trim()
+        ? `${input.projectName.trim()} 대화 ${existingList.filter((s) => s.projectId === input.projectId).length + 1}`
+        : `새 대화 ${existingList.length + 1}`;
+    this.resetInMemory();
+    this.sessionTitle = defaultTitle.slice(0, 80);
+    this.sessionProjectId = input?.projectId || undefined;
+    this.sessionProjectName = input?.projectName || undefined;
+    this.emit();
+    await this.persistCurrent(true);
+    return { state: this.getState(), sessions: await this.listSessions() };
+  }
+
+  async linkSessionProject(input: {
+    sessionId?: string;
+    projectId?: string;
+    projectName?: string;
+  }): Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }> {
+    const targetId = input.sessionId || this.sessionId;
+    const projectId = input.projectId?.trim() || undefined;
+    const projectName = projectId ? input.projectName?.trim() || undefined : undefined;
+    if (targetId === this.sessionId) {
+      this.sessionProjectId = projectId;
+      this.sessionProjectName = projectName;
+      this.emit();
+      await this.persistCurrent(true);
+    } else if (this.sessionStore) {
+      await this.sessionStore.updateProjectLink(targetId, projectId, projectName);
+    }
+    return { state: this.getState(), sessions: await this.listSessions() };
+  }
+
   private resetInMemory(): void {
     this.sessionId = randomUUID();
     this.sessionTitle = '새 대화';
     this.sessionCreatedAt = new Date().toISOString();
+    this.sessionProjectId = undefined;
+    this.sessionProjectName = undefined;
     this.conversation = [];
     this.totalCostUsd = 0;
     this.totalCacheSavingsUsd = 0;
@@ -954,6 +1200,7 @@ export class AiAgentService {
 
     const originalTurn = this.conversation[convIdx];
     const preservedPrefix = originalTurn.role === 'user' ? originalTurn.prefixBlocks : undefined;
+    const preservedRefs = originalTurn.role === 'user' ? originalTurn.refs : undefined;
 
     if (input.undoActivities) {
       await this.undoStepsInMessages(this.state.messages.slice(msgIdx));
@@ -966,6 +1213,7 @@ export class AiAgentService {
     return this.sendMessageInternal({
       text: nextText,
       preservedPrefix,
+      refs: preservedRefs,
       cardName: targetMsg.cardName,
       mentions: targetMsg.mentions,
       edited: true,
@@ -1554,10 +1802,23 @@ export class AiAgentService {
       input.mentionContext?.trim() || '',
       input.card ? formatRisuCardForAgent(input.card) : '',
     ].filter(Boolean);
+    const refs = buildUserTurnRefs({
+      includeContext: agent.includeContext,
+      context: input.context,
+      card: input.card,
+      mentions: input.mentions,
+      mentionContext: input.mentionContext,
+    });
+
+    if (!this.sessionProjectId && input.context?.projectId) {
+      this.sessionProjectId = input.context.projectId;
+      this.sessionProjectName = input.context.projectName;
+    }
 
     return this.sendMessageInternal({
       text: promptText || `${input.card!.name} 카드를 분석해 주십시오.`,
       preservedPrefix: prefixParts.join('\n\n') || undefined,
+      refs: refs.length ? refs : undefined,
       cardName: input.card ? `${input.card.name} (${input.card.sourceName})` : undefined,
       mentions: input.mentions?.length ? input.mentions : undefined,
     });
@@ -1566,6 +1827,7 @@ export class AiAgentService {
   private async sendMessageInternal(input: {
     text: string;
     preservedPrefix?: string;
+    refs?: AgentContextRefItem[];
     cardName?: string;
     mentions?: AgentMentionRef[];
     edited?: boolean;
@@ -1615,7 +1877,7 @@ export class AiAgentService {
       }
     }
 
-    if (this.state.messages.length === 0 && this.sessionTitle === '새 대화') {
+    if (this.state.messages.length === 0 && /^새 대화(\s+\d+)?$/.test(this.sessionTitle)) {
       this.sessionTitle = deriveSessionTitle(input.text, input.cardName);
     }
 
@@ -1637,6 +1899,7 @@ export class AiAgentService {
       text: fullUserText,
       userTextChars: userMsg.text.length,
       ...(input.preservedPrefix ? { prefixBlocks: input.preservedPrefix } : {}),
+      ...(input.refs?.length ? { refs: input.refs } : {}),
     });
 
     return this.runAgentLoop();
@@ -1702,6 +1965,7 @@ export class AiAgentService {
           role: 'assistant',
           messageId: assistantMsg.id,
           text: reply.text,
+          ...(reply.reasoningContent ? { reasoningContent: reply.reasoningContent } : {}),
           ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}),
         });
         this.emit();
@@ -1799,13 +2063,22 @@ export class AiAgentService {
             collectedImages.push(...output.images.slice(0, 4 - collectedImages.length));
           }
 
+          if (!this.sessionProjectId && output.activity.projectId) {
+            this.sessionProjectId = output.activity.projectId;
+            this.sessionProjectName = output.activity.projectName;
+          }
+          const payloadText = truncateToolPayload(output.data);
+          const toolRef = !output.isError
+            ? extractToolRef(call.name, call.args, output.activity, output.data, payloadText)
+            : undefined;
           this.conversation.push({
             role: 'tool',
             messageId: assistantMsg.id,
             callId: call.id,
             name: call.name,
-            content: truncateToolPayload(output.data),
+            content: payloadText,
             isError: output.isError,
+            ...(toolRef ? { ref: toolRef } : {}),
           });
           this.emit();
         }
@@ -1951,6 +2224,7 @@ export class AiAgentService {
         messages.push({
           role: 'assistant',
           content: turn.text || null,
+          ...(turn.reasoningContent ? { reasoning_content: turn.reasoningContent } : {}),
           ...(turn.toolCalls?.length
             ? {
                 tool_calls: turn.toolCalls.map((call) => ({
@@ -1986,7 +2260,7 @@ export class AiAgentService {
                 function: {
                   name: tool.name,
                   description: tool.description,
-                  parameters: tool.inputSchema,
+                  parameters: toOpenAiSchema(tool.inputSchema),
                 },
               })),
               tool_choice: 'auto',
@@ -2005,6 +2279,7 @@ export class AiAgentService {
       choices?: Array<{
         message?: {
           content?: string | null;
+          reasoning_content?: string | null;
           tool_calls?: Array<{
             id?: string;
             function?: { name?: string; arguments?: string };
@@ -2052,6 +2327,9 @@ export class AiAgentService {
 
     return {
       text: typeof msg?.content === 'string' ? msg.content.trim() : '',
+      ...(typeof msg?.reasoning_content === 'string' && msg.reasoning_content
+        ? { reasoningContent: msg.reasoning_content }
+        : {}),
       toolCalls,
       usage: {
         inputTokens: promptTokens,
@@ -2074,20 +2352,33 @@ export class AiAgentService {
     signal: AbortSignal,
   ): Promise<ProviderResponse> {
     const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
+    const pushContent = (role: 'user' | 'model', parts: Array<Record<string, unknown>>) => {
+      if (!parts.length) return;
+      const last = contents.at(-1);
+      if (last?.role === role) {
+        last.parts.push(...parts);
+      } else {
+        contents.push({ role, parts });
+      }
+    };
+
     for (const turn of this.conversation) {
       if (turn.role === 'user') {
         const parts: Array<Record<string, unknown>> = [{ text: turn.text }];
         for (const img of turn.images ?? []) {
           parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
         }
-        contents.push({ role: 'user', parts });
+        pushContent('user', parts);
       } else if (turn.role === 'assistant') {
         const parts: Array<Record<string, unknown>> = [];
         if (turn.text) parts.push({ text: turn.text });
         for (const call of turn.toolCalls ?? []) {
-          parts.push({ functionCall: { name: call.name, args: call.args } });
+          parts.push({
+            functionCall: { name: call.name, args: call.args },
+            ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
+          });
         }
-        if (parts.length) contents.push({ role: 'model', parts });
+        pushContent('model', parts);
       } else {
         let parsedResponse: unknown;
         try {
@@ -2099,15 +2390,7 @@ export class AiAgentService {
           parsedResponse && typeof parsedResponse === 'object' && !Array.isArray(parsedResponse)
             ? parsedResponse
             : { result: parsedResponse };
-        const fnPart = {
-          functionResponse: { name: turn.name, response: responseObj },
-        };
-        const last = contents.at(-1);
-        if (last?.role === 'user' && last.parts.every((p) => 'functionResponse' in p)) {
-          last.parts.push(fnPart);
-        } else {
-          contents.push({ role: 'user', parts: [fnPart] });
-        }
+        pushContent('user', [{ functionResponse: { name: turn.name, response: responseObj } }]);
       }
     }
 
@@ -2124,7 +2407,7 @@ export class AiAgentService {
                   functionDeclarations: tools.map((tool) => ({
                     name: tool.name,
                     description: tool.description,
-                    parameters: sanitizeGeminiSchema(tool.inputSchema),
+                    parameters: toGeminiSchema(tool.inputSchema),
                   })),
                 },
               ],
@@ -2144,6 +2427,9 @@ export class AiAgentService {
         content?: {
           parts?: Array<{
             text?: string;
+            thought?: boolean;
+            thoughtSignature?: string;
+            thought_signature?: string;
             functionCall?: { name?: string; args?: Record<string, unknown> };
           }>;
         };
@@ -2157,17 +2443,21 @@ export class AiAgentService {
     };
     const parts = payload.candidates?.[0]?.content?.parts ?? [];
     const text = parts
-      .map((p) => p.text ?? '')
-      .filter(Boolean)
+      .filter((p) => !p.thought && Boolean(p.text))
+      .map((p) => p.text!)
       .join('\n')
       .trim();
     const toolCalls: InternalToolCall[] = parts
       .filter((p) => Boolean(p.functionCall?.name))
-      .map((p) => ({
-        id: randomUUID(),
-        name: p.functionCall!.name!,
-        args: parseJsonArgs(p.functionCall?.args),
-      }));
+      .map((p) => {
+        const sig = p.thoughtSignature ?? p.thought_signature;
+        return {
+          id: randomUUID(),
+          name: p.functionCall!.name!,
+          args: parseJsonArgs(p.functionCall?.args),
+          ...(sig ? { thoughtSignature: sig } : {}),
+        };
+      });
 
     const promptTokens = payload.usageMetadata?.promptTokenCount ?? 0;
     const cacheRead = payload.usageMetadata?.cachedContentTokenCount ?? 0;
@@ -2198,6 +2488,16 @@ export class AiAgentService {
   ): Promise<ProviderResponse> {
     const messages: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> }> =
       [];
+    const pushMessage = (role: 'user' | 'assistant', blocks: Array<Record<string, unknown>>) => {
+      if (!blocks.length) return;
+      const last = messages.at(-1);
+      if (last?.role === role) {
+        last.content.push(...blocks);
+      } else {
+        messages.push({ role, content: blocks });
+      }
+    };
+
     for (const turn of this.conversation) {
       if (turn.role === 'user') {
         const content: Array<Record<string, unknown>> = [{ type: 'text', text: turn.text }];
@@ -2207,14 +2507,14 @@ export class AiAgentService {
             source: { type: 'base64', media_type: img.mimeType, data: img.data },
           });
         }
-        messages.push({ role: 'user', content });
+        pushMessage('user', content);
       } else if (turn.role === 'assistant') {
         const content: Array<Record<string, unknown>> = [];
         if (turn.text) content.push({ type: 'text', text: turn.text });
         for (const call of turn.toolCalls ?? []) {
           content.push({ type: 'tool_use', id: call.id, name: call.name, input: call.args });
         }
-        if (content.length) messages.push({ role: 'assistant', content });
+        pushMessage('assistant', content);
       } else {
         const block = {
           type: 'tool_result',
@@ -2222,12 +2522,7 @@ export class AiAgentService {
           content: turn.content,
           ...(turn.isError ? { is_error: true } : {}),
         };
-        const last = messages.at(-1);
-        if (last?.role === 'user' && last.content.every((b) => b.type === 'tool_result')) {
-          last.content.push(block);
-        } else {
-          messages.push({ role: 'user', content: [block] });
-        }
+        pushMessage('user', [block]);
       }
     }
 
@@ -2249,7 +2544,7 @@ export class AiAgentService {
       ? tools.map((tool, idx) => ({
           name: tool.name,
           description: tool.description,
-          input_schema: tool.inputSchema,
+          input_schema: toAnthropicSchema(tool.inputSchema),
           ...(enablePromptCaching && idx === tools.length - 1
             ? { cache_control: { type: 'ephemeral' } }
             : {}),

@@ -30,6 +30,8 @@ export type AgentSettings = {
   vertexLocation: string;
   /** 비어 있으면 앱 기본 지침(DEFAULT_AGENT_SYSTEM_PROMPT)을 사용한다. */
   systemPrompt: string;
+  /** 기본 지침 뒤에 추가로 붙는 사용자 커스텀 지침 */
+  customInstructions: string;
   /** 캐릭터 프롬프트 작성 시 자연어 사용 강도 */
   characterPromptStyle: AgentPromptStyle;
   /** 씬 프롬프트 작성 시 자연어 사용 강도 */
@@ -70,6 +72,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   vertexProject: '',
   vertexLocation: 'global',
   systemPrompt: '',
+  customInstructions: '',
   characterPromptStyle: 'tags-first',
   scenePromptStyle: 'tags-first',
   autoApproveRead: true,
@@ -383,6 +386,23 @@ export type AgentSessionMetrics = {
   autoCompactSuggested: boolean;
 };
 
+export type AgentContextRefSource = 'screen' | 'card' | 'mention' | 'tool' | 'custom-rule';
+
+export type AgentContextRefTargetKind =
+  'project' | 'character' | 'emotionSet' | 'pieceSet' | 'folderBrief' | 'risu' | 'settings';
+
+export type AgentContextRefItem = {
+  key: string;
+  source: AgentContextRefSource;
+  targetKind?: AgentContextRefTargetKind;
+  targetId?: string;
+  label: string;
+  detail?: string;
+  approxTokens?: number;
+  /** 다음 요청에 포함될 대기 첨부 여부 */
+  pending?: boolean;
+};
+
 export type AgentSessionSummary = {
   id: string;
   title: string;
@@ -390,6 +410,9 @@ export type AgentSessionSummary = {
   updatedAt: string;
   messageCount: number;
   model: string;
+  projectId?: string;
+  projectName?: string;
+  refCount?: number;
   totalCostUsd: number;
   totalTokens: number;
   active: boolean;
@@ -422,6 +445,9 @@ export type AgentPendingApproval = {
 export type AgentSessionState = {
   sessionId?: string;
   sessionTitle?: string;
+  projectId?: string;
+  projectName?: string;
+  activeReferences?: AgentContextRefItem[];
   messages: AgentMessage[];
   running: boolean;
   stepCount: number;

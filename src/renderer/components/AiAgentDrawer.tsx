@@ -11,6 +11,7 @@ import { estimateTextTokens, formatCompactTokens, formatUsd } from '../../core/a
 import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
 import type {
+  AgentContextRefItem,
   AgentMessage,
   AgentPromptStyle,
   AgentToolStep,
@@ -22,6 +23,7 @@ import {
   addAttachedPortraitAsReference,
   approveAgentStep,
   attachRisuCardFile,
+  createAgentSession,
   detachRisuCard,
   editAgentAssistantMessage,
   editAgentUserMessage,
@@ -30,7 +32,6 @@ import {
   refreshAgentSessions,
   regenerateAgentMessage,
   removeAttachedMention,
-  resetAgent,
   resumeQueueFromAgent,
   rewindAgentToMessage,
   runAgentSlashCommand,
@@ -44,6 +45,7 @@ import { openMcpAgentSettings } from '../mcpStore';
 import { setSettingsOpen, toast, useStore } from '../store';
 import { patchSettings } from '../views/settings/patchSettings';
 import { AgentMetricsBar } from './AgentMetricsBar';
+import { AgentReferencesPopover } from './AgentReferencesPopover';
 import { AgentSessionMenu } from './AgentSessionMenu';
 import { Modal } from './Dialogs';
 import { openDialog } from './dialogStack';
@@ -704,7 +706,9 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const [draft, setDraft] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
   const [dragOver, setDragOver] = useState(false);
-  const [openPopover, setOpenPopover] = useState<'none' | 'style' | 'metrics' | 'history'>('none');
+  const [openPopover, setOpenPopover] = useState<'none' | 'style' | 'metrics' | 'history' | 'refs'>(
+    'none',
+  );
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -818,13 +822,73 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const patchAgent = (patch: Partial<typeof agent>) =>
     patchSettings((current) => ({ ...current, agent: { ...current.agent, ...patch } }));
 
-  const togglePopover = (target: 'style' | 'metrics' | 'history') => {
+  const togglePopover = (target: 'style' | 'metrics' | 'history' | 'refs') => {
     setOpenPopover((current) => {
       const next = current === target ? 'none' : target;
       if (next === 'history') void refreshAgentSessions();
       return next;
     });
   };
+
+  const pendingRefs: AgentContextRefItem[] = [];
+  if (agent.includeContext) {
+    const viewedProject =
+      view.kind === 'project'
+        ? library?.projects.find((item) => item.id === view.projectId)
+        : undefined;
+    pendingRefs.push({
+      key: 'pending:screen',
+      source: 'screen',
+      ...(viewedProject ? { targetKind: 'project' as const, targetId: viewedProject.id } : {}),
+      label: contextLabel,
+      detail: '자동 참고',
+      approxTokens: 40,
+      pending: true,
+    });
+  }
+  if (agent.customInstructions.trim()) {
+    pendingRefs.push({
+      key: 'pending:custom-rule',
+      source: 'custom-rule',
+      targetKind: 'settings',
+      label: '사용자 커스텀 지침',
+      approxTokens: estimateTextTokens(agent.customInstructions.trim()),
+      pending: true,
+    });
+  }
+  if (attachedCard) {
+    const cardChars =
+      attachedCard.description.length +
+      attachedCard.personality.length +
+      attachedCard.scenario.length +
+      attachedCard.loreEntries.reduce((sum, entry) => sum + entry.content.length, 0);
+    pendingRefs.push({
+      key: `pending:card:${attachedCard.sourceName}`,
+      source: 'card',
+      label: attachedCard.name,
+      detail: attachedCard.sourceName,
+      approxTokens: Math.max(80, Math.round(cardChars / 2.6)),
+      pending: true,
+    });
+  }
+  for (const mention of attachedMentions) {
+    const tok = library ? estimateTextTokens(formatMentionBlock(library, [mention])) : 60;
+    pendingRefs.push({
+      key: `pending:mention:${mention.kind}:${mention.id}`,
+      source: 'mention',
+      targetKind: mention.kind,
+      targetId: mention.id,
+      label: mention.label,
+      detail: mentionKindLabel(mention.kind),
+      approxTokens: tok,
+      pending: true,
+    });
+  }
+  const activeRefs = session.activeReferences ?? [];
+  const totalRefCount = pendingRefs.length + activeRefs.length;
+  const liveSessionProject = session.projectId
+    ? (library?.projects.find((item) => item.id === session.projectId)?.name ?? session.projectName)
+    : undefined;
 
   const submit = () => {
     if (session.running) return;
@@ -987,7 +1051,19 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
     >
       <header className="ai-drawer-head">
         <Icon name="agent" size={15} />
-        <b>AI 에이전트</b>
+        <button
+          type="button"
+          className="ai-session-head-btn"
+          title={`컨텍스트 전환 · ${session.sessionTitle || '새 대화'}${liveSessionProject ? ` (작업: ${liveSessionProject})` : ' (공통)'}`}
+          onClick={() => togglePopover('history')}
+        >
+          <b>
+            {session.sessionTitle && session.sessionTitle !== '새 대화'
+              ? session.sessionTitle
+              : 'AI 에이전트'}
+          </b>
+          {liveSessionProject && <span className="ai-head-proj">{liveSessionProject}</span>}
+        </button>
         <span className={`pill ${trustBadge.cls}`} title={trustBadge.title}>
           {trustBadge.label}
         </span>
@@ -995,8 +1071,8 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
         <button
           type="button"
           className={`icon-button ${shownPopover === 'history' ? 'active' : ''}`}
-          title="대화 기록"
-          aria-label="대화 기록"
+          title={`컨텍스트 목록 (${sessions.length})`}
+          aria-label="컨텍스트 목록"
           aria-expanded={shownPopover === 'history'}
           onClick={() => togglePopover('history')}
         >
@@ -1005,10 +1081,10 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
         <button
           type="button"
           className="icon-button"
-          title="새 대화 (/clear)"
-          aria-label="새 대화"
-          disabled={session.running || (feedMessages.length === 0 && !attachedCard)}
-          onClick={() => void resetAgent()}
+          title="새 컨텍스트"
+          aria-label="새 컨텍스트"
+          disabled={session.running}
+          onClick={() => void createAgentSession({ bindCurrentProject: view.kind === 'project' })}
         >
           <Icon name="plus" size={14} />
         </button>
@@ -1060,6 +1136,15 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
         </label>
         <button
           type="button"
+          className={`ai-style-trigger ${shownPopover === 'refs' ? 'active' : ''}`}
+          aria-expanded={shownPopover === 'refs'}
+          title="인용 중인 콘텐츠"
+          onClick={() => togglePopover('refs')}
+        >
+          인용 {totalRefCount}
+        </button>
+        <button
+          type="button"
           className={`ai-style-trigger ${shownPopover === 'style' ? 'active' : ''}`}
           aria-expanded={shownPopover === 'style'}
           title={`자연어 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel}`}
@@ -1068,6 +1153,22 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
           스타일 ▾
         </button>
       </div>
+
+      {shownPopover === 'refs' && (
+        <AgentReferencesPopover
+          sessionId={session.sessionId}
+          sessionProjectId={session.projectId}
+          sessionProjectName={session.projectName}
+          pendingRefs={pendingRefs}
+          activeRefs={activeRefs}
+          onToggleIncludeContext={() => patchAgent({ includeContext: !agent.includeContext })}
+          onOpenAttachedCard={() => {
+            if (!attachedCard) return;
+            void openDialog((close) => <RisuCardDetailModal card={attachedCard} close={close} />);
+          }}
+          onClose={() => setOpenPopover('none')}
+        />
+      )}
 
       {shownPopover === 'style' && (
         <div className="ai-style-popover" role="group" aria-label="자연어 제어">

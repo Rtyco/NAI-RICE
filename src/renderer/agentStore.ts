@@ -486,6 +486,53 @@ export async function forkAgentFromMessage(messageId: string): Promise<boolean> 
   }
 }
 
+export async function createAgentSession(options?: {
+  title?: string;
+  bindCurrentProject?: boolean;
+}): Promise<boolean> {
+  try {
+    const project = options?.bindCurrentProject !== false ? currentProject() : undefined;
+    const result = await agentApi().agentCreateSession({
+      ...(options?.title ? { title: options.title } : {}),
+      ...(project ? { projectId: project.id, projectName: project.name } : {}),
+    });
+    set({
+      session: result.state,
+      sessions: result.sessions,
+      localMessages: [],
+      attachedCard: undefined,
+      attachedMentions: [],
+    });
+    toast(`새 컨텍스트 「${result.state.sessionTitle ?? '새 대화'}」을(를) 만들었습니다.`);
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
+export async function linkAgentSessionProject(
+  sessionId: string | undefined,
+  project?: { id: string; name: string },
+): Promise<boolean> {
+  try {
+    const result = await agentApi().agentLinkSessionProject({
+      ...(sessionId ? { sessionId } : {}),
+      ...(project ? { projectId: project.id, projectName: project.name } : {}),
+    });
+    set({ session: result.state, sessions: result.sessions });
+    toast(
+      project
+        ? `컨텍스트를 작업 「${project.name}」에 연결했습니다.`
+        : '컨텍스트의 작업 연결을 해제했습니다.',
+    );
+    return true;
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+    return false;
+  }
+}
+
 export async function switchAgentSession(id: string): Promise<boolean> {
   try {
     const session = await agentApi().agentSwitchSession(id);

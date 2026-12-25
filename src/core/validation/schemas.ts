@@ -580,6 +580,10 @@ export const agentSettingsSchema = z.object({
     .string()
     .catch(DEFAULT_AGENT_SETTINGS.systemPrompt)
     .default(DEFAULT_AGENT_SETTINGS.systemPrompt),
+  customInstructions: z
+    .string()
+    .catch(DEFAULT_AGENT_SETTINGS.customInstructions)
+    .default(DEFAULT_AGENT_SETTINGS.customInstructions),
   characterPromptStyle: z
     .enum(['tags-only', 'tags-first', 'balanced', 'natural-heavy'])
     .catch(DEFAULT_AGENT_SETTINGS.characterPromptStyle)

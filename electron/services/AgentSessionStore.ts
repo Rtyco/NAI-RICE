@@ -1,6 +1,11 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { AgentMessage, AgentSessionSummary, AgentTokenUsage } from '../../src/core/ai/types';
+import type {
+  AgentContextRefItem,
+  AgentMessage,
+  AgentSessionSummary,
+  AgentTokenUsage,
+} from '../../src/core/ai/types';
 import { atomicWrite } from './fsUtils';
 
 const MAX_SESSIONS = 50;
@@ -10,6 +15,8 @@ export type PersistedToolCall = {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  /** Gemini 3/4 · Vertex AI 멀티턴 도구 호출 시 반드시 되돌려 보내야 하는 서명 */
+  thoughtSignature?: string;
 };
 
 export type PersistedTurn =
@@ -19,12 +26,14 @@ export type PersistedTurn =
       text: string;
       userTextChars?: number;
       prefixBlocks?: string;
+      refs?: AgentContextRefItem[];
       images?: Array<{ data: string; mimeType: string }>;
     }
   | {
       role: 'assistant';
       messageId?: string;
       text: string;
+      reasoningContent?: string;
       toolCalls?: PersistedToolCall[];
     }
   | {
@@ -34,6 +43,7 @@ export type PersistedTurn =
       name: string;
       content: string;
       isError?: boolean;
+      ref?: AgentContextRefItem;
     };
 
 export type PersistedAgentSession = {
@@ -43,6 +53,9 @@ export type PersistedAgentSession = {
   createdAt: string;
   updatedAt: string;
   model: string;
+  projectId?: string;
+  projectName?: string;
+  refCount?: number;
   messages: AgentMessage[];
   conversation: PersistedTurn[];
   totalUsage: AgentTokenUsage;
@@ -67,6 +80,9 @@ type SessionIndexEntry = {
   updatedAt: string;
   messageCount: number;
   model: string;
+  projectId?: string;
+  projectName?: string;
+  refCount?: number;
   totalCostUsd: number;
   totalTokens: number;
 };
@@ -122,6 +138,10 @@ export class AgentSessionStore {
     return this.index.activeId;
   }
 
+  has(id: string): boolean {
+    return this.index.sessions.some((entry) => entry.id === id);
+  }
+
   list(activeId?: string): AgentSessionSummary[] {
     const current = activeId ?? this.index.activeId;
     return [...this.index.sessions]
@@ -147,6 +167,13 @@ export class AgentSessionStore {
         updatedAt:
           typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
         model: typeof parsed.model === 'string' ? parsed.model : '',
+        ...(typeof parsed.projectId === 'string' && parsed.projectId
+          ? { projectId: parsed.projectId }
+          : {}),
+        ...(typeof parsed.projectName === 'string' && parsed.projectName
+          ? { projectName: parsed.projectName }
+          : {}),
+        ...(typeof parsed.refCount === 'number' ? { refCount: parsed.refCount } : {}),
         messages: parsed.messages,
         conversation: Array.isArray(parsed.conversation) ? parsed.conversation : [],
         totalUsage: parsed.totalUsage ?? { inputTokens: 0, outputTokens: 0 },
@@ -193,6 +220,9 @@ export class AgentSessionStore {
       updatedAt: session.updatedAt,
       messageCount: session.messages.length,
       model: session.model,
+      ...(session.projectId ? { projectId: session.projectId } : {}),
+      ...(session.projectName ? { projectName: session.projectName } : {}),
+      ...(session.refCount !== undefined ? { refCount: session.refCount } : {}),
       totalCostUsd: session.totalCostUsd,
       totalTokens: session.totalUsage.inputTokens + session.totalUsage.outputTokens,
     };
@@ -227,6 +257,26 @@ export class AgentSessionStore {
     }
     this.index.sessions = this.index.sessions.map((entry) =>
       entry.id === id ? { ...entry, title: clean } : entry,
+    );
+    await atomicWrite(this.indexPath, JSON.stringify(this.index, null, 2));
+  }
+
+  async updateProjectLink(id: string, projectId?: string, projectName?: string): Promise<void> {
+    await this.initialize();
+    const existing = await this.load(id);
+    if (existing) {
+      existing.projectId = projectId || undefined;
+      existing.projectName = projectName || undefined;
+      await atomicWrite(this.sessionFilePath(id), JSON.stringify(existing, null, 2));
+    }
+    this.index.sessions = this.index.sessions.map((entry) =>
+      entry.id === id
+        ? {
+            ...entry,
+            projectId: projectId || undefined,
+            projectName: projectName || undefined,
+          }
+        : entry,
     );
     await atomicWrite(this.indexPath, JSON.stringify(this.index, null, 2));
   }

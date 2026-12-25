@@ -49,6 +49,7 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
   const [showJsonPaste, setShowJsonPaste] = useState(false);
   const [jsonPasteInput, setJsonPasteInput] = useState('');
   const [showPricingEditor, setShowPricingEditor] = useState(false);
+  const [showBasePrompt, setShowBasePrompt] = useState(false);
   const vertexFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -528,23 +529,17 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
     Boolean(agent.systemPrompt.trim()) &&
     agent.systemPrompt.trim() !== DEFAULT_AGENT_SYSTEM_PROMPT.trim();
   const displayedPrompt = agent.systemPrompt || DEFAULT_AGENT_SYSTEM_PROMPT;
+  const hasCustomInstructions = Boolean(agent.customInstructions.trim());
 
   const promptCard = (
     <Card
-      title="기본 지침 · 자연어"
+      title="지침 · 자연어"
       actions={
         <div className="agent-card-actions">
-          <span className={`pill ${isCustomPrompt ? 'warn' : 'safe'}`}>
-            {isCustomPrompt ? '수정됨' : '기본값'}
+          {hasCustomInstructions && <span className="pill safe">커스텀 활성</span>}
+          <span className={`pill ${isCustomPrompt ? 'warn' : ''}`}>
+            기본 지침 {isCustomPrompt ? '수정됨' : '기본값'}
           </span>
-          <button
-            type="button"
-            className="link-button with-icon"
-            disabled={!isCustomPrompt}
-            onClick={() => patchAgent({ systemPrompt: '' })}
-          >
-            <Icon name="undo" size={12} /> 초기화
-          </button>
         </div>
       }
     >
@@ -571,21 +566,63 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
 
       <label className="field agent-prompt-field">
         <div className="agent-prompt-head">
-          <span>기본 지침</span>
-          <small>{displayedPrompt.length.toLocaleString()}자</small>
+          <span>커스텀 지침 (기본 지침 뒤에 추가)</span>
+          <div className="agent-card-actions">
+            <small>{agent.customInstructions.length.toLocaleString()}자</small>
+            {hasCustomInstructions && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => patchAgent({ customInstructions: '' })}
+              >
+                지우기
+              </button>
+            )}
+          </div>
         </div>
         <textarea
           className="agent-prompt-textarea"
-          rows={layout === 'wide' ? 12 : 9}
-          value={displayedPrompt}
-          onChange={(event) => {
-            const next = event.target.value;
-            patchAgent({
-              systemPrompt: next.trim() === DEFAULT_AGENT_SYSTEM_PROMPT.trim() ? '' : next,
-            });
-          }}
+          rows={layout === 'wide' ? 6 : 5}
+          value={agent.customInstructions}
+          placeholder="예: 수채화 톤을 우선하고, 씬 프롬프트는 핵심 태그 위주로 간결하게 작성하십시오."
+          onChange={(event) => patchAgent({ customInstructions: event.target.value })}
         />
       </label>
+
+      <div className="agent-base-prompt-toggle">
+        <button type="button" className="link-button" onClick={() => setShowBasePrompt((v) => !v)}>
+          {showBasePrompt ? '기본 지침 접기 ▴' : '기본 지침 보기 · 수정 ▾'}
+        </button>
+        {isCustomPrompt && (
+          <button
+            type="button"
+            className="link-button with-icon"
+            onClick={() => patchAgent({ systemPrompt: '' })}
+          >
+            <Icon name="undo" size={12} /> 기본값 초기화
+          </button>
+        )}
+      </div>
+
+      {showBasePrompt && (
+        <label className="field agent-prompt-field">
+          <div className="agent-prompt-head">
+            <span>기본 지침 (앱 내장)</span>
+            <small>{displayedPrompt.length.toLocaleString()}자</small>
+          </div>
+          <textarea
+            className="agent-prompt-textarea"
+            rows={layout === 'wide' ? 10 : 8}
+            value={displayedPrompt}
+            onChange={(event) => {
+              const next = event.target.value;
+              patchAgent({
+                systemPrompt: next.trim() === DEFAULT_AGENT_SYSTEM_PROMPT.trim() ? '' : next,
+              });
+            }}
+          />
+        </label>
+      )}
     </Card>
   );
 

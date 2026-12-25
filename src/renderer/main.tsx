@@ -202,6 +202,8 @@ function createPreviewApi(): DesktopApi {
     agentRewind: unsupported,
     agentFork: unsupported,
     agentListSessions: async () => [],
+    agentCreateSession: unsupported,
+    agentLinkSessionProject: unsupported,
     agentSwitchSession: unsupported,
     agentRenameSession: unsupported,
     agentDeleteSession: unsupported,

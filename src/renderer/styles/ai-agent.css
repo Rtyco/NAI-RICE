@@ -1360,3 +1360,253 @@
   font-size: 11.5px;
   color: var(--text-2);
 }
+.agent-base-prompt-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* ── 서랍 헤더 세션명 · 작업 배지 ── */
+.ai-session-head-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.ai-session-head-btn:hover {
+  border-color: var(--line);
+  background: var(--bg-3);
+}
+.ai-session-head-btn b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-head-proj {
+  flex: none;
+  max-width: 84px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 다중 컨텍스트 목록 보강 ── */
+.ai-session-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.ai-session-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-session-search {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--bg-0);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ai-session-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+}
+.ai-session-search input:focus {
+  outline: none;
+}
+.ai-session-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ai-session-proj {
+  flex: none;
+  max-width: 96px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--faint);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-session-proj.bound {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+/* ── 인용 중인 콘텐츠 팝오버 ── */
+.ai-refs-popover {
+  flex: none;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.ai-refs-head,
+.ai-refs-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.ai-refs-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-refs-sec-head small {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.ai-refs-project-row {
+  display: flex;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  font-size: 12px;
+}
+.ai-ref-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  height: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ai-ref-link:hover:not(:disabled) {
+  color: var(--accent-text);
+  background: transparent;
+}
+.ai-refs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ai-refs-empty {
+  margin: 0;
+  font-size: 11px;
+}
+.ai-refs-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ai-ref-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+}
+.ai-ref-badge {
+  flex: none;
+  font-size: 10px;
+  padding: 1px 6px;
+}
+.ai-ref-badge.src-card {
+  border-color: var(--orange-line);
+  background: var(--orange-bg);
+  color: var(--orange-text);
+}
+.ai-ref-badge.src-mention,
+.ai-ref-badge.src-screen {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.ai-ref-badge.src-custom-rule {
+  border-color: var(--green-line);
+  background: var(--green-bg);
+  color: var(--green-text);
+}
+.ai-ref-main {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  height: auto;
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text);
+  font-size: 11.5px;
+}
+.ai-ref-main:hover:not(:disabled) {
+  color: var(--accent-text);
+  background: transparent;
+}
+.ai-ref-main:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.ai-ref-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-ref-main small {
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.ai-ref-tok {
+  flex: none;
+  color: var(--faint);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}

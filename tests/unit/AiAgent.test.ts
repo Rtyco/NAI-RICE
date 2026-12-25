@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiAgentService } from '../../electron/services/AiAgent';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
-import { AiTools } from '../../electron/services/AiTools';
+import { AiTools, MCP_TOOL_DEFINITIONS } from '../../electron/services/AiTools';
 import {
   formatContextReport,
   formatSlashHelp,
@@ -26,6 +26,7 @@ import {
   resolveModelSpec,
 } from '../../src/core/ai/agentMetrics';
 import { buildAgentSystemPrompt, DEFAULT_AGENT_SYSTEM_PROMPT } from '../../src/core/ai/agentPrompt';
+import { toAnthropicSchema, toGeminiSchema, toOpenAiSchema } from '../../src/core/ai/toolSchema';
 import {
   buildVertexGenerateUrl,
   parseVertexServiceAccountJson,
@@ -1042,5 +1043,208 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     ).toBe(true);
     // 3번째 호출(자동 압축)에는 tools가 없어야 한다.
     expect(requestBodies[2].tools).toBeUndefined();
+  });
+
+  it('converts all 18 MCP tool schemas cleanly for Vertex/Gemini, Anthropic, and OpenAI without invalid types or keywords', () => {
+    const geminiAllowed = new Set([
+      'type',
+      'format',
+      'description',
+      'nullable',
+      'enum',
+      'maxItems',
+      'minItems',
+      'properties',
+      'required',
+      'items',
+      'minimum',
+      'maximum',
+      'anyOf',
+    ]);
+    const geminiTypes = new Set(['STRING', 'NUMBER', 'INTEGER', 'BOOLEAN', 'ARRAY', 'OBJECT']);
+
+    const checkGeminiNode = (node: unknown, pathLabel: string) => {
+      expect(node && typeof node === 'object' && !Array.isArray(node), pathLabel).toBe(true);
+      const obj = node as Record<string, unknown>;
+      for (const [k, v] of Object.entries(obj)) {
+        expect(geminiAllowed.has(k), `${pathLabel}.${k}`).toBe(true);
+        if (k === 'type') {
+          expect(typeof v, `${pathLabel}.type`).toBe('string');
+          expect(geminiTypes.has(String(v)), `${pathLabel}.type=${String(v)}`).toBe(true);
+        }
+        if (k === 'properties' && v && typeof v === 'object') {
+          for (const [pn, pv] of Object.entries(v as Record<string, unknown>)) {
+            checkGeminiNode(pv, `${pathLabel}.properties.${pn}`);
+          }
+        }
+        if (k === 'items') checkGeminiNode(v, `${pathLabel}.items`);
+      }
+    };
+
+    const checkAnthropicNode = (node: unknown, pathLabel: string) => {
+      const obj = node as Record<string, unknown>;
+      expect('nullable' in obj, `${pathLabel} must not have nullable`).toBe(false);
+      if ('type' in obj) {
+        expect(Array.isArray(obj.type), `${pathLabel}.type must not be array`).toBe(false);
+      }
+      if (obj.properties && typeof obj.properties === 'object') {
+        for (const [pn, pv] of Object.entries(obj.properties as Record<string, unknown>)) {
+          checkAnthropicNode(pv, `${pathLabel}.${pn}`);
+        }
+      }
+      if (obj.items && typeof obj.items === 'object') {
+        checkAnthropicNode(obj.items, `${pathLabel}.items`);
+      }
+      if (Array.isArray(obj.anyOf)) {
+        obj.anyOf.forEach((b, i) => checkAnthropicNode(b, `${pathLabel}.anyOf[${i}]`));
+      }
+    };
+
+    expect(MCP_TOOL_DEFINITIONS.length).toBe(18);
+    for (const def of MCP_TOOL_DEFINITIONS) {
+      const g = toGeminiSchema(def.inputSchema);
+      expect(g.type).toBe('OBJECT');
+      checkGeminiNode(g, `gemini:${def.name}`);
+
+      const a = toAnthropicSchema(def.inputSchema);
+      expect(a.type).toBe('object');
+      checkAnthropicNode(a, `anthropic:${def.name}`);
+
+      const o = toOpenAiSchema(def.inputSchema);
+      expect(o.type).toBe('object');
+      expect('nullable' in o).toBe(false);
+    }
+
+    // Vertex 400 재현 필드(update_project.folder, upsert_character.profile)가 nullable 단일 타입으로 변환되는지 직접 검증
+    const updateProj = MCP_TOOL_DEFINITIONS.find((d) => d.name === 'update_project')!;
+    const gUpdate = toGeminiSchema(updateProj.inputSchema);
+    const gFolder = (gUpdate.properties as Record<string, Record<string, unknown>>).folder;
+    expect(gFolder).toEqual({ type: 'STRING', nullable: true });
+
+    const upsertChar = MCP_TOOL_DEFINITIONS.find((d) => d.name === 'upsert_character')!;
+    const gChar = toGeminiSchema(upsertChar.inputSchema);
+    const gProfile = (gChar.properties as Record<string, Record<string, unknown>>).profile;
+    expect(gProfile.type).toBe('OBJECT');
+    expect(gProfile.nullable).toBe(true);
+    expect('additionalProperties' in gProfile).toBe(false);
+
+    const aProfile = (
+      toAnthropicSchema(upsertChar.inputSchema).properties as Record<
+        string,
+        Record<string, unknown>
+      >
+    ).profile;
+    expect(Array.isArray(aProfile.anyOf)).toBe(true);
+  });
+
+  it('preserves Vertex/Gemini thoughtSignature across tool loops, appends customInstructions, creates multiple contexts with project links, and tracks active references', async () => {
+    const { tools, getLibrary } = createFakeTools();
+    const project = getLibrary().projects[0];
+    const sessionsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nai-agent-multi-'));
+    tempDirs.push(sessionsDir);
+
+    const sentBodies: Array<Record<string, unknown>> = [];
+    let step = 0;
+    const mockGemini = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      sentBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      step += 1;
+      if (step === 1) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { text: '내부 생각입니다', thought: true },
+                    {
+                      functionCall: { name: 'get_project', args: { projectId: project.id } },
+                      thoughtSignature: 'sig-vertex-abc123',
+                    },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 300, candidatesTokenCount: 40 },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '작업 구성을 확인했습니다.' }] } }],
+          usageMetadata: { promptTokenCount: 450, candidatesTokenCount: 20 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const agent = new AiAgentService({
+      tools,
+      vault: { readProviderKey: async () => 'gemini-key' },
+      sessionsDir,
+      getSettings: () => ({
+        agent: {
+          ...DEFAULT_AGENT_SETTINGS,
+          provider: 'gemini',
+          model: 'gemini-3.8-flash',
+          customInstructions: '항상 수채화 느낌을 우선 고려하십시오.',
+          autoApproveRead: true,
+        },
+        mcp: DEFAULT_MCP_SETTINGS,
+      }),
+      fetchImpl: mockGemini,
+    });
+    await agent.initialize();
+
+    // 빈 상태에서도 여러 컨텍스트 생성 가능 + 작업 연결 확인
+    const created1 = await agent.createSession({
+      title: '리나 작업 컨텍스트',
+      projectId: project.id,
+      projectName: project.name,
+    });
+    const created2 = await agent.createSession({ title: '공통 브레인스토밍' });
+    expect(created2.sessions.length).toBe(2);
+    expect(created2.sessions.find((s) => s.id === created1.state.sessionId)?.projectName).toBe(
+      project.name,
+    );
+    expect(
+      created2.sessions.find((s) => s.id === created2.state.sessionId)?.projectId,
+    ).toBeUndefined();
+
+    // 첫 번째 컨텍스트로 전환 후 메시지 전송
+    await agent.switchSession(created1.state.sessionId!);
+    const finalState = await agent.sendMessage({
+      text: '현재 작업 확인해 줘',
+      context: { screen: 'project', projectId: project.id, projectName: project.name },
+    });
+
+    // 커스텀 지침이 기본 지침 뒤에 별도로 포함되고, 내부 thought 텍스트는 응답에서 제외된다.
+    const firstSysText = String(
+      (sentBodies[0].systemInstruction as { parts: Array<{ text: string }> }).parts[0].text,
+    );
+    expect(firstSysText).toContain(DEFAULT_AGENT_SYSTEM_PROMPT);
+    expect(firstSysText).toContain('사용자 커스텀 지침');
+    expect(firstSysText).toContain('항상 수채화 느낌을 우선 고려하십시오.');
+    expect(finalState.messages.some((m) => m.text.includes('내부 생각입니다'))).toBe(false);
+
+    // 2번째 요청에서 thoughtSignature가 그대로 에코되었는지 확인
+    const secondContents = sentBodies[1].contents as Array<{
+      role: string;
+      parts: Array<Record<string, unknown>>;
+    }>;
+    const modelTurn = secondContents.find((c) => c.role === 'model');
+    expect(modelTurn?.parts[0]?.thoughtSignature).toBe('sig-vertex-abc123');
+
+    // 인용 중인 콘텐츠에 화면 참고 + 도구로 조회한 작업이 표시된다.
+    expect(finalState.activeReferences?.some((r) => r.source === 'screen')).toBe(true);
+    expect(
+      finalState.activeReferences?.some(
+        (r) => r.source === 'tool' && r.targetKind === 'project' && r.targetId === project.id,
+      ),
+    ).toBe(true);
+
+    // 작업 연결 해제 테스트
+    const unlinked = await agent.linkSessionProject({ sessionId: created1.state.sessionId });
+    expect(unlinked.state.projectId).toBeUndefined();
   });
 });

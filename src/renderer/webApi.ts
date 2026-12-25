@@ -584,6 +584,8 @@ export function createWebApi(options: { onUnauthorized?: () => void } = {}): Des
     agentRewind: () => unsupported('AI 에이전트'),
     agentFork: () => unsupported('AI 에이전트'),
     agentListSessions: async () => [],
+    agentCreateSession: () => unsupported('AI 에이전트'),
+    agentLinkSessionProject: () => unsupported('AI 에이전트'),
     agentSwitchSession: () => unsupported('AI 에이전트'),
     agentRenameSession: () => unsupported('AI 에이전트'),
     agentDeleteSession: () => unsupported('AI 에이전트'),

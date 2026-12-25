@@ -195,6 +195,20 @@ const agentForkSchema = z.object({
   messageId: z.string().min(1),
 });
 
+const agentCreateSessionSchema = z
+  .object({
+    title: z.string().max(80).optional(),
+    projectId: z.string().max(120).optional(),
+    projectName: z.string().max(120).optional(),
+  })
+  .optional();
+
+const agentLinkSessionProjectSchema = z.object({
+  sessionId: z.string().min(1).optional(),
+  projectId: z.string().max(120).optional(),
+  projectName: z.string().max(120).optional(),
+});
+
 const mcpClientSchema = z.enum([
   'antigravity',
   'gemini-cli',
@@ -559,6 +573,12 @@ export function registerIpc(services: AppServices): void {
     aiAgent.forkFrom(agentForkSchema.parse(input)),
   );
   ipcMain.handle('agent:list-sessions', () => aiAgent.listSessions());
+  ipcMain.handle('agent:create-session', (_event, input?: unknown) =>
+    aiAgent.createSession(agentCreateSessionSchema.parse(input)),
+  );
+  ipcMain.handle('agent:link-session-project', (_event, input: unknown) =>
+    aiAgent.linkSessionProject(agentLinkSessionProjectSchema.parse(input)),
+  );
   ipcMain.handle('agent:switch-session', (_event, id: unknown) =>
     aiAgent.switchSession(z.string().min(1).parse(id)),
   );

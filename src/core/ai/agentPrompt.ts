@@ -73,9 +73,12 @@ export function promptStyleOption(style: AgentPromptStyle) {
 }
 
 export function buildAgentSystemPrompt(
-  agent: Pick<AgentSettings, 'systemPrompt' | 'characterPromptStyle' | 'scenePromptStyle'>,
+  agent: Pick<AgentSettings, 'systemPrompt' | 'characterPromptStyle' | 'scenePromptStyle'> & {
+    customInstructions?: string;
+  },
 ): string {
   const base = agent.systemPrompt.trim() || DEFAULT_AGENT_SYSTEM_PROMPT;
+  const custom = agent.customInstructions?.trim();
   const charRule = promptStyleOption(agent.characterPromptStyle);
   const sceneRule = promptStyleOption(agent.scenePromptStyle);
 
@@ -86,6 +89,7 @@ export function buildAgentSystemPrompt(
       `- 캐릭터 프롬프트 [${charRule.label}]: ${charRule.rule}`,
       `- 씬 프롬프트 [${sceneRule.label}]: ${sceneRule.rule}`,
     ].join('\n'),
+    ...(custom ? [`## 사용자 커스텀 지침\n${custom}`] : []),
     IMMUTABLE_SECURITY_RULES,
   ].join('\n\n');
 }

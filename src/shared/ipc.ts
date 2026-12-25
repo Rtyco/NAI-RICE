@@ -589,6 +589,16 @@ export type AgentApi = {
     messageId: string;
   }) => Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }>;
   agentListSessions: () => Promise<AgentSessionSummary[]>;
+  agentCreateSession: (input?: {
+    title?: string;
+    projectId?: string;
+    projectName?: string;
+  }) => Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }>;
+  agentLinkSessionProject: (input: {
+    sessionId?: string;
+    projectId?: string;
+    projectName?: string;
+  }) => Promise<{ state: AgentSessionState; sessions: AgentSessionSummary[] }>;
   agentSwitchSession: (id: string) => Promise<AgentSessionState>;
   agentRenameSession: (id: string, title: string) => Promise<AgentSessionSummary[]>;
   agentDeleteSession: (
