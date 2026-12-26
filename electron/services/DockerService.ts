@@ -98,11 +98,7 @@ export class DockerService {
     this.stateDir = path.join(this.dockerDir, 'state');
   }
 
-  /**
-   * When a user upgrades a portable/installed executable, automatically stage the
-   * new prebuilt server/renderer files into `%APPDATA%\NAI RICE\docker\bundle`
-   * if Docker has already been configured on this PC.
-   */
+  /** 이미 Docker가 설정된 PC에서 앱이 업그레이드되면 새 번들 파일을 백그라운드 동기화한다. */
   async syncBundleIfConfigured(): Promise<void> {
     if (!existsSync(this.envPath)) return;
     if (!checkBundleSources(this.options.appDir).available) return;

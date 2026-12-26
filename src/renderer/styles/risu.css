@@ -109,17 +109,6 @@
   margin: 12px 4px;
   font-size: 12px;
 }
-.risu-list-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.risu-list-name > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .risu-dirty-dot {
   flex: none;
   width: 6px;

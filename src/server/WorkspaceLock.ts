@@ -12,10 +12,7 @@ type LockPayload = {
   heartbeatAt: string;
 };
 
-/**
- * Advisory workspace lock so running Windows Electron and Docker against the
- * same workspace folder simultaneously produces a clear warning.
- */
+/** 데스크톱 앱과 Docker가 같은 작업 폴더를 동시에 열 때 충돌 경고용 잠금 파일을 관리한다. */
 export class WorkspaceLock {
   private readonly filePath: string;
   private timer?: ReturnType<typeof setInterval>;

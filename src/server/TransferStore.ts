@@ -25,10 +25,7 @@ type UploadEntry = {
   expiresAt: number;
 };
 
-/**
- * Manages opaque upload & download tokens backed strictly by a dedicated temp directory.
- * Web clients never pass arbitrary host filesystem paths to the server.
- */
+/** 웹 클라이언트가 호스트 경로를 직접 넘기지 못하도록 전용 임시 폴더의 불투명 토큰만 허용한다. */
 export class TransferStore {
   private readonly root: string;
   private readonly downloadsDir: string;

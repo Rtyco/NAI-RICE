@@ -25,10 +25,7 @@ async function directoryBytes(directory: string): Promise<number> {
   return total;
 }
 
-/**
- * Headless/Docker replacement for Electron's `shell`.
- * Moves deleted directories into `<workspace>/.trash/` on the same filesystem.
- */
+/** 삭제된 폴더는 같은 파일시스템의 `<workspace>/.trash/`로 옮긴다. */
 export class ServerShell implements DesktopShell {
   readonly trashDir: string;
 

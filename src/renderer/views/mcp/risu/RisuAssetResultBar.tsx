@@ -138,7 +138,7 @@ export function RisuAssetBottomBars({
           ref={filmstripRef}
           className="filmstrip selectable"
           role="listbox"
-          aria-label="추가 에셋 필름스트립"
+          aria-label="추가 에셋 필름 스트립"
           aria-multiselectable
         >
           {filtered.map((asset) => {

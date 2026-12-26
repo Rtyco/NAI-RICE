@@ -380,11 +380,6 @@
 .agent-msg-meta b {
   color: var(--text);
 }
-.agent-msg-usage {
-  margin-left: auto;
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-}
 .agent-msg-text {
   font-size: 12.5px;
   line-height: 1.55;

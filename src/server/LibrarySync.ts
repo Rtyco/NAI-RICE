@@ -18,10 +18,6 @@ export type LibraryBroadcast = {
   library: LibraryData;
 };
 
-/**
- * Serializes library writes across multiple connected browsers, detects stale
- * revisions, and broadcasts updates to other open tabs/devices.
- */
 export class LibrarySync {
   private revision = 1;
   private chain: Promise<unknown> = Promise.resolve();
