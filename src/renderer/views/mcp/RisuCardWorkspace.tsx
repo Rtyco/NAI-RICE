@@ -31,11 +31,12 @@ export function RisuCardWorkspace() {
   const busy = useRisuStore((state) => state.busy);
   const library = useStore((state) => state.library);
   const listStage = useLayout(risuListStageOf);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const [subTab, setSubTab] = useState<RisuSubTab>('basic');
   const [dragOver, setDragOver] = useState(false);
 
   const listTitle = stageTitle('Risu 카드 목록', 'risuListStage', listStage, 'F7');
-  const reopenList = listStage === 'hidden' && (
+  const reopenList = !isPhone && listStage === 'hidden' && (
     <button
       type="button"
       className="icon-button risu-reopen-list"

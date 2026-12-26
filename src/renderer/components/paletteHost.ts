@@ -5,15 +5,21 @@ import { create } from 'zustand';
 type PaletteHost = {
   slot: HTMLElement | null;
   panelPopup: HTMLElement | null;
+  configPopup: HTMLElement | null;
   slotUsers: number;
   hiddenPanels: number;
+  configUsers: number;
+  configMissing: boolean;
 };
 
 export const usePaletteHost = create<PaletteHost>(() => ({
   slot: null,
   panelPopup: null,
+  configPopup: null,
   slotUsers: 0,
   hiddenPanels: 0,
+  configUsers: 0,
+  configMissing: false,
 }));
 
 export function setPaletteSlot(slot: HTMLElement | null): void {
@@ -24,8 +30,15 @@ export function setPanelPopup(panelPopup: HTMLElement | null): void {
   usePaletteHost.setState({ panelPopup });
 }
 
+export function setConfigPopup(configPopup: HTMLElement | null): void {
+  usePaletteHost.setState({ configPopup });
+}
+
 /** `active`인 동안 그 자리를 쓰는 수를 하나 올린다. */
-export function useHostUser(counter: 'slotUsers' | 'hiddenPanels', active = true): void {
+export function useHostUser(
+  counter: 'slotUsers' | 'hiddenPanels' | 'configUsers',
+  active = true,
+): void {
   useEffect(() => {
     if (!active) return;
     const change = (step: number) =>
@@ -33,4 +46,13 @@ export function useHostUser(counter: 'slotUsers' | 'hiddenPanels', active = true
     change(1);
     return () => change(-1);
   }, [counter, active]);
+}
+
+export function useConfigHost(active: boolean, missing = false): void {
+  useHostUser('configUsers', active);
+  useEffect(() => {
+    if (!active) return;
+    usePaletteHost.setState({ configMissing: missing });
+    return () => usePaletteHost.setState({ configMissing: false });
+  }, [active, missing]);
 }

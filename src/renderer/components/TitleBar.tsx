@@ -14,6 +14,7 @@ import {
 } from '../layout';
 import { useAgentStore } from '../agentStore';
 import { enterMcpMode, useMcpStore } from '../mcpStore';
+import { canToggleWebFullscreen, toggleWebFullscreen, usePwaState } from '../pwaInstall';
 import { run, setSettingsOpen, useStore, type StoreState } from '../store';
 import { openCommandPalette } from './commandPaletteStore';
 import { Icon } from './Icon';
@@ -52,8 +53,12 @@ const MCP_TAB_LABELS = {
 export function TitleBar() {
   const caps = appCapabilities();
   const workspaceMode = useLayout(workspaceModeOf);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const sidebar = useLayout(sidebarStageOf);
   const focusing = useLayout(focusingOf);
+  const pwaStandalone = usePwaState((state) => state.standalone);
+  const pwaFullscreen = usePwaState((state) => state.fullscreen);
+  const showWebFullscreen = caps.runtime === 'web' && !pwaStandalone && canToggleWebFullscreen();
   const agentOpen = useLayout(agentDrawerOpenOf);
   const agentRunning = useAgentStore((state) => state.session.running);
   const agentApproval = useAgentStore((state) => Boolean(state.session.pendingApproval));
@@ -78,15 +83,17 @@ export function TitleBar() {
       : location;
   return (
     <div className="titlebar">
-      <button
-        className="icon-button titlebar-toggle"
-        title={stageTitle('사이드바', 'sidebarStage', sidebar, 'Ctrl+B')}
-        aria-label={stageTitle('사이드바', 'sidebarStage', sidebar)}
-        data-panel-toggle
-        onClick={cycleSidebar}
-      >
-        <Icon name="sidebar" size={16} />
-      </button>
+      {!isPhone && (
+        <button
+          className="icon-button titlebar-toggle"
+          title={stageTitle('사이드바', 'sidebarStage', sidebar, 'Ctrl+B')}
+          aria-label={stageTitle('사이드바', 'sidebarStage', sidebar)}
+          data-panel-toggle
+          onClick={cycleSidebar}
+        >
+          <Icon name="sidebar" size={16} />
+        </button>
+      )}
       <strong className={`titlebar-brand ${caps.mcpAvailable ? 'has-mode-switch' : ''}`}>
         NAI RICE
       </strong>
@@ -189,6 +196,17 @@ export function TitleBar() {
             }
           >
             <Icon name="folder" size={16} />
+          </button>
+        )}
+        {showWebFullscreen && (
+          <button
+            className={`titlebar-action ${pwaFullscreen ? 'active' : ''}`}
+            title={pwaFullscreen ? '전체 화면 끝내기' : '전체 화면'}
+            aria-label={pwaFullscreen ? '전체 화면 끝내기' : '전체 화면'}
+            aria-pressed={pwaFullscreen}
+            onClick={() => void toggleWebFullscreen()}
+          >
+            <Icon name={pwaFullscreen ? 'focus-exit' : 'expand'} size={16} />
           </button>
         )}
         <button

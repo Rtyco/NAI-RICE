@@ -10,6 +10,7 @@ import { WebBootstrap } from './components/AuthGate';
 import { installContextMenuKeys } from './components/contextMenuKeys';
 import { applyAppearance, cachedAppearance } from './theme';
 import { restorePanelWidths, watchPanelFit } from './panelWidths';
+import { initWebPwa } from './pwaInstall';
 import './styles/index.css';
 
 /** 브라우저(vite 단독)에서 화면만 볼 때 쓰는 메모리 API */
@@ -283,6 +284,7 @@ if (!useWebBootstrap && import.meta.env.DEV && !window.referenceDesk) {
 }
 
 document.documentElement.dataset.runtime = useWebBootstrap ? 'web' : 'electron';
+if (useWebBootstrap) initWebPwa();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>{useWebBootstrap ? <WebBootstrap /> : <App />}</StrictMode>,

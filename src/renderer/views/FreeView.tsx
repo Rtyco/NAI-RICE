@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { GenerationSummary } from '../../core/domain/types';
 import { isActive } from '../../core/jobs/JobLifecycle';
 import {
@@ -23,6 +24,7 @@ import { BgRemovalWarning, DirectorToolFields } from '../components/DirectorTool
 import { Filmstrip } from '../components/Filmstrip';
 import { HistoryToggle } from '../components/HistoryPanel';
 import { PaletteButton } from '../components/FloatingPalette';
+import { useConfigHost, usePaletteHost } from '../components/paletteHost';
 import { SidePanelLayout, SidePanelToggle } from '../components/SidePanel';
 import { PromptPanelToggle } from '../components/PromptPanel';
 import { AutoRefineToggle } from '../components/RefineChip';
@@ -76,7 +78,8 @@ export function FreeView() {
   const busy = useStore((state) => state.busy);
   const topShown = useLayout(topBarShownOf);
   const isPhone = useLayout((state) => state.widthClass === 'phone');
-  const [mobileChipsOpen, setMobileChipsOpen] = useState(false);
+  const configPopup = usePaletteHost((state) => state.configPopup);
+  useConfigHost(isPhone && !director, !preset);
   const records = useMemo(
     () => [...allRecords].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [allRecords],
@@ -380,14 +383,13 @@ export function FreeView() {
   );
 
   const chainBar = (
-    <FreeChainBar
-      free={free}
-      preset={preset}
-      presets={library.presets}
-      compact={!isPhone && !topShown}
-      mobileStrip={isPhone}
-      onCollapseMobile={isPhone ? () => setMobileChipsOpen(false) : undefined}
-    />
+    <FreeChainBar free={free} preset={preset} presets={library.presets} compact={!topShown} />
+  );
+
+  const mobileConfigContent = isPhone && !director && configPopup && (
+    <div className="mobile-config-sheet">
+      <FreeChainBar free={free} preset={preset} presets={library.presets} compact={false} sheet />
+    </div>
   );
 
   return (
@@ -398,19 +400,6 @@ export function FreeView() {
         <FreeModeSwitch mode={free.mode} />
         {!isPhone && !director && !topShown && chainBar}
         <div className="header-spacer" />
-        {isPhone && !director && !mobileChipsOpen && (
-          <button
-            type="button"
-            className={`mobile-config-trigger ${!preset ? 'missing' : ''}`}
-            aria-expanded={false}
-            title="작업 구성 펼치기"
-            onClick={() => setMobileChipsOpen(true)}
-          >
-            <Icon name="preset" size={14} />
-            <span>구성</span>
-            <Icon name="chevron" size={12} className="rotate-down" />
-          </button>
-        )}
         {!isPhone && <AccountMeter />}
         <button
           className="with-icon"
@@ -442,7 +431,8 @@ export function FreeView() {
         {!isPhone && <SidePanelToggle />}
         {!isPhone && <HistoryToggle />}
       </header>
-      {!director && (isPhone ? mobileChipsOpen && chainBar : topShown && chainBar)}
+      {!isPhone && !director && topShown && chainBar}
+      {mobileConfigContent && configPopup && createPortal(mobileConfigContent, configPopup)}
       {inpaintModelMissing && <InpaintModelBanner model={preset.generation.model} />}
 
       <div className="project-body animate-in">

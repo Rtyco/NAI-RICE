@@ -42,6 +42,7 @@ export function McpToolsPlayground() {
   const mcp = useStore((state) => state.library!.settings.mcp);
   const projects = useStore((state) => state.library!.projects);
   const stage = useLayout(mcpToolsStageOf);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const peek = useLayout((state) => state.peek);
   const peekPart = useLayout((state) => state.peekPart);
   const hiddenAndClosed =
@@ -544,7 +545,7 @@ export function McpToolsPlayground() {
       {stage === 'open' && <PanelResizer panel="mcp-tools" />}
 
       <section className="mcp-tool-workbench">
-        {stage === 'hidden' && (
+        {!isPhone && stage === 'hidden' && (
           <div className="mcp-tools-reopen-bar">
             <button
               type="button"

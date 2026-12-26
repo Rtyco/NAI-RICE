@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { appCapabilities } from '../desktop';
 import {
+  cycleLibraryList,
+  cycleMcpTools,
   cyclePromptPanel,
+  cycleRisuList,
   cycleSidebar,
   setPeek,
   setWorkspaceMode,
@@ -9,15 +12,15 @@ import {
   useLayout,
   workspaceModeOf,
 } from '../layout';
-import { enterMcpMode } from '../mcpStore';
+import { enterMcpMode, useMcpStore } from '../mcpStore';
 import { queueCommands, summarizeQueue } from '../queueSummary';
-import { SECTIONS } from '../sections';
+import { sectionInfo, SECTIONS } from '../sections';
 import { openFree, openLibrary, useStore } from '../store';
 import { Icon } from './Icon';
-import { setPaletteSlot, setPanelPopup, usePaletteHost } from './paletteHost';
+import { setConfigPopup, setPaletteSlot, setPanelPopup, usePaletteHost } from './paletteHost';
 import { QueueJobs } from './QueueBar';
 
-type SheetKind = 'side' | 'queue' | 'library';
+type SheetKind = 'config' | 'side' | 'queue' | 'library';
 
 export function MobileShell() {
   const isPhone = useLayout((state) => state.widthClass === 'phone');
@@ -27,11 +30,15 @@ export function MobileShell() {
   const view = useStore((state) => state.view);
   const library = useStore((state) => state.library);
   const queue = useStore((state) => state.queue);
+  const mcpTab = useMcpStore((state) => state.activeTab);
   const hasPanel = usePaletteHost((state) => state.hiddenPanels > 0);
   const hasSlot = usePaletteHost((state) => state.slotUsers > 0);
+  const hasConfig = usePaletteHost((state) => state.configUsers > 0);
+  const configMissing = usePaletteHost((state) => state.configMissing);
   const [sheet, setSheet] = useState<SheetKind>();
 
-  const activeSheet = sheet === 'side' && !hasPanel ? undefined : sheet;
+  const activeSheet =
+    (sheet === 'side' && !hasPanel) || (sheet === 'config' && !hasConfig) ? undefined : sheet;
 
   useEffect(() => {
     if (!isPhone) setSheet(undefined);
@@ -52,6 +59,36 @@ export function MobileShell() {
   const { active, current, failed, status, finished } = summarizeQueue(queue);
   const isNormal = workspaceMode === 'normal';
   const showPromptAndHistory = isNormal && (view.kind === 'project' || view.kind === 'free');
+  const librarySection = isNormal && view.kind === 'library' ? sectionInfo(view.section) : null;
+  const mcpListDock =
+    workspaceMode === 'mcp'
+      ? mcpTab === 'risu'
+        ? {
+            label: '카드 목록',
+            icon: 'card' as const,
+            active: peek === 'left' && peekPart === 'leftPanel',
+            onClick: cycleRisuList,
+          }
+        : mcpTab === 'tools'
+          ? {
+              label: '도구 목록',
+              icon: 'mcp' as const,
+              active: peek === 'left' && peekPart === 'leftPanel',
+              onClick: cycleMcpTools,
+            }
+          : mcpTab === 'console'
+            ? {
+                label: '인스펙터',
+                icon: 'panel-right' as const,
+                active: peek === 'right' && peekPart === 'history',
+                onClick: toggleHistory,
+              }
+            : null
+      : null;
+
+  const showThumbDock = Boolean(
+    hasConfig || showPromptAndHistory || hasPanel || hasSlot || librarySection || mcpListDock,
+  );
 
   const toggleSheet = (kind: SheetKind) => {
     if (peek) setPeek();
@@ -83,8 +120,47 @@ export function MobileShell() {
 
   return (
     <>
-      {(hasPanel || hasSlot) && (
-        <div className="mobile-thumb-dock" role="toolbar" aria-label="빠른 생성 도구">
+      {showThumbDock && (
+        <div className="mobile-thumb-dock" role="toolbar" aria-label="빠른 조작">
+          {librarySection && (
+            <button
+              type="button"
+              className={`mobile-dock-btn ${peek === 'left' && peekPart === 'leftPanel' ? 'active' : ''}`}
+              data-panel-toggle
+              onClick={() => {
+                setSheet(undefined);
+                cycleLibraryList();
+              }}
+            >
+              <Icon name={librarySection.icon} size={16} />
+              <span>{librarySection.label} 목록</span>
+            </button>
+          )}
+          {mcpListDock && (
+            <button
+              type="button"
+              className={`mobile-dock-btn ${mcpListDock.active ? 'active' : ''}`}
+              data-panel-toggle
+              onClick={() => {
+                setSheet(undefined);
+                mcpListDock.onClick();
+              }}
+            >
+              <Icon name={mcpListDock.icon} size={16} />
+              <span>{mcpListDock.label}</span>
+            </button>
+          )}
+          {hasConfig && (
+            <button
+              type="button"
+              className={`mobile-dock-btn ${activeSheet === 'config' ? 'active' : ''} ${configMissing ? 'missing' : ''}`}
+              aria-expanded={activeSheet === 'config'}
+              onClick={() => toggleSheet('config')}
+            >
+              <Icon name="preset" size={16} />
+              <span>구성</span>
+            </button>
+          )}
           {showPromptAndHistory && (
             <button
               type="button"
@@ -107,7 +183,7 @@ export function MobileShell() {
               onClick={() => toggleSheet('side')}
             >
               <Icon name="input-panel" size={16} />
-              <span>입력 · 옵션</span>
+              <span>입력</span>
             </button>
           )}
           {showPromptAndHistory && (
@@ -141,21 +217,25 @@ export function MobileShell() {
             role="dialog"
             aria-modal="true"
             aria-label={
-              activeSheet === 'side'
-                ? '입력 패널'
-                : activeSheet === 'queue'
-                  ? '생성 큐'
-                  : '라이브러리'
+              activeSheet === 'config'
+                ? '작업 구성'
+                : activeSheet === 'side'
+                  ? '입력 패널'
+                  : activeSheet === 'queue'
+                    ? '생성 큐'
+                    : '라이브러리'
             }
           >
             <div className="mobile-sheet-handle" aria-hidden="true" />
             <header className="mobile-sheet-head">
               <b>
-                {activeSheet === 'side'
-                  ? '입력 · 옵션'
-                  : activeSheet === 'queue'
-                    ? `생성 큐 · ${status}`
-                    : '라이브러리'}
+                {activeSheet === 'config'
+                  ? '작업 구성'
+                  : activeSheet === 'side'
+                    ? '입력 · 옵션'
+                    : activeSheet === 'queue'
+                      ? `생성 큐 · ${status}`
+                      : '라이브러리'}
               </b>
               {activeSheet === 'queue' && (
                 <div className="mobile-sheet-actions">
@@ -206,6 +286,8 @@ export function MobileShell() {
                 <Icon name="close" size={16} />
               </button>
             </header>
+
+            {activeSheet === 'config' && <div className="mobile-sheet-body" ref={setConfigPopup} />}
 
             {activeSheet === 'side' && <div className="mobile-sheet-body" ref={setPanelPopup} />}
 

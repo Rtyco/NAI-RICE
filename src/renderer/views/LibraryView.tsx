@@ -107,7 +107,7 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
   const stage = useLayout(libraryListStageOf);
   const collapsed = usePanelCompact('library-list');
   const listTitle = stageTitle(`${info.label} 목록`, 'libraryListStage', stage, 'F7');
-  const reopenList = stage === 'hidden' && (
+  const reopenList = !isPhone && stage === 'hidden' && (
     <button
       className="icon-button"
       title={listTitle}

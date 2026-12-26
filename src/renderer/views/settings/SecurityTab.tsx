@@ -1,7 +1,54 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Card } from '../../components/ui';
 import { appApi, appCapabilities } from '../../desktop';
+import {
+  canToggleWebFullscreen,
+  promptPwaInstall,
+  toggleWebFullscreen,
+  usePwaState,
+} from '../../pwaInstall';
 import { run, toast } from '../../store';
+
+function WebDisplayCard() {
+  const standalone = usePwaState((state) => state.standalone);
+  const fullscreen = usePwaState((state) => state.fullscreen);
+  const canInstall = usePwaState((state) => Boolean(state.installPrompt));
+  const canFullscreen = !standalone && canToggleWebFullscreen();
+
+  return (
+    <Card title="모바일 전체 화면 · 앱 설치">
+      <div className="storage-line">
+        <span>
+          실행 형태 <b>{standalone ? '독립 앱 (주소창 없음)' : '브라우저 탭'}</b>
+        </span>
+        <div className="button-row">
+          {canFullscreen && (
+            <button type="button" onClick={() => void toggleWebFullscreen()}>
+              {fullscreen ? '전체 화면 끝내기' : '전체 화면'}
+            </button>
+          )}
+          {canInstall && (
+            <button
+              type="button"
+              className="accent"
+              onClick={() =>
+                void promptPwaInstall().then((ok) => ok && toast('홈 화면에 앱으로 설치했습니다.'))
+              }
+            >
+              홈 화면에 앱 설치
+            </button>
+          )}
+        </div>
+      </div>
+      {!standalone && (
+        <p className="hint">
+          브라우저 메뉴의 「홈 화면에 추가」 또는 「앱 설치」로 열면 상·하단 브라우저 바 없이 전체
+          화면으로 사용할 수 있습니다.
+        </p>
+      )}
+    </Card>
+  );
+}
 
 export function SecurityTab() {
   const [mode, setMode] = useState<'tailscale' | 'password' | 'proxy' | undefined>(
@@ -58,19 +105,22 @@ export function SecurityTab() {
 
   if (mode === 'tailscale' || mode === 'proxy') {
     return (
-      <Card title={mode === 'proxy' ? '리버스 프록시 인증' : 'Tailscale 인증'}>
-        <div className="storage-line">
-          <span>
-            인증 계정{' '}
-            <b>{externalUser ?? (mode === 'proxy' ? '프록시 사용자' : 'Tailscale 기기')}</b>
-          </span>
-        </div>
-        <p className="hint">
-          {mode === 'proxy'
-            ? '앞단 HTTPS 리버스 프록시의 인증 헤더로 접속 중입니다.'
-            : 'Tailscale 계정 인증으로 접속 중입니다. 추가 앱 비밀번호를 켜려면 PC 앱의 프로그램 설정 › 모바일 · Docker에서 인증 방식을 변경하십시오.'}
-        </p>
-      </Card>
+      <>
+        <Card title={mode === 'proxy' ? '리버스 프록시 인증' : 'Tailscale 인증'}>
+          <div className="storage-line">
+            <span>
+              인증 계정{' '}
+              <b>{externalUser ?? (mode === 'proxy' ? '프록시 사용자' : 'Tailscale 기기')}</b>
+            </span>
+          </div>
+          <p className="hint">
+            {mode === 'proxy'
+              ? '앞단 HTTPS 리버스 프록시의 인증 헤더로 접속 중입니다.'
+              : 'Tailscale 계정 인증으로 접속 중입니다. 추가 앱 비밀번호를 켜려면 PC 앱의 프로그램 설정 › 모바일 · Docker에서 인증 방식을 변경하십시오.'}
+          </p>
+        </Card>
+        <WebDisplayCard />
+      </>
     );
   }
 
@@ -139,6 +189,7 @@ export function SecurityTab() {
           </div>
         </form>
       </Card>
+      <WebDisplayCard />
     </>
   );
 }

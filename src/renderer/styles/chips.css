@@ -39,64 +39,6 @@
 .chain-bar.wrap {
   flex-wrap: wrap;
 }
-/* 휴대폰 폭: 아이콘만 남기지 않고 1줄 가로 스크롤 스트립으로 선택된 값을 바로 보여 준다. */
-.chain-bar.mobile-strip {
-  flex-wrap: nowrap;
-  gap: 6px;
-  padding: 5px 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.chain-bar.mobile-strip::-webkit-scrollbar {
-  display: none;
-}
-.chain-bar.mobile-strip .chain-chip {
-  height: 28px;
-  padding: 0 4px 0 8px;
-  gap: 3px;
-}
-.chain-bar.mobile-strip .chain-chip-name,
-.chain-bar.mobile-strip .chain-chip-edit {
-  display: none;
-}
-.chain-bar.mobile-strip .chain-chip-value {
-  padding: 2px 4px;
-  font-size: 12px;
-}
-.chain-bar.mobile-strip .chain-chip-trigger {
-  max-width: 150px;
-}
-.chain-bar.mobile-strip .top-bar-toggle {
-  position: sticky;
-  right: 0;
-  z-index: 3;
-  flex: none;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  background: var(--bg-1);
-  box-shadow: -8px 0 8px var(--bg-1);
-}
-.mobile-config-trigger {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--bg-3);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.mobile-config-trigger.missing {
-  border-color: var(--orange-line);
-  color: var(--orange);
-}
 .chain-bar.fit-1 .chain-chip-name {
   display: none;
 }

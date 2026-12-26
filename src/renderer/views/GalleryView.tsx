@@ -24,8 +24,9 @@ import {
   useCardMorphWhilePanelsMove,
   useFreshChunkHeights,
 } from '../components/useGalleryChunks';
-import { EmptyState } from '../components/ui';
+import { EmptyState, Menu } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { useLayout } from '../layout';
 import { rangeBetween, useBoxSelection } from '../components/useBoxSelection';
 import {
   dragPayload,
@@ -238,6 +239,7 @@ export function GalleryView({
   const prefer = useStore((state) => state.library!.settings.export.target);
   const { project, emotionSet } = resolved;
   const records = useStore((state) => state.generations[project.id]);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const queue = useStore((state) => state.queue);
   const columns = useStore((state) => state.galleryColumns);
   const aspect = useStore((state) => state.galleryAspect);
@@ -542,6 +544,53 @@ export function GalleryView({
             >
               <Icon name="select-all" size={14} /> 모두 선택
             </button>
+            {isPhone && (
+              <Menu
+                label={`체크 ${included}/${emotionSet.emotions.length} ▾`}
+                align="left"
+                items={[
+                  {
+                    label: filtering ? '보이는 씬 모두 체크' : '모두 체크',
+                    onSelect: () => {
+                      const visibleIds = emotions.map((emotion) => emotion.id);
+                      updateProject(project.id, (current) =>
+                        filtering
+                          ? setEmotionsExcluded(current, visibleIds, false)
+                          : { ...current, excludedEmotionIds: [] },
+                      );
+                    },
+                  },
+                  {
+                    label: filtering ? '보이는 씬 모두 해제' : '모두 해제',
+                    onSelect: () => {
+                      const visibleIds = emotions.map((emotion) => emotion.id);
+                      updateProject(project.id, (current) =>
+                        filtering
+                          ? setEmotionsExcluded(current, visibleIds, true)
+                          : {
+                              ...current,
+                              excludedEmotionIds: emotionSet.emotions.map((emotion) => emotion.id),
+                            },
+                      );
+                    },
+                  },
+                  {
+                    label: filtering ? '보이는 씬 체크 반전' : '체크 반전',
+                    onSelect: () => {
+                      const visibleIds = emotions.map((emotion) => emotion.id);
+                      updateProject(project.id, (current) => {
+                        const next = new Set(current.excludedEmotionIds);
+                        for (const id of visibleIds) {
+                          if (next.has(id)) next.delete(id);
+                          else next.add(id);
+                        }
+                        return { ...current, excludedEmotionIds: [...next] };
+                      });
+                    },
+                  },
+                ]}
+              />
+            )}
           </section>
         )}
 
@@ -626,66 +675,68 @@ export function GalleryView({
           </span>
         </section>
       </div>
-      <BottomSlot>
-        <span className="zone-field">
-          <span>
-            <span className="slot-long">생성할 </span>씬 <b>{included}</b>/
-            {emotionSet.emotions.length}
+      {!isPhone && (
+        <BottomSlot>
+          <span className="zone-field">
+            <span>
+              <span className="slot-long">생성할 </span>씬 <b>{included}</b>/
+              {emotionSet.emotions.length}
+            </span>
           </span>
-        </span>
-        <button
-          className="slot-icon-button"
-          title={filtering ? '보이는 씬 모두 체크' : '모두 체크'}
-          onClick={() => {
-            const visibleIds = emotions.map((emotion) => emotion.id);
-            updateProject(project.id, (current) =>
-              filtering
-                ? setEmotionsExcluded(current, visibleIds, false)
-                : { ...current, excludedEmotionIds: [] },
-            );
-          }}
-        >
-          <Icon name="check-square" size={15} />
-          <span>모두 체크</span>
-        </button>
-        <button
-          onClick={() => {
-            const visibleIds = emotions.map((emotion) => emotion.id);
-            updateProject(project.id, (current) =>
-              filtering
-                ? setEmotionsExcluded(current, visibleIds, true)
-                : {
-                    ...current,
-                    excludedEmotionIds: emotionSet.emotions.map((emotion) => emotion.id),
-                  },
-            );
-          }}
-          className="slot-icon-button"
-          title={filtering ? '보이는 씬 모두 해제' : '모두 해제'}
-        >
-          <Icon name="square" size={15} />
-          <span>모두 해제</span>
-        </button>
-        <button
-          className="slot-invert-button"
-          title={filtering ? '보이는 씬 체크 반전' : '체크 반전'}
-          onClick={() => {
-            const visibleIds = emotions.map((emotion) => emotion.id);
-            updateProject(project.id, (current) => {
-              const next = new Set(current.excludedEmotionIds);
-              for (const id of visibleIds) {
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-              }
-              return { ...current, excludedEmotionIds: [...next] };
-            });
-          }}
-        >
-          반전
-        </button>
-        {countControl}
-        {generate}
-      </BottomSlot>
+          <button
+            className="slot-icon-button"
+            title={filtering ? '보이는 씬 모두 체크' : '모두 체크'}
+            onClick={() => {
+              const visibleIds = emotions.map((emotion) => emotion.id);
+              updateProject(project.id, (current) =>
+                filtering
+                  ? setEmotionsExcluded(current, visibleIds, false)
+                  : { ...current, excludedEmotionIds: [] },
+              );
+            }}
+          >
+            <Icon name="check-square" size={15} />
+            <span>모두 체크</span>
+          </button>
+          <button
+            onClick={() => {
+              const visibleIds = emotions.map((emotion) => emotion.id);
+              updateProject(project.id, (current) =>
+                filtering
+                  ? setEmotionsExcluded(current, visibleIds, true)
+                  : {
+                      ...current,
+                      excludedEmotionIds: emotionSet.emotions.map((emotion) => emotion.id),
+                    },
+              );
+            }}
+            className="slot-icon-button"
+            title={filtering ? '보이는 씬 모두 해제' : '모두 해제'}
+          >
+            <Icon name="square" size={15} />
+            <span>모두 해제</span>
+          </button>
+          <button
+            className="slot-invert-button"
+            title={filtering ? '보이는 씬 체크 반전' : '체크 반전'}
+            onClick={() => {
+              const visibleIds = emotions.map((emotion) => emotion.id);
+              updateProject(project.id, (current) => {
+                const next = new Set(current.excludedEmotionIds);
+                for (const id of visibleIds) {
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                }
+                return { ...current, excludedEmotionIds: [...next] };
+              });
+            }}
+          >
+            반전
+          </button>
+          {countControl}
+          {generate}
+        </BottomSlot>
+      )}
       {!records && <p className="hint">생성 기록을 불러오는 중…</p>}
       {!emotions.length && filtering && (
         <p className="hint gallery-empty-filter">

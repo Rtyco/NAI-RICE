@@ -121,20 +121,20 @@ export function useAiStudioHeaderFit(ref: RefObject<HTMLElement | null>, mode: s
 
 /**
  * 펼친 설정 줄을 한 줄로 둔다(chips.css의 .fit-1 … .fit-6). 머리줄에 접은 칩은 useHeaderFit이 맡는다.
- * 줄바꿈을 고른 사용자(.wrap)나 모바일 가로 스크롤 스트립(.mobile-strip)이면 줄이지 않는다.
+ * 줄바꿈을 고른 사용자(.wrap)나 모바일 구성 바텀 시트(.sheet)이면 줄이지 않는다.
  */
 export function useChainBarFit(
   ref: RefObject<HTMLElement | null>,
   compact: boolean,
-  mobileStrip = false,
+  sheet = false,
 ): string {
-  const wrap = useUiOption('chipWrap') && !compact && !mobileStrip;
-  const className = `chain-bar ${compact ? 'compact' : ''} ${wrap ? 'wrap' : ''} ${mobileStrip ? 'mobile-strip' : ''}`;
+  const wrap = useUiOption('chipWrap') && !compact && !sheet;
+  const className = `chain-bar ${compact ? 'compact' : ''} ${wrap ? 'wrap' : ''} ${sheet ? 'sheet' : ''}`;
   useFitLevels(
     ref,
     6,
-    (bar) => !compact && !wrap && !mobileStrip && clipped(bar),
-    useSimpleUi() && !compact && !mobileStrip ? 5 : 0,
+    (bar) => !compact && !wrap && !sheet && clipped(bar),
+    useSimpleUi() && !compact && !sheet ? 5 : 0,
     className,
   );
   return className;

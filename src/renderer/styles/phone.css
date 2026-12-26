@@ -604,15 +604,20 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 6px 8px;
   border-top: 1px solid var(--line);
   background: var(--bg-2);
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mobile-thumb-dock::-webkit-scrollbar {
+  display: none;
 }
 .mobile-dock-btn {
   flex: none;
   height: 38px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
@@ -620,11 +625,16 @@
   font-size: 12px;
   color: var(--text-2);
   background: var(--bg-3);
+  white-space: nowrap;
 }
 .mobile-dock-btn.active {
   border-color: var(--accent-line);
   background: var(--accent-bg);
   color: var(--text);
+}
+.mobile-dock-btn.missing {
+  border-color: var(--orange-line);
+  color: var(--orange);
 }
 .mobile-dock-slot {
   flex: none;
@@ -763,6 +773,72 @@
   height: auto;
   border-left: none;
   background: transparent;
+}
+
+/* ── 모바일 작업 구성 바텀 시트 (세로 목록형, 다른 바텀 시트와 UI 통일) ── */
+.mobile-config-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mobile-config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-3);
+}
+.mobile-config-label {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mobile-config-sheet .chain-bar.sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.mobile-config-sheet .chain-chip {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-3);
+  justify-content: space-between;
+  gap: 8px;
+}
+.mobile-config-sheet .chain-chip-label {
+  flex: none;
+  font-size: 12.5px;
+}
+.mobile-config-sheet .chain-chip-name {
+  display: inline;
+  font-size: 12.5px;
+}
+.mobile-config-sheet .chain-chip-value {
+  margin-left: auto;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+.mobile-config-sheet .chain-chip-trigger {
+  max-width: 190px;
+}
+.mobile-config-sheet .chain-chip-edit {
+  opacity: 1;
+}
+.mobile-config-sheet .chain-chip-switch {
+  margin-left: 0;
 }
 
 .mobile-library-grid {
