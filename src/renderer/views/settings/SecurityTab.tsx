@@ -183,7 +183,7 @@ export function SecurityTab() {
             />
           </label>
           <div className="button-row">
-            <button type="submit" className="accent">
+            <button type="submit" className="accent security-submit-btn">
               비밀번호 변경
             </button>
           </div>

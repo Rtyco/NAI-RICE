@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import type { AppSettings, ThemeId, ThemeMode } from '../../../core/domain/types';
 import { confirmDialog } from '../../components/dialogStack';
 import { Card, NumberField, SelectField } from '../../components/ui';
-import { appApi } from '../../desktop';
-import { resetLayout } from '../../layout';
+import { appApi, appCapabilities } from '../../desktop';
+import { resetLayout, useLayout } from '../../layout';
 import { resetPanelWidths } from '../../panelWidths';
 import { resetSidebarSections, toast, useLibrary } from '../../store';
 import { MODE_LABELS, THEMES, themeSwatch } from '../../theme';
@@ -12,10 +12,28 @@ import { patchLayout, patchSettings } from './patchSettings';
 
 export function AppearanceTab() {
   const { appearance, layout } = useLibrary().settings;
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
+  const canZoom = appCapabilities().canControlWindow;
   const set = (value: Partial<AppSettings['appearance']>) =>
     patchSettings((current) => ({ ...current, appearance: { ...current.appearance, ...value } }));
   const preview =
     appearance.mode === 'light' ? 'light' : appearance.mode === 'dark' ? 'dark' : undefined;
+  const desktopOnlyCards = (
+    <>
+      <Card title="집중 모드 (Tab)">
+        <FocusLevelGrid />
+      </Card>
+      <Card title="UI 간소화">
+        <SimpleUiGrid />
+      </Card>
+      <Card title="화면 요소">
+        <UiToggles />
+      </Card>
+      <Card title="숨긴 패널">
+        <EdgePeekToggle />
+      </Card>
+    </>
+  );
   return (
     <>
       <Card title="밝기">
@@ -57,7 +75,7 @@ export function AppearanceTab() {
       </Card>
       <Card title="크기">
         <div className="four-column-fields">
-          <ZoomField />
+          {canZoom && <ZoomField />}
           <NumberField
             label="프롬프트 글자 크기"
             value={appearance.promptFontSize}
@@ -69,18 +87,7 @@ export function AppearanceTab() {
           />
         </div>
       </Card>
-      <Card title="집중 모드 (Tab)">
-        <FocusLevelGrid />
-      </Card>
-      <Card title="UI 간소화">
-        <SimpleUiGrid />
-      </Card>
-      <Card title="화면 요소">
-        <UiToggles />
-      </Card>
-      <Card title="숨긴 패널">
-        <EdgePeekToggle />
-      </Card>
+      {!isPhone && desktopOnlyCards}
       <Card title="씬 상세 조합 프롬프트">
         <SelectField
           label="칸을 열 때 펼쳐 둘 후보"
@@ -98,6 +105,12 @@ export function AppearanceTab() {
           <button onClick={() => void resetScreenLayout()}>화면 배치 초기화</button>
         </div>
       </Card>
+      {isPhone && (
+        <details className="settings-desktop-details">
+          <summary>PC 화면 설정</summary>
+          <div className="settings-desktop-details-body">{desktopOnlyCards}</div>
+        </details>
+      )}
     </>
   );
 }

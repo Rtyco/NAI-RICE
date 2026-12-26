@@ -14,6 +14,7 @@ import { cleanupTargets } from '../../../core/model/resultCleanup';
 import { Card, NumberField } from '../../components/ui';
 import { appCapabilities, fileApi, libraryApi, queueApi, storageApi } from '../../desktop';
 import { importFromPicker } from '../../importers';
+import { useLayout } from '../../layout';
 import { formatBytes } from '../../lib/bytes';
 import { deleteProject } from '../../projectOps';
 import { deleteGenerations, loadGenerations, run, toast, useLibrary, useStore } from '../../store';
@@ -149,7 +150,7 @@ function CleanupDialog({
         씬마다 대표(★) 이미지(없으면 최신 1장)를 제외한 생성 결과를 삭제합니다. 결과 이미지, 썸네일,
         해당 결과의 전체 캔버스가 함께 삭제됩니다.
       </p>
-      <label className="toggle-field">
+      <label className="toggle-field cleanup-date-field">
         <input
           type="checkbox"
           checked={useDate}
@@ -182,6 +183,26 @@ function CleanupDialog({
   );
 }
 
+function useProjectInspection(projectId: string, onChanged: () => void) {
+  const [inspection, setInspection] = useState<ProjectInspection>();
+  const inspect = () =>
+    void run('기록과 파일을 점검하는 중', async () =>
+      setInspection(await storageApi().inspectProject(projectId)),
+    );
+  const repair = () =>
+    void run('점검 결과를 정리하는 중', async () => {
+      const fixed = await storageApi().repairProject(projectId);
+      toast(
+        `기록 없는 파일 ${fixed.orphanFiles}개를 휴지통으로 보내고, 이미지가 없는 기록 ${fixed.missingRecords}개를 정리했습니다.`,
+      );
+      setInspection(undefined);
+      if (useStore.getState().generations[projectId]) await loadGenerations(projectId);
+      onChanged();
+    });
+  const problems = inspection ? inspection.orphanFiles + inspection.missingRecords : 0;
+  return { inspection, setInspection, inspect, repair, problems };
+}
+
 function ProjectRow({
   usage,
   project,
@@ -197,23 +218,11 @@ function ProjectRow({
   onToggle: (checked: boolean, range: boolean) => void;
   onChanged: () => void;
 }) {
-  const [inspection, setInspection] = useState<ProjectInspection>();
+  const { inspection, setInspection, inspect, repair, problems } = useProjectInspection(
+    usage.projectId,
+    onChanged,
+  );
   const { bytes } = usage;
-  const inspect = () =>
-    void run('기록과 파일을 점검하는 중', async () =>
-      setInspection(await storageApi().inspectProject(usage.projectId)),
-    );
-  const repair = () =>
-    void run('점검 결과를 정리하는 중', async () => {
-      const fixed = await storageApi().repairProject(usage.projectId);
-      toast(
-        `기록 없는 파일 ${fixed.orphanFiles}개를 휴지통으로 보내고, 이미지가 없는 기록 ${fixed.missingRecords}개를 정리했습니다.`,
-      );
-      setInspection(undefined);
-      if (useStore.getState().generations[usage.projectId]) await loadGenerations(usage.projectId);
-      onChanged();
-    });
-  const problems = inspection ? inspection.orphanFiles + inspection.missingRecords : 0;
 
   return (
     <>
@@ -316,7 +325,124 @@ function ProjectRow({
   );
 }
 
+function ProjectMobileCard({
+  usage,
+  project,
+  selectable,
+  checked,
+  onToggle,
+  onChanged,
+}: {
+  usage: ProjectUsage;
+  project?: Project;
+  selectable: boolean;
+  checked: boolean;
+  onToggle: (checked: boolean, range: boolean) => void;
+  onChanged: () => void;
+}) {
+  const { inspection, setInspection, inspect, repair, problems } = useProjectInspection(
+    usage.projectId,
+    onChanged,
+  );
+  const { bytes } = usage;
+  const label = project
+    ? project.name
+    : usage.projectId === FREE_PROJECT_ID
+      ? '자유 생성'
+      : '라이브러리에 없는 폴더';
+  const otherBytes = bytes.thumbs + bytes.inputs + bytes.other + bytes.trash;
+
+  return (
+    <div className={`storage-mobile-card ${checked ? 'checked' : ''}`}>
+      <div className="storage-mobile-card-head">
+        <label className="storage-mobile-card-check">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={!selectable}
+            aria-label={`${label} 선택`}
+            onChange={(event) =>
+              onToggle(
+                event.target.checked,
+                (event.nativeEvent as Partial<PointerEvent>).shiftKey === true,
+              )
+            }
+          />
+          {project || usage.projectId === FREE_PROJECT_ID ? (
+            <b>{label}</b>
+          ) : (
+            <span className="hint" title={usage.projectId}>
+              {label}
+            </span>
+          )}
+        </label>
+        <strong className="storage-mobile-card-total">{formatBytes(usage.total)}</strong>
+      </div>
+      <div className="storage-mobile-card-meta">
+        결과 {usage.records.toLocaleString()}장 · 이미지 {formatBytes(bytes.outputs)} · 전체 캔버스{' '}
+        {formatBytes(bytes.diagnostic)} · 기타 {formatBytes(otherBytes)}
+      </div>
+      <div className="storage-mobile-card-actions">
+        {project || usage.projectId === FREE_PROJECT_ID ? (
+          <>
+            <button
+              type="button"
+              disabled={!usage.records}
+              onClick={() =>
+                void openDialog((close) => (
+                  <CleanupDialog projectIds={[usage.projectId]} close={close} onDone={onChanged} />
+                ))
+              }
+            >
+              결과 정리…
+            </button>
+            <button type="button" onClick={inspect}>
+              점검
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="danger-quiet"
+            onClick={() =>
+              void deleteProject({ id: usage.projectId, name: usage.projectId }).then(onChanged)
+            }
+          >
+            휴지통으로
+          </button>
+        )}
+      </div>
+      {inspection && (
+        <div className="storage-mobile-notice">
+          <span>
+            {problems
+              ? `기록 없는 파일 ${inspection.orphanFiles}개(${formatBytes(inspection.orphanBytes)}) · 이미지가 없는 기록 ${inspection.missingRecords}개`
+              : '기록과 파일이 모두 맞습니다.'}
+          </span>
+          <div className="storage-mobile-notice-actions">
+            {problems > 0 && (
+              <button type="button" onClick={repair}>
+                정리
+              </button>
+            )}
+            <button type="button" className="link-button" onClick={() => setInspection(undefined)}>
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+      {bytes.trash > 0 && (
+        <div className="storage-mobile-notice">
+          휴지통으로 보내지 못한 결과 {formatBytes(bytes.trash)}가 남아 있습니다. 다음에 프로그램을
+          열 때 다시 보냅니다.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StorageTab() {
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const root = useStore((state) => state.root);
   const library = useLibrary();
   const [usage, setUsage] = useState<StorageUsage>();
@@ -411,54 +537,90 @@ export function StorageTab() {
               {formatBytes(usage.exports)}
             </p>
             {usage.projects.length ? (
-              <div className="storage-table-wrap">
-                <table className="storage-table">
-                  <thead>
-                    <tr>
-                      <th className="storage-check-col">
-                        <input
-                          type="checkbox"
-                          checked={allPicked}
-                          disabled={!cleanableIds.length}
-                          ref={(node) => {
-                            if (node) node.indeterminate = somePicked;
-                          }}
-                          aria-label="결과 있는 작업 모두 선택"
-                          title={allPicked ? '모두 해제' : '모두 선택'}
-                          onChange={() => setPicked(allPicked ? new Set() : new Set(cleanableIds))}
-                        />
-                      </th>
-                      <th>작업</th>
-                      <th className="num">결과</th>
-                      <th className="num">이미지</th>
-                      <th className="num">전체 캔버스</th>
-                      <th className="num">기타</th>
-                      <th className="num">합계</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedProjects.map((item) => {
-                      const selectable = item.records > 0 && isKnownProject(item.projectId);
-                      return (
-                        <ProjectRow
-                          key={item.projectId}
-                          usage={item}
-                          project={library.projects.find(
-                            (project) => project.id === item.projectId,
-                          )}
-                          selectable={selectable}
-                          checked={selectable && picked.has(item.projectId)}
-                          onToggle={(checked, range) =>
-                            toggleProject(item.projectId, checked, range)
-                          }
-                          onChanged={refresh}
-                        />
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              isPhone ? (
+                <div className="storage-mobile-list">
+                  {cleanableIds.length > 0 && (
+                    <label className="toggle-field storage-mobile-select-all">
+                      <input
+                        type="checkbox"
+                        checked={allPicked}
+                        ref={(node) => {
+                          if (node) node.indeterminate = somePicked;
+                        }}
+                        onChange={() => setPicked(allPicked ? new Set() : new Set(cleanableIds))}
+                      />
+                      <span>
+                        결과 있는 작업 모두 선택 ({pickedIds.length}/{cleanableIds.length})
+                      </span>
+                    </label>
+                  )}
+                  {sortedProjects.map((item) => {
+                    const selectable = item.records > 0 && isKnownProject(item.projectId);
+                    return (
+                      <ProjectMobileCard
+                        key={item.projectId}
+                        usage={item}
+                        project={library.projects.find((project) => project.id === item.projectId)}
+                        selectable={selectable}
+                        checked={selectable && picked.has(item.projectId)}
+                        onToggle={(checked, range) => toggleProject(item.projectId, checked, range)}
+                        onChanged={refresh}
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="storage-table-wrap">
+                  <table className="storage-table">
+                    <thead>
+                      <tr>
+                        <th className="storage-check-col">
+                          <input
+                            type="checkbox"
+                            checked={allPicked}
+                            disabled={!cleanableIds.length}
+                            ref={(node) => {
+                              if (node) node.indeterminate = somePicked;
+                            }}
+                            aria-label="결과 있는 작업 모두 선택"
+                            title={allPicked ? '모두 해제' : '모두 선택'}
+                            onChange={() =>
+                              setPicked(allPicked ? new Set() : new Set(cleanableIds))
+                            }
+                          />
+                        </th>
+                        <th>작업</th>
+                        <th className="num">결과</th>
+                        <th className="num">이미지</th>
+                        <th className="num">전체 캔버스</th>
+                        <th className="num">기타</th>
+                        <th className="num">합계</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedProjects.map((item) => {
+                        const selectable = item.records > 0 && isKnownProject(item.projectId);
+                        return (
+                          <ProjectRow
+                            key={item.projectId}
+                            usage={item}
+                            project={library.projects.find(
+                              (project) => project.id === item.projectId,
+                            )}
+                            selectable={selectable}
+                            checked={selectable && picked.has(item.projectId)}
+                            onToggle={(checked, range) =>
+                              toggleProject(item.projectId, checked, range)
+                            }
+                            onChanged={refresh}
+                          />
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )
             ) : (
               <p className="hint">아직 생성 결과가 없습니다.</p>
             )}

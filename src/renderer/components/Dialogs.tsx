@@ -35,6 +35,8 @@ export function Modal({
   onClose,
   wide,
   large,
+  hideHeader,
+  className,
 }: {
   title: string;
   children: ReactNode;
@@ -43,6 +45,8 @@ export function Modal({
   wide?: boolean;
   /** 거의 창 크기 */
   large?: boolean;
+  hideHeader?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLElement>(null);
   // 연 버튼에 포커스가 남으면 Enter가 그 버튼을 다시 눌러 같은 창이 또 열린다.
@@ -69,17 +73,19 @@ export function Modal({
       <section
         ref={ref}
         tabIndex={-1}
-        className={`modal ${wide ? 'wide' : ''} ${large ? 'large' : ''}`}
+        className={`modal ${wide ? 'wide' : ''} ${large ? 'large' : ''} ${className ?? ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
-        <header>
-          <b>{title}</b>
-          <button className="icon-button" onClick={onClose} aria-label="닫기">
-            ×
-          </button>
-        </header>
+        {!hideHeader && (
+          <header>
+            <b>{title}</b>
+            <button className="icon-button" onClick={onClose} aria-label="닫기">
+              ×
+            </button>
+          </header>
+        )}
         <div className="modal-body">{children}</div>
         {footer && <footer>{footer}</footer>}
       </section>

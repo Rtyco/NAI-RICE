@@ -1,5 +1,6 @@
 import type { AppSettings } from '../../../core/domain/types';
 import { Card, NumberField, SelectField, Toggle } from '../../components/ui';
+import { appCapabilities } from '../../desktop';
 import { useLibrary } from '../../store';
 import { patchSettings } from './patchSettings';
 
@@ -56,7 +57,8 @@ function AnlasConfirmFields({ rule }: { rule: AppSettings['anlasConfirm'] }) {
 
 export function NotifyTab() {
   const settings = useLibrary().settings;
-  return (
+  const isElectron = appCapabilities().runtime === 'electron';
+  const desktopCards = (
     <>
       <Card title="생성 완료 알림 (창이 뒤에 있을 때)">
         <NotifyToggle label="Windows 알림" setting="notifyWhenDone" settings={settings} />
@@ -73,6 +75,11 @@ export function NotifyTab() {
           settings={settings}
         />
       </Card>
+    </>
+  );
+  return (
+    <>
+      {isElectron && desktopCards}
       <Card title="확인 창">
         <AnlasConfirmFields rule={settings.anlasConfirm} />
         <NotifyToggle
@@ -95,6 +102,12 @@ export function NotifyTab() {
           }
         />
       </Card>
+      {!isElectron && (
+        <details className="settings-desktop-details">
+          <summary>PC 앱 알림 설정</summary>
+          <div className="settings-desktop-details-body">{desktopCards}</div>
+        </details>
+      )}
     </>
   );
 }

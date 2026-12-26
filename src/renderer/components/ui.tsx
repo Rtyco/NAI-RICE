@@ -35,7 +35,7 @@ export function NumberField(props: {
 
   return (
     <label className="number-field">
-      <span>{props.label}</span>
+      {props.label && <span>{props.label}</span>}
       <span className="number-input">
         <input
           type="number"
