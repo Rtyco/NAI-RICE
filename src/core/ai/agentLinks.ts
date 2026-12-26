@@ -33,7 +33,7 @@ export const TARGET_KIND_LABEL: Record<AgentTargetKind, string> = {
   risu: 'Risu 카드',
 };
 
-export function targetSortRank(kind: AgentTargetKind): number {
+function targetSortRank(kind: AgentTargetKind): number {
   return TARGET_SORT_RANK[kind];
 }
 

@@ -20,6 +20,7 @@ import type { TransferStore } from './TransferStore';
 
 const MAX_JSON_BYTES = 50 * 1024 * 1024;
 const SSE_PING_MS = 25_000;
+const MAX_SSE_CLIENTS = 64;
 
 const CSP = [
   "default-src 'self'",
@@ -216,8 +217,12 @@ export class WebHttpServer {
     });
     this.server = server;
     this.pingTimer = setInterval(() => {
-      for (const client of this.sseClients) {
-        client.res.write(': ping\n\n');
+      for (const client of [...this.sseClients]) {
+        try {
+          client.res.write(': ping\n\n');
+        } catch {
+          this.sseClients.delete(client);
+        }
       }
     }, SSE_PING_MS);
     this.pingTimer.unref?.();
@@ -483,6 +488,12 @@ export class WebHttpServer {
       });
       res.write(': connected\n\n');
       const client: SseClient = { res, sid };
+      while (this.sseClients.size >= MAX_SSE_CLIENTS) {
+        const oldest = this.sseClients.values().next().value;
+        if (!oldest) break;
+        oldest.res.end();
+        this.sseClients.delete(oldest);
+      }
       this.sseClients.add(client);
       req.on('close', () => {
         this.sseClients.delete(client);

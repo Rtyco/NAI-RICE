@@ -17,7 +17,7 @@ import { formatRisuCardForAgent } from '../../../src/core/importers/RisuCard';
 import type { PersistedToolCall, PersistedTurn } from '../AgentSessionStore';
 import type { McpToolDefinition } from '../AiTools';
 
-export const MAX_TOOL_RESULT_CHARS = 24_000;
+const MAX_TOOL_RESULT_CHARS = 24_000;
 
 export type InternalToolCall = PersistedToolCall;
 export type InternalTurn = PersistedTurn;
@@ -187,15 +187,6 @@ export function toolKindOf(def: McpToolDefinition | undefined): McpActivityKind 
   if (def.name === 'enqueue_scenes') return 'generate';
   if (def.name === 'export_project') return 'export';
   return 'write';
-}
-
-export function summarizeArgs(args: Record<string, unknown>): string {
-  try {
-    const raw = JSON.stringify(args, null, 2);
-    return raw.length > 2000 ? `${raw.slice(0, 2000)}\n…` : raw;
-  } catch {
-    return String(args);
-  }
 }
 
 export function truncateToolPayload(value: unknown): string {

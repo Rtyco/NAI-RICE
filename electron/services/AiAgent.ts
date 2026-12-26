@@ -48,7 +48,6 @@ import {
   extractToolRef,
   formatContextBlock,
   parseAskPlanArgs,
-  summarizeArgs,
   toMessageUsage,
   toolKindOf,
   truncateToolPayload,
@@ -64,7 +63,7 @@ import {
   type VertexTokenCache,
 } from './ai/AiProviderClients';
 
-export { ASK_PLAN_TOOL_DEFINITION, summarizeArgs };
+export { ASK_PLAN_TOOL_DEFINITION };
 
 const ANTHROPIC_CACHE_TTL_SEC = 300;
 const IMAGE_TOKENS_ESTIMATE = 420;

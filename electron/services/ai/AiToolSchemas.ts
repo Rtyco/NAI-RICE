@@ -75,7 +75,7 @@ export const updateProjectArgsSchema = z.object({
   excludedEmotionIds: z.array(z.string().min(1)).optional(),
 });
 
-export const sheetLoreInputSchema = z.object({
+const sheetLoreInputSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().trim().min(1).max(160),
   keys: z.array(z.string().max(120)).max(30).default([]),
@@ -96,7 +96,7 @@ export const risuDraftInputSchema = z.object({
   loreEntries: z.array(sheetLoreInputSchema).max(100).optional(),
 });
 
-export const characterProfileInputSchema = z.object({
+const characterProfileInputSchema = z.object({
   summary: z.string().max(1000).optional(),
   appearance: z.string().max(4000).optional(),
   personality: z.string().max(2000).optional(),
@@ -148,7 +148,7 @@ export const buildRisuCardFromSheetArgsSchema = z.object({
   maxScenes: z.number().int().min(1).max(80).default(30),
 });
 
-export const slotOptionInputSchema = z.object({
+const slotOptionInputSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().optional(),
   prompt: z.string(),

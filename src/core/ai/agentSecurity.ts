@@ -10,7 +10,7 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const DEFAULT_GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const LOCATION_RE = /^[a-z0-9-]+$/;
 
-export function isLoopbackHost(hostname: string): boolean {
+function isLoopbackHost(hostname: string): boolean {
   const clean = hostname.trim().toLowerCase();
   return LOOPBACK_HOSTS.has(clean);
 }
@@ -220,7 +220,7 @@ export function buildVertexGenerateUrl(
   return `https://${host}/v1/projects/${encodeURIComponent(cleanProject)}/locations/${encodeURIComponent(cleanLocation)}/publishers/google/models/${cleanModel}:generateContent`;
 }
 
-export function presetKeyFor(provider: AgentProviderKind, baseUrl: string): string {
+function presetKeyFor(provider: AgentProviderKind, baseUrl: string): string {
   if (provider !== 'openai-compat') return provider;
   const clean = baseUrl.trim().toLowerCase();
   if (clean.includes('11434')) return 'ollama';

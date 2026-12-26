@@ -205,6 +205,32 @@ export function createWebApi(
     eventSource = undefined;
   };
 
+  const maybeCloseEvents = () => {
+    const activeCount =
+      queueListeners.size +
+      addedListeners.size +
+      previewListeners.size +
+      tokenListeners.size +
+      libraryListeners.size;
+    if (activeCount === 0) closeEvents();
+  };
+
+  const subscribeSet = <T>(
+    set: Set<(payload: T) => void>,
+    listener: (payload: T) => void,
+  ): (() => void) => {
+    ensureEvents();
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+      maybeCloseEvents();
+    };
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', closeEvents);
+  }
+
   const rpc = async <T>(method: string, body: Record<string, unknown> = {}): Promise<T> => {
     const response = await fetch(`/api/rpc/${encodeURIComponent(method)}`, {
       method: 'POST',
@@ -302,13 +328,7 @@ export function createWebApi(
     mediaUrl: mediaPath,
     openInExplorer: () => unsupported('폴더 열기'),
     showGeneration: () => unsupported('폴더에서 보기'),
-    onLibraryChanged: (listener) => {
-      ensureEvents();
-      libraryListeners.add(listener);
-      return () => {
-        libraryListeners.delete(listener);
-      };
-    },
+    onLibraryChanged: (listener) => subscribeSet(libraryListeners, listener),
 
     saveJsonFile: async (data, suggestedName) => {
       const filename = suggestedName.endsWith('.json') ? suggestedName : `${suggestedName}.json`;
@@ -456,13 +476,7 @@ export function createWebApi(
     renameAccount: (id, name) => rpc<TokenStatus>('token:rename', { id, name }),
     setActiveAccount: (id) => rpc<TokenStatus>('token:set-active', { id }),
     removeAccount: (id) => rpc<TokenStatus>('token:remove', { id }),
-    onTokenStatus: (listener) => {
-      ensureEvents();
-      tokenListeners.add(listener);
-      return () => {
-        tokenListeners.delete(listener);
-      };
-    },
+    onTokenStatus: (listener) => subscribeSet(tokenListeners, listener),
 
     queueSnapshot: () => rpc<QueueView>('generation:snapshot'),
     enqueueGeneration: (request) => rpc<GenerationEnqueueResult>('generation:enqueue', { request }),
@@ -477,27 +491,9 @@ export function createWebApi(
     retryFailed: () => rpc<QueueView>('generation:retry-failed'),
     retryJobs: (jobIds) => rpc<QueueView>('generation:retry-jobs', { jobIds }),
     clearFinished: () => rpc<QueueView>('generation:clear-finished'),
-    onQueueUpdate: (listener) => {
-      ensureEvents();
-      queueListeners.add(listener);
-      return () => {
-        queueListeners.delete(listener);
-      };
-    },
-    onGenerationAdded: (listener) => {
-      ensureEvents();
-      addedListeners.add(listener);
-      return () => {
-        addedListeners.delete(listener);
-      };
-    },
-    onGenerationPreview: (listener) => {
-      ensureEvents();
-      previewListeners.add(listener);
-      return () => {
-        previewListeners.delete(listener);
-      };
-    },
+    onQueueUpdate: (listener) => subscribeSet(queueListeners, listener),
+    onGenerationAdded: (listener) => subscribeSet(addedListeners, listener),
+    onGenerationPreview: (listener) => subscribeSet(previewListeners, listener),
 
     storageUsage: () => rpc<StorageUsage>('storage:usage'),
     measureGenerations: (id, generationIds) =>

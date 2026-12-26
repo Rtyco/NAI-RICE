@@ -414,20 +414,33 @@ export async function saveRisuLorebook(
 
 const pendingThumbs = new Set<string>();
 const pendingFullImages = new Set<string>();
+const MAX_THUMB_CACHE = 200;
 const MAX_FULL_CACHE = 12;
 
+function trimCache(cache: Record<string, string>, maxSize: number, keepKey: string): void {
+  const keys = Object.keys(cache);
+  while (keys.length > maxSize) {
+    const oldest = keys.shift();
+    if (oldest && oldest !== keepKey) delete cache[oldest];
+  }
+}
+
 export async function ensureRisuThumb(assetId: string): Promise<void> {
-  if (get().thumbs[assetId] || pendingThumbs.has(assetId)) return;
-  pendingThumbs.add(assetId);
+  const sessionId = get().summary?.sessionId;
+  if (!sessionId) return;
+  const pendingKey = `${sessionId}:${assetId}`;
+  if (get().thumbs[assetId] || pendingThumbs.has(pendingKey)) return;
+  pendingThumbs.add(pendingKey);
   try {
     const dataUrl = await risuApi().risuAssetThumb(assetId);
     if (dataUrl) {
       set((state) => {
+        if (state.summary?.sessionId !== sessionId) return {};
         const nextThumbs = { ...state.thumbs, [assetId]: dataUrl };
-        if (state.summary && state.summary.portraitAssetId === assetId) {
-          const nextAvatars = { ...state.cardAvatars, [state.summary.sessionId]: dataUrl };
-          const keys = Object.keys(nextAvatars);
-          if (keys.length > 60) delete nextAvatars[keys[0]];
+        trimCache(nextThumbs, MAX_THUMB_CACHE, assetId);
+        if (state.summary.portraitAssetId === assetId) {
+          const nextAvatars = { ...state.cardAvatars, [sessionId]: dataUrl };
+          trimCache(nextAvatars, 60, sessionId);
           return { thumbs: nextThumbs, cardAvatars: nextAvatars };
         }
         return { thumbs: nextThumbs };
@@ -436,32 +449,33 @@ export async function ensureRisuThumb(assetId: string): Promise<void> {
   } catch {
     // 썸네일 실패 무시
   } finally {
-    pendingThumbs.delete(assetId);
+    pendingThumbs.delete(pendingKey);
   }
 }
 
 export async function ensureRisuFullImage(assetId: string): Promise<string | null> {
+  const sessionId = get().summary?.sessionId;
+  if (!sessionId) return null;
   const cached = get().fullImages[assetId];
   if (cached) return cached;
-  if (pendingFullImages.has(assetId)) return null;
-  pendingFullImages.add(assetId);
+  const pendingKey = `${sessionId}:${assetId}`;
+  if (pendingFullImages.has(pendingKey)) return null;
+  pendingFullImages.add(pendingKey);
   try {
     const res = await risuApi().risuAssetFull(assetId);
     if (!res?.dataUrl) return null;
+    if (get().summary?.sessionId !== sessionId) return null;
     set((state) => {
+      if (state.summary?.sessionId !== sessionId) return {};
       const next = { ...state.fullImages, [assetId]: res.dataUrl };
-      const keys = Object.keys(next);
-      while (keys.length > MAX_FULL_CACHE) {
-        const oldest = keys.shift();
-        if (oldest && oldest !== assetId) delete next[oldest];
-      }
+      trimCache(next, MAX_FULL_CACHE, assetId);
       return { fullImages: next };
     });
     return res.dataUrl;
   } catch {
     return null;
   } finally {
-    pendingFullImages.delete(assetId);
+    pendingFullImages.delete(pendingKey);
   }
 }
 

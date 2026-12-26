@@ -14,7 +14,7 @@ export const MCP_ACTIVITY_KIND_LABEL: Record<McpActivityKind, string> = {
   error: '오류',
 };
 
-export const MCP_TOOL_TITLE: Record<string, string> = {
+const MCP_TOOL_TITLE: Record<string, string> = {
   list_projects: '작업 목록 조회',
   get_project: '작업 상세 조회',
   list_library: '라이브러리 조회',

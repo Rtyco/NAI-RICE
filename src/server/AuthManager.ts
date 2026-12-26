@@ -94,7 +94,7 @@ function validateNewPassword(password: string): string {
   return trimmed;
 }
 
-export function parseCookieHeader(header: string | undefined): Record<string, string> {
+function parseCookieHeader(header: string | undefined): Record<string, string> {
   if (!header) return {};
   const result: Record<string, string> = {};
   for (const part of header.split(';')) {

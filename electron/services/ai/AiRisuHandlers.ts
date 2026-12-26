@@ -43,7 +43,7 @@ export type ExportRecordPicker = (
   record: GenerationRecord;
 }>;
 
-export async function readExternalImageBuffer(input: {
+async function readExternalImageBuffer(input: {
   filePath?: string;
   imageBase64?: string;
 }): Promise<{ buffer: Buffer; width: number; height: number; format: string }> {

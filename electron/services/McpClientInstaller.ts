@@ -37,7 +37,7 @@ function defaultEnv(): ClientPathsEnv {
   return { homeDir, appData, platform: process.platform };
 }
 
-export function resolveClientConfigPath(client: McpClientKind, env: ClientPathsEnv): string {
+function resolveClientConfigPath(client: McpClientKind, env: ClientPathsEnv): string {
   switch (client) {
     case 'antigravity':
       return path.join(env.homeDir, '.gemini', 'config', 'mcp_config.json');

@@ -186,7 +186,7 @@ const SHORTCUTS: Array<{ title: string; keys: Array<[string, string]> }> = [
 ];
 
 /** 'A / B'는 같은 동작의 다른 키 */
-export function Keys({ keys }: { keys: string }) {
+function Keys({ keys }: { keys: string }) {
   return keys.split(' / ').map((combo, index) => (
     <span key={combo}>
       {index > 0 && ' / '}

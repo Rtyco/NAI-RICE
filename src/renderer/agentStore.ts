@@ -251,7 +251,7 @@ export async function addAttachedPortraitAsReference(): Promise<void> {
   });
 }
 
-export function collectAgentContext(): AgentContextSummary {
+function collectAgentContext(): AgentContextSummary {
   const layoutMode = useLayout.getState().workspaceMode;
   if (layoutMode === 'mcp') return { screen: 'mcp' };
   const { library, view, detailEmotionId } = useStore.getState();
@@ -663,7 +663,7 @@ export async function stopAgent(): Promise<void> {
   }
 }
 
-export async function resetAgent(): Promise<void> {
+async function resetAgent(): Promise<void> {
   try {
     const session = await agentApi().agentReset();
     set({ session, localMessages: [], attachedCard: undefined, attachedMentions: [] });

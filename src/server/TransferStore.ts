@@ -6,7 +6,9 @@ import path from 'node:path';
 
 const DOWNLOAD_TTL_MS = 10 * 60 * 1000;
 const UPLOAD_TTL_MS = 15 * 60 * 1000;
-export const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GiB
+const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GiB
+const MAX_PENDING_DOWNLOADS = 64;
+const MAX_PENDING_UPLOADS = 32;
 
 type DownloadEntry = {
   id: string;
@@ -70,6 +72,7 @@ export class TransferStore {
       contentType,
       expiresAt: Date.now() + DOWNLOAD_TTL_MS,
     });
+    this.evictOverflow(this.downloads, MAX_PENDING_DOWNLOADS);
     return { downloadId: id, filePath, filename: safeName };
   }
 
@@ -148,6 +151,7 @@ export class TransferStore {
       name: safeName,
       expiresAt: Date.now() + UPLOAD_TTL_MS,
     });
+    this.evictOverflow(this.uploads, MAX_PENDING_UPLOADS);
     return { uploadToken: token, name: safeName };
   }
 
@@ -188,6 +192,19 @@ export class TransferStore {
         this.uploads.delete(token);
         await fs.rm(entry.filePath, { force: true }).catch(() => undefined);
       }
+    }
+  }
+
+  private evictOverflow<T extends { filePath: string }>(
+    map: Map<string, T>,
+    maxEntries: number,
+  ): void {
+    while (map.size > maxEntries) {
+      const oldest = map.entries().next().value;
+      if (!oldest) break;
+      const [key, entry] = oldest;
+      map.delete(key);
+      void fs.rm(entry.filePath, { force: true }).catch(() => undefined);
     }
   }
 

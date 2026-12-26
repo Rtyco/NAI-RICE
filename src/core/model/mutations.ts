@@ -26,15 +26,6 @@ export function uniqueName(base: string, taken: string[]): string {
 type Collection = LibrarySection | 'projects';
 type ItemOf<K extends Collection> = Library[K][number];
 
-export function upsert<K extends Collection>(library: Library, key: K, item: ItemOf<K>): Library {
-  const list = library[key] as ItemOf<K>[];
-  const exists = list.some((entry) => entry.id === item.id);
-  return {
-    ...library,
-    [key]: exists ? list.map((entry) => (entry.id === item.id ? item : entry)) : [...list, item],
-  };
-}
-
 export function patchItem<K extends Collection>(
   library: Library,
   key: K,
@@ -532,10 +523,6 @@ export function cloneReferenceMeta(reference: Reference, name: string): Referenc
     name,
     updatedAt: new Date().toISOString(),
   };
-}
-
-export function touchProject(project: Project): Project {
-  return { ...project, updatedAt: new Date().toISOString() };
 }
 
 /** 지운 프롬프트 세트를 쓰던 작업은 첫 세트로. */
