@@ -26,22 +26,9 @@ export function WebBootstrap() {
 
   const handleUnauthorized = useCallback(() => {
     resetWorkspaceSession();
-    setPassword('');
-    setConfirm('');
-    setState((current) => ({
-      loading: false,
-      mode: current.mode,
-      initialized: true,
-      authenticated: false,
-    }));
+    // Discard in-memory cards and conversations before another login.
+    window.location.reload();
   }, []);
-
-  const attachApi = useCallback(
-    (authMode: AuthMode) => {
-      window.referenceDesk = createWebApi({ onUnauthorized: handleUnauthorized, authMode });
-    },
-    [handleUnauthorized],
-  );
 
   const checkStatus = useCallback(async () => {
     try {
@@ -50,10 +37,18 @@ export function WebBootstrap() {
         mode?: AuthMode;
         initialized?: boolean;
         authenticated?: boolean;
+        agentAvailable?: boolean;
+        risuAvailable?: boolean;
       };
       const mode: AuthMode =
         data.mode === 'tailscale' ? 'tailscale' : data.mode === 'proxy' ? 'proxy' : 'password';
-      if (data.authenticated) attachApi(mode);
+      if (data.authenticated)
+        window.referenceDesk = createWebApi({
+          authMode: mode,
+          agentAvailable: data.agentAvailable,
+          risuAvailable: data.risuAvailable,
+          onUnauthorized: handleUnauthorized,
+        });
       setState({
         loading: false,
         mode,
@@ -69,7 +64,7 @@ export function WebBootstrap() {
         error: '서버에 연결할 수 없습니다. 잠시 후 다시 시도하십시오.',
       });
     }
-  }, [attachApi]);
+  }, [handleUnauthorized]);
 
   useEffect(() => {
     void checkStatus();
@@ -105,8 +100,7 @@ export function WebBootstrap() {
       }
       setPassword('');
       setConfirm('');
-      attachApi('password');
-      setState({ loading: false, mode: 'password', initialized: true, authenticated: true });
+      await checkStatus();
     } catch {
       setState((current) => ({
         ...current,

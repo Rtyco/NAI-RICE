@@ -41,6 +41,8 @@ const WEB_CAPABILITIES: AppCapabilities = {
   canOpenFolders: false,
   canMoveWorkspace: false,
   canControlWindow: false,
+  agentAvailable: false,
+  risuAvailable: false,
   mcpAvailable: false,
   dockerAvailable: false,
   hasAuth: true,
@@ -161,12 +163,19 @@ function mediaPath(owner: MediaOwner, relative: string): string {
 
 export function createWebApi(
   options: {
+    agentAvailable?: boolean;
+    risuAvailable?: boolean;
     onUnauthorized?: () => void;
     authMode?: 'tailscale' | 'password' | 'proxy';
   } = {},
 ): DesktopApi {
   const capabilities: AppCapabilities = options.authMode
-    ? { ...WEB_CAPABILITIES, authMode: options.authMode }
+    ? {
+        ...WEB_CAPABILITIES,
+        authMode: options.authMode,
+        agentAvailable: options.agentAvailable === true,
+        risuAvailable: options.risuAvailable === true,
+      }
     : WEB_CAPABILITIES;
   const clientId =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'

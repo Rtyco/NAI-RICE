@@ -1,4 +1,4 @@
-import { appCapabilities, libraryApi } from '../desktop';
+import { appCapabilities, libraryApi, studioMode } from '../desktop';
 import { sectionInfo } from '../sections';
 import {
   agentDrawerOpenOf,
@@ -52,6 +52,7 @@ const MCP_TAB_LABELS = {
 /** 오른쪽 끝에는 Windows 창 버튼이 겹친다(`titleBarOverlay`). */
 export function TitleBar() {
   const caps = appCapabilities();
+  const studio = studioMode(caps);
   const workspaceMode = useLayout(workspaceModeOf);
   const isPhone = useLayout((state) => state.widthClass === 'phone');
   const sidebar = useLayout(sidebarStageOf);
@@ -77,7 +78,11 @@ export function TitleBar() {
   );
   const displayLocation =
     workspaceMode === 'mcp'
-      ? ['AI · MCP', MCP_TAB_LABELS[mcpTab], mcpTab === 'console' ? mcpProjectName : undefined]
+      ? [
+          caps.mcpAvailable ? 'AI · MCP' : undefined,
+          MCP_TAB_LABELS[mcpTab],
+          mcpTab === 'console' ? mcpProjectName : undefined,
+        ]
           .filter(Boolean)
           .join(' › ')
       : location;
@@ -94,9 +99,7 @@ export function TitleBar() {
           <Icon name="sidebar" size={16} />
         </button>
       )}
-      <strong className={`titlebar-brand ${caps.mcpAvailable ? 'has-mode-switch' : ''}`}>
-        NAI RICE
-      </strong>
+      <strong className={`titlebar-brand ${studio ? 'has-mode-switch' : ''}`}>NAI RICE</strong>
       {update?.newer ? (
         <button
           className="update-badge"
@@ -108,7 +111,7 @@ export function TitleBar() {
       ) : (
         version && <small className="titlebar-version">v{version}</small>
       )}
-      {caps.mcpAvailable && (
+      {studio && (
         <div className="workspace-mode-switch" role="group" aria-label="작업 모드">
           <button
             type="button"
@@ -123,11 +126,17 @@ export function TitleBar() {
             type="button"
             className={workspaceMode === 'mcp' ? 'active' : ''}
             aria-pressed={workspaceMode === 'mcp'}
-            title={`AI · MCP 모드 · ${mcpRunning ? `MCP 실행 중 (:${mcpPort})` : 'MCP 중지됨'} (Ctrl+Shift+M)`}
+            title={
+              !caps.mcpAvailable
+                ? `${studio.label} (Ctrl+Shift+M)`
+                : `AI · MCP 모드 · ${mcpRunning ? `MCP 실행 중 (:${mcpPort})` : 'MCP 중지됨'} (Ctrl+Shift+M)`
+            }
             onClick={() => void enterMcpMode()}
           >
-            <span className={`mcp-dot ${mcpRunning ? 'running' : mcpError ? 'error' : ''}`} />
-            <span>AI · MCP</span>
+            {caps.mcpAvailable && (
+              <span className={`mcp-dot ${mcpRunning ? 'running' : mcpError ? 'error' : ''}`} />
+            )}
+            <span>{studio.label}</span>
             {unreadMcp > 0 && workspaceMode !== 'mcp' && (
               <span className="mcp-unread-badge">{unreadMcp > 99 ? '99+' : unreadMcp}</span>
             )}
@@ -159,7 +168,7 @@ export function TitleBar() {
         <kbd className="titlebar-kbd">Ctrl+K</kbd>
       </button>
       <div className="titlebar-actions">
-        {caps.mcpAvailable && (
+        {caps.agentAvailable && (
           <button
             className={`titlebar-action titlebar-agent-btn ${agentOpen ? 'active' : ''} ${agentRunning ? 'agent-running' : ''} ${agentApproval ? 'agent-approval' : ''}`}
             title={

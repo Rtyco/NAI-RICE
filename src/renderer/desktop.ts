@@ -29,3 +29,11 @@ export const risuApi = (): RisuApi => desktop();
 export const dockerApi = (): DockerApi => desktop();
 export const appCapabilities = (): AppCapabilities =>
   window.referenceDesk?.capabilities?.() ?? DESKTOP_CAPABILITIES;
+
+export function studioMode(caps = appCapabilities()) {
+  if (caps.mcpAvailable) return { label: 'AI · MCP', icon: 'mcp' } as const;
+  if (caps.risuAvailable)
+    return { label: caps.agentAvailable ? 'AI · 카드' : 'Risu 카드', icon: 'card' } as const;
+  if (caps.agentAvailable) return { label: 'AI 에이전트', icon: 'agent' } as const;
+  return undefined;
+}

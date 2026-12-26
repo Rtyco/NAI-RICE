@@ -244,15 +244,17 @@ function RisuHeaderActions() {
           확장 보존 ✓
         </span>
       )}
-      <button
-        type="button"
-        className="with-icon"
-        title="에이전트에 첨부"
-        onClick={() => void attachOpenRisuCardToAgent()}
-      >
-        <Icon name="agent" size={13} />
-        <span className="ai-bar-label">에이전트 첨부</span>
-      </button>
+      {appCapabilities().agentAvailable && (
+        <button
+          type="button"
+          className="with-icon"
+          title="에이전트에 첨부"
+          onClick={() => void attachOpenRisuCardToAgent()}
+        >
+          <Icon name="agent" size={13} />
+          <span className="ai-bar-label">에이전트 첨부</span>
+        </button>
+      )}
       <button
         type="button"
         className="accent with-icon"
@@ -299,6 +301,7 @@ function RisuHeaderActions() {
 }
 
 export function McpWorkspaceView() {
+  const caps = appCapabilities();
   const activeTab = useMcpStore((state) => state.activeTab);
   const activities = useMcpStore((state) => state.activities);
   const tools = useMcpStore((state) => state.tools);
@@ -311,54 +314,60 @@ export function McpWorkspaceView() {
   useAiStudioHeaderFit(headerRef, section);
 
   return (
-    <section className="mcp-console-view" aria-label="AI · MCP">
+    <section className="mcp-console-view" aria-label={caps.mcpAvailable ? 'AI · MCP' : '작업 모드'}>
       <header ref={headerRef} className="ai-studio-header">
-        <div className="ai-studio-sections" role="tablist" aria-label="AI · MCP 구역">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'mcp'}
-            className={section === 'mcp' ? 'active' : ''}
-            onClick={() => setAiStudioSection('mcp')}
-          >
-            <span
-              className={`mcp-dot ${status.running ? 'running' : status.error ? 'error' : ''}`}
-            />
-            <span>MCP 서버</span>
-          </button>
+        <div className="ai-studio-sections" role="tablist" aria-label="구역">
+          {caps.mcpAvailable && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'mcp'}
+              className={section === 'mcp' ? 'active' : ''}
+              onClick={() => setAiStudioSection('mcp')}
+            >
+              <span
+                className={`mcp-dot ${status.running ? 'running' : status.error ? 'error' : ''}`}
+              />
+              <span>MCP 서버</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'agent'}
-            className={section === 'agent' ? 'active' : ''}
-            onClick={() => setAiStudioSection('agent')}
-          >
-            <Icon name="agent" size={14} />
-            <span>에이전트 설정</span>
-          </button>
+          {caps.agentAvailable && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'agent'}
+              className={section === 'agent' ? 'active' : ''}
+              onClick={() => setAiStudioSection('agent')}
+            >
+              <Icon name="agent" size={14} />
+              <span>에이전트 설정</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'risu'}
-            className={section === 'risu' ? 'active' : ''}
-            onClick={() => setAiStudioSection('risu')}
-          >
-            <Icon name="card" size={14} />
-            <span>Risu 카드</span>
-            {risuCardCount > 0 ? (
-              <span className={risuSummary?.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
-                {risuCardCount}
-              </span>
-            ) : (
-              risuSummary && (
-                <span className={risuSummary.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
-                  {risuSummary.fields.name || risuSummary.sourceName}
+          {caps.risuAvailable && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'risu'}
+              className={section === 'risu' ? 'active' : ''}
+              onClick={() => setAiStudioSection('risu')}
+            >
+              <Icon name="card" size={14} />
+              <span>Risu 카드</span>
+              {risuCardCount > 0 ? (
+                <span className={risuSummary?.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
+                  {risuCardCount}
                 </span>
-              )
-            )}
-          </button>
+              ) : (
+                risuSummary && (
+                  <span className={risuSummary.dirty ? 'mcp-tab-warn' : 'mcp-tab-count'}>
+                    {risuSummary.fields.name || risuSummary.sourceName}
+                  </span>
+                )
+              )}
+            </button>
+          )}
         </div>
 
         <div className="header-spacer" />
@@ -412,7 +421,7 @@ export function McpWorkspaceView() {
         </div>
       )}
 
-      <McpApprovalBanner />
+      {caps.mcpAvailable && <McpApprovalBanner />}
 
       <div className="mcp-console-body">
         {activeTab === 'console' && <McpActivityConsole />}

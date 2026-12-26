@@ -259,6 +259,8 @@ describe('WebHttpServer security & RPC', () => {
       mode: 'tailscale',
       initialized: true,
       authenticated: true,
+      agentAvailable: false,
+      risuAvailable: false,
       tailscaleUser: 'OWNER@example.com',
     });
     const rpcOk = await fetch(`${baseUrl}/api/rpc/app:version`, {
@@ -350,6 +352,8 @@ describe('WebHttpServer security & RPC', () => {
       mode: 'proxy',
       initialized: true,
       authenticated: true,
+      agentAvailable: false,
+      risuAvailable: false,
       proxyUser: 'ADMIN@example.com',
     });
     const okRpc = await fetch(`${baseUrl}/api/rpc/app:version`, {

@@ -99,7 +99,8 @@ export function SettingsModal() {
   const pwaStandalone = usePwaState((state) => state.standalone);
 
   const tabs = ALL_TABS.filter((item) => {
-    if (item.id === 'mcp' || item.id === 'agent') return caps.mcpAvailable;
+    if (item.id === 'mcp') return caps.mcpAvailable;
+    if (item.id === 'agent') return caps.agentAvailable;
     if (item.id === 'docker') return caps.dockerAvailable;
     if (item.id === 'security') return caps.hasAuth;
     return true;

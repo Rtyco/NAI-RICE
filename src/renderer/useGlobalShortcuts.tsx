@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { openCommandPalette, toggleCommandPalette } from './components/commandPaletteStore';
 import { openDialog } from './components/dialogStack';
 import { NewProjectDialog } from './components/Sidebar';
-import { appApi, appCapabilities } from './desktop';
+import { appApi, appCapabilities, studioMode } from './desktop';
 import { importFromPicker } from './importers';
 import { groupFromShortcut } from './components/listFolders';
 import { FREE_PROJECT_ID } from '../core/model/defaults';
@@ -147,9 +147,9 @@ export function useGlobalShortcuts(): void {
       if (ctrl && key === 'Tab') action = () => cycleProject(event.shiftKey ? -1 : 1);
       // 포토샵·Lightroom처럼 입력 칸 밖의 Tab은 패널을 한 번에 숨긴다.
       if (plain && key === 'Tab' && !typing) action = toggleFocusMode;
-      if (ctrl && event.shiftKey && key.toLowerCase() === 'm' && appCapabilities().mcpAvailable)
+      if (ctrl && event.shiftKey && key.toLowerCase() === 'm' && studioMode())
         action = () => void toggleMcpWorkspaceMode();
-      if (ctrl && event.shiftKey && key.toLowerCase() === 'a' && appCapabilities().mcpAvailable)
+      if (ctrl && event.shiftKey && key.toLowerCase() === 'a' && appCapabilities().agentAvailable)
         action = toggleAgentDrawer;
       if (ctrl && !event.shiftKey && key.toLowerCase() === 'n')
         action = () => void openDialog((close) => <NewProjectDialog close={close} />);

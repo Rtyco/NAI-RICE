@@ -9,7 +9,7 @@ import {
   type McpToolInfo,
 } from '../core/ai/types';
 import { mcpEndpointUrl } from '../core/ai/mcpConfig';
-import { mcpApi, queueApi } from './desktop';
+import { appCapabilities, studioMode, mcpApi, queueApi } from './desktop';
 import { setWorkspaceMode, useLayout } from './layout';
 import { confirmMcpRiskWarning } from './mcpWarning';
 import {
@@ -214,8 +214,18 @@ export function selectMcpClient(client: McpClientKind): void {
 }
 
 export async function enterMcpMode(): Promise<boolean> {
+  const caps = appCapabilities();
+  if (!studioMode(caps)) return false;
   if (useLayout.getState().workspaceMode === 'mcp') return true;
-  if (!(await confirmMcpRiskWarning())) return false;
+  if (caps.mcpAvailable && !(await confirmMcpRiskWarning())) return false;
+  if (!caps.mcpAvailable) {
+    const current = get().activeTab;
+    if (!(
+      (current === 'agent' && caps.agentAvailable) ||
+      (current === 'risu' && caps.risuAvailable)
+    ))
+      setMcpTab(caps.risuAvailable ? 'risu' : 'agent');
+  }
   setWorkspaceMode('mcp');
   return true;
 }

@@ -3,6 +3,7 @@ import type { AgentContextRefTargetKind, AgentTargetKind } from '../core/ai/type
 import { openDialog } from './components/dialogStack';
 import { FolderBriefDialog } from './components/FolderBriefDialog';
 import type { IconName } from './components/Icon';
+import { appCapabilities } from './desktop';
 import { setWorkspaceMode } from './layout';
 import { openMcpAgentSettings, setAiStudioSection } from './mcpStore';
 import { openLibrary, openProject, toast, useStore } from './store';
@@ -30,6 +31,7 @@ export function navigateToAgentTarget(target: {
     return true;
   }
   if (target.kind === 'risu') {
+    if (!appCapabilities().risuAvailable) return false;
     setWorkspaceMode('mcp');
     setAiStudioSection('risu');
     return true;

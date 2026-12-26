@@ -19,6 +19,8 @@ const DESKTOP_CAPABILITIES: AppCapabilities = {
   canOpenFolders: true,
   canMoveWorkspace: true,
   canControlWindow: true,
+  agentAvailable: true,
+  risuAvailable: true,
   mcpAvailable: true,
   dockerAvailable: true,
   hasAuth: false,

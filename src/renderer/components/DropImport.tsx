@@ -21,8 +21,8 @@ async function importDroppedFile(file: File): Promise<void> {
     return;
   }
   if (/\.charx$/i.test(name)) {
-    if (!appCapabilities().mcpAvailable) {
-      throw new Error('Risu 카드 편집은 데스크톱 앱에서 사용할 수 있습니다.');
+    if (!appCapabilities().risuAvailable) {
+      throw new Error('Risu 카드 편집을 사용할 수 없습니다.');
     }
     await openRisuCardFromFile(file);
     return;
@@ -53,7 +53,7 @@ async function importDroppedFile(file: File): Promise<void> {
   }
   const image = { name, dataUrl };
   const risuCard =
-    !data && appCapabilities().mcpAvailable && isRisuCardPng(bytes)
+    !data && appCapabilities().risuAvailable && isRisuCardPng(bytes)
       ? (() => {
           try {
             return parseRisuCardBytes(name, bytes);

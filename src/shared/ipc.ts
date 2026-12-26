@@ -477,6 +477,8 @@ export type AppCapabilities = {
   canOpenFolders: boolean;
   canMoveWorkspace: boolean;
   canControlWindow: boolean;
+  agentAvailable: boolean;
+  risuAvailable: boolean;
   mcpAvailable: boolean;
   dockerAvailable: boolean;
   hasAuth: boolean;
@@ -488,6 +490,8 @@ export const DESKTOP_CAPABILITIES: AppCapabilities = {
   canOpenFolders: true,
   canMoveWorkspace: true,
   canControlWindow: true,
+  agentAvailable: true,
+  risuAvailable: true,
   mcpAvailable: true,
   dockerAvailable: true,
   hasAuth: false,

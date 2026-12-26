@@ -202,7 +202,7 @@ function Welcome() {
 function AppShell({ children }: { children: ReactNode }) {
   const sidebar = useLayout(sidebarStageOf);
   const widthClass = useLayout((state) => state.widthClass);
-  const agentOpen = useLayout(agentDrawerOpenOf) && appCapabilities().mcpAvailable;
+  const agentOpen = useLayout(agentDrawerOpenOf) && appCapabilities().agentAvailable;
   const peek = useLayout((state) => state.peek);
   const peekPart = useLayout((state) => state.peekPart);
   return (
@@ -220,8 +220,8 @@ function SidebarResizer() {
 }
 
 function AgentDrawerHost({ hasLibrary }: { hasLibrary: boolean }) {
-  const open = useLayout(agentDrawerOpenOf) && appCapabilities().mcpAvailable;
-  if (!hasLibrary || !appCapabilities().mcpAvailable) return null;
+  const open = useLayout(agentDrawerOpenOf) && appCapabilities().agentAvailable;
+  if (!hasLibrary || !appCapabilities().agentAvailable) return null;
   return (
     <>
       {open && <PanelResizer panel="ai-agent" />}
@@ -273,15 +273,14 @@ export default function App() {
 
   useEffect(() => subscribeToMain(), []);
   useEffect(() => (appCapabilities().mcpAvailable ? subscribeMcp() : undefined), []);
-  useEffect(() => (appCapabilities().mcpAvailable ? subscribeAgent() : undefined), []);
-  useEffect(() => (appCapabilities().mcpAvailable ? subscribeRisu() : undefined), []);
+  useEffect(() => (appCapabilities().agentAvailable ? subscribeAgent() : undefined), []);
+  useEffect(() => (appCapabilities().risuAvailable ? subscribeRisu() : undefined), []);
   useEffect(() => {
     void initialize().then(() => {
-      if (appCapabilities().mcpAvailable) {
-        void initializeMcp();
-        void initializeAgent();
-        void initializeRisu();
-      }
+      const caps = appCapabilities();
+      if (caps.mcpAvailable) void initializeMcp();
+      if (caps.agentAvailable) void initializeAgent();
+      if (caps.risuAvailable) void initializeRisu();
     });
   }, []);
   useGlobalShortcuts();

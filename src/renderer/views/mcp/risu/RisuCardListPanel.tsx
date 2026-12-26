@@ -308,16 +308,18 @@ export function RisuCardListPanel({
         rename={(name) => void renameRisuCard(card.id, name)}
         remove={() => onDeleteCards([card])}
         menu={{
-          extraTop: [
-            {
-              label: '에이전트에 첨부',
-              accessKey: 'A',
-              onSelect: () =>
-                void selectRisuCard(card.id).then((ok) => {
-                  if (ok) void attachOpenRisuCardToAgent();
-                }),
-            },
-          ],
+          extraTop: appCapabilities().agentAvailable
+            ? [
+                {
+                  label: '에이전트에 첨부',
+                  accessKey: 'A',
+                  onSelect: () =>
+                    void selectRisuCard(card.id).then((ok) => {
+                      if (ok) void attachOpenRisuCardToAgent();
+                    }),
+                },
+              ]
+            : [],
           duplicate: () => void duplicateRisuCard(card.id),
           exports: [
             {

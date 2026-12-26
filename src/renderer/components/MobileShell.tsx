@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { appCapabilities } from '../desktop';
+import { appCapabilities, studioMode } from '../desktop';
 import {
   cycleLibraryList,
   cycleMcpTools,
@@ -56,6 +56,7 @@ export function MobileShell() {
   if (!isPhone) return null;
 
   const caps = appCapabilities();
+  const studio = studioMode(caps);
   const { active, current, failed, status, finished } = summarizeQueue(queue);
   const isNormal = workspaceMode === 'normal';
   const showPromptAndHistory = isNormal && (view.kind === 'project' || view.kind === 'free');
@@ -364,14 +365,14 @@ export function MobileShell() {
           <span>라이브러리</span>
         </button>
 
-        {caps.mcpAvailable && (
+        {studio && (
           <button
             type="button"
             className={workspaceMode === 'mcp' ? 'active' : ''}
             onClick={openMcpTab}
           >
-            <Icon name="mcp" size={18} />
-            <span>AI · MCP</span>
+            <Icon name={studio.icon} size={18} />
+            <span>{studio.label}</span>
           </button>
         )}
 

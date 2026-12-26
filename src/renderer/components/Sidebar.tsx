@@ -324,7 +324,7 @@ export function Sidebar() {
     const picked = !collapsed && selection.isSelected(project.id);
     const busy = active.get(project.id);
     const avatar = avatars[project.id];
-    const isMcp = workspaceMode === 'mcp';
+    const isMcp = workspaceMode === 'mcp' && appCapabilities().mcpAvailable;
     const touched = isMcp && Boolean(mcpTouched[project.id]);
     return (
       <ListRow
@@ -381,7 +381,10 @@ export function Sidebar() {
         onPick={(event) => selection.clickItem(event, project.id)}
         open={() => {
           if (isMcp) toggleMcpProjectFilter(project.id);
-          else openProject(project.id);
+          else {
+            setWorkspaceMode('normal');
+            openProject(project.id);
+          }
           if (useLayout.getState().peek === 'left') setPeek();
         }}
         rename={(name) => updateProject(project.id, (current) => ({ ...current, name }))}

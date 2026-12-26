@@ -376,7 +376,18 @@ export class WebHttpServer {
     const { auth, library, exporter, tokenizers, transfers } = this.options.services;
 
     if (pathname === '/api/auth/status' && method === 'GET') {
-      sendJson(res, 200, auth.status(req.headers.cookie, this.resolveExternalUser(req)));
+      const status = auth.status(req.headers.cookie, this.resolveExternalUser(req));
+      sendJson(
+        res,
+        200,
+        status.authenticated
+          ? {
+              ...status,
+              agentAvailable: Object.hasOwn(this.rpcHandlers, 'agent:state'),
+              risuAvailable: Object.hasOwn(this.rpcHandlers, 'risu:list-cards'),
+            }
+          : status,
+      );
       return;
     }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isActive } from '../../core/jobs/JobLifecycle';
 import { resolveProject } from '../../core/model/defaults';
-import { appCapabilities, libraryApi } from '../desktop';
+import { appCapabilities, libraryApi, studioMode } from '../desktop';
 import { openFind } from '../find';
 import { clearProjectResults } from '../generationOps';
 import { importFromPicker } from '../importers';
@@ -86,6 +86,7 @@ function CommandPalette() {
 
   const items = useMemo<CommandItem[]>(() => {
     const caps = appCapabilities();
+    const studio = studioMode(caps);
     const list: CommandItem[] = [
       {
         id: 'new-project',
@@ -96,7 +97,7 @@ function CommandPalette() {
         icon: 'plus',
         run: () => void openDialog((close) => <NewProjectDialog close={close} />),
       },
-      ...(caps.mcpAvailable
+      ...(caps.agentAvailable
         ? ([
             {
               id: 'toggle-agent-drawer',
@@ -115,18 +116,22 @@ function CommandPalette() {
               icon: 'settings',
               run: () => setSettingsOpen(true, 'agent'),
             },
-            ...(caps.dockerAvailable
-              ? ([
-                  {
-                    id: 'open-docker-settings',
-                    group: '화면',
-                    label: '모바일 · Docker 설정 열기',
-                    keywords: 'docker tailscale mobile web server 원격 모바일 도커',
-                    icon: 'mobile',
-                    run: () => setSettingsOpen(true, 'docker'),
-                  },
-                ] satisfies CommandItem[])
-              : []),
+          ] satisfies CommandItem[])
+        : []),
+      ...(caps.dockerAvailable
+        ? ([
+            {
+              id: 'open-docker-settings',
+              group: '화면',
+              label: '모바일 · Docker 설정 열기',
+              keywords: 'docker tailscale mobile web server 원격 모바일 도커',
+              icon: 'mobile',
+              run: () => setSettingsOpen(true, 'docker'),
+            },
+          ] satisfies CommandItem[])
+        : []),
+      ...(caps.risuAvailable
+        ? ([
             {
               id: 'open-risu-card-tab',
               group: 'AI',
@@ -135,16 +140,28 @@ function CommandPalette() {
               icon: 'card',
               run: openRisuCardTab,
             },
+          ] satisfies CommandItem[])
+        : []),
+      ...(studio
+        ? ([
             {
               id: 'toggle-workspace-mode',
               group: '화면',
-              label: workspaceMode === 'mcp' ? '일반 모드로 전환' : 'AI · MCP 모드로 전환',
-              detail: mcpRunning ? 'MCP 서버 실행 중' : 'MCP 서버 중지됨',
+              label: workspaceMode === 'mcp' ? '일반 모드로 전환' : `${studio.label} 모드로 전환`,
+              detail: !caps.mcpAvailable
+                ? undefined
+                : mcpRunning
+                  ? 'MCP 서버 실행 중'
+                  : 'MCP 서버 중지됨',
               shortcut: 'Ctrl+Shift+M',
               keywords: 'ai mcp normal workspace mode 전환',
-              icon: 'mcp',
+              icon: studio.icon,
               run: () => void toggleMcpWorkspaceMode(),
             },
+          ] satisfies CommandItem[])
+        : []),
+      ...(caps.mcpAvailable
+        ? ([
             {
               id: 'mcp-server-toggle',
               group: 'MCP',
@@ -315,14 +332,18 @@ function CommandPalette() {
         icon: 'account',
         run: () => setSettingsOpen(true, 'account'),
       },
-      {
-        id: 'settings-mcp',
-        group: '설정',
-        label: 'MCP 서버 설정',
-        keywords: 'mcp port token safety ai agent',
-        icon: 'mcp',
-        run: () => setSettingsOpen(true, 'mcp'),
-      },
+      ...(caps.mcpAvailable
+        ? ([
+            {
+              id: 'settings-mcp',
+              group: '설정',
+              label: 'MCP 서버 설정',
+              keywords: 'mcp port token safety ai agent',
+              icon: 'mcp',
+              run: () => setSettingsOpen(true, 'mcp'),
+            },
+          ] satisfies CommandItem[])
+        : []),
       {
         id: 'settings-appearance',
         group: '설정',

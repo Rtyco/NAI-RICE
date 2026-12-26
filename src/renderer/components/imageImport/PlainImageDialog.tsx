@@ -3,7 +3,7 @@ import { createReference } from '../../../core/model/defaults';
 import { patchItem } from '../../../core/model/mutations';
 import { useAgentStore } from '../../agentStore';
 import { addAidFromImage, type AidSection } from '../../aidImport';
-import { risuApi } from '../../desktop';
+import { risuApi, appCapabilities } from '../../desktop';
 import { setAgentDrawerOpen } from '../../layout';
 import { openRisuCardTab, useRisuStore } from '../../risuStore';
 import { confirmRisuCardAiWarning, confirmRisuWorkspaceOpen } from '../../risuWarning';
@@ -93,7 +93,7 @@ export function PlainImageDialog({
               Risu 카드 탭에서 편집
             </button>
           )}
-          {risuCard && (
+          {risuCard && appCapabilities().agentAvailable && (
             <button
               className={rawBytes ? '' : 'accent'}
               onClick={() =>

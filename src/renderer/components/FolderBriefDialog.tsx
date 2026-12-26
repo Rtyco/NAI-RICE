@@ -1,3 +1,4 @@
+import { appCapabilities } from '../desktop';
 import { useState } from 'react';
 import type { FolderBrief, RisuSheetDraft } from '../../core/domain/types';
 import { setFolderBrief } from '../../core/model/folders';
@@ -89,9 +90,11 @@ export function FolderBriefDialog({
               비우기
             </button>
           )}
-          <button type="button" className="with-icon" onClick={buildRisuCard}>
-            <Icon name="card" size={13} /> Risu 카드 만들기
-          </button>
+          {appCapabilities().risuAvailable && (
+            <button type="button" className="with-icon" onClick={buildRisuCard}>
+              <Icon name="card" size={13} /> Risu 카드 만들기
+            </button>
+          )}
           <div className="header-spacer" />
           <button type="button" onClick={close}>
             취소

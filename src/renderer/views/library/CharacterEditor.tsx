@@ -1,3 +1,4 @@
+import { appCapabilities } from '../../desktop';
 import { useState } from 'react';
 import type { Character, CharacterProfile } from '../../../core/domain/types';
 import { createProject } from '../../../core/model/defaults';
@@ -186,14 +187,16 @@ export function CharacterEditor({ character }: { character: Character }) {
             {hasProfile && profile.sourceCardName && (
               <span className="pill">{profile.sourceCardName}</span>
             )}
-            <button
-              type="button"
-              className="with-icon"
-              title="Risu 카드 만들기"
-              onClick={() => void createRisuCardFromCharacter(character, folderBrief)}
-            >
-              <Icon name="card" size={13} /> Risu 카드
-            </button>
+            {appCapabilities().risuAvailable && (
+              <button
+                type="button"
+                className="with-icon"
+                title="Risu 카드 만들기"
+                onClick={() => void createRisuCardFromCharacter(character, folderBrief)}
+              >
+                <Icon name="card" size={13} /> Risu 카드
+              </button>
+            )}
             <button type="button" onClick={createProjectFromSheet}>
               이 구성으로 새 작업
             </button>
