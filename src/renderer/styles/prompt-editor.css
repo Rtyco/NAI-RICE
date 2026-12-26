@@ -848,8 +848,8 @@ textarea.syntax-input::selection {
 .tag-suggest {
   position: fixed;
   z-index: 100;
-  min-width: 260px;
-  max-width: 440px;
+  min-width: min(260px, calc(100vw - 16px));
+  max-width: min(440px, calc(100vw - 16px));
   max-height: 300px;
   overflow-y: auto;
   padding: 4px;

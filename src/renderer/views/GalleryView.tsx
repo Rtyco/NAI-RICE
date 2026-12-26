@@ -587,9 +587,10 @@ export function GalleryView({
             className="with-icon"
             disabled={!withResults}
             title="이미지 내보내기 (Ctrl+E)"
+            aria-label="이미지 내보내기"
             onClick={openExport}
           >
-            <Icon name="export" size={14} /> 내보내기
+            <Icon name="export" size={14} /> <span className="toolbar-label">내보내기</span>
           </button>
           <span className="zone-divider" />
           <span className="segmented" role="group" aria-label="카드 이미지 비율">

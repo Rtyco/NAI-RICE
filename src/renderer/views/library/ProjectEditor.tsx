@@ -113,7 +113,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       )}
 
       <Card title="생성 방식">
-        <div className="segmented" role="group" aria-label="생성 방식">
+        <div className="segmented project-mode-segmented" role="group" aria-label="생성 방식">
           {MODES.map((item) => (
             <button
               key={item.value}

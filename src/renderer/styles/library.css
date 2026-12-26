@@ -450,6 +450,9 @@
 }
 
 /* ── 작업 편집기 ──────────────────────────────── */
+.project-mode-segmented {
+  width: fit-content;
+}
 .project-editor-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

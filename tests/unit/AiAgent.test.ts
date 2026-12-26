@@ -1807,11 +1807,15 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     const charObj = currentLib.characters.find((c) => c.id === charId)!;
     const directChar = buildRisuDraftFromCharacter(charObj, currentLib.folderBriefs?.['아카데미']);
     expect(directChar.fields.creator).toBe('amagi');
+    expect(directChar.fields.description).toContain('엄격하지만 다정함');
+    expect(directChar.fields.personality).toBe('');
+    expect(directChar.fields.scenario).toBe('');
     const directFolder = buildRisuDraftFromFolder(
       '아카데미',
       currentLib.folderBriefs?.['아카데미'],
       [charObj],
     );
+    expect(directFolder.fields.scenario).toBe('');
     expect(directFolder.loreEntries.some((e) => e.name === '유나')).toBe(true);
 
     const syncedProfile = mergeRisuCardIntoProfile(openSingle, charObj.profile);

@@ -117,30 +117,11 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
       <label className="field">
         <span>설명 · 외형</span>
         <textarea
-          rows={7}
+          rows={9}
           value={fields.description}
           onChange={(event) => patch({ description: event.target.value })}
         />
       </label>
-
-      <div className="two-column-fields">
-        <label className="field">
-          <span>성격</span>
-          <textarea
-            rows={4}
-            value={fields.personality}
-            onChange={(event) => patch({ personality: event.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>배경 · 시나리오</span>
-          <textarea
-            rows={4}
-            value={fields.scenario}
-            onChange={(event) => patch({ scenario: event.target.value })}
-          />
-        </label>
-      </div>
 
       <label className="field">
         <span>첫 대사</span>

@@ -16,12 +16,24 @@
     gap: 6px;
     padding: 0 8px;
   }
+  .library-editor-head .project-name-input {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    margin-left: -4px;
+  }
   .library-editor-body {
     padding: 10px 12px 28px;
   }
   .library-editor > .used-by,
   .library-editor > .hint {
     padding: 8px 12px 0;
+  }
+  .project-mode-segmented {
+    width: 100%;
+  }
+  .project-mode-segmented button {
+    flex: 1;
   }
   .card-head {
     gap: 8px;
@@ -30,30 +42,130 @@
   .card-body {
     padding: 10px 12px;
   }
+  .card-head .scene-search {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .emotion-row .emotion-name-input,
+  .piece-row-head .emotion-name-input {
+    flex: 1 1 110px;
+    width: auto;
+    min-width: 0;
+  }
+  .panel-heading-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .panel-heading-actions select {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 0;
+  }
+  .emotion-extra-prompt {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .emotion-extra-prompt > span {
+    padding-top: 0;
+  }
   /* 머리줄에 접은 칩을 줄이지 않고 가로로 밀어 본다. 남는 폭은 빈 칸 몫이라 칩 폭까지만 넓힌다. */
   .project-header .chain-bar.compact {
     overflow-x: auto;
     scrollbar-width: none;
+    padding-right: 2px;
+  }
+  .project-header .chain-bar.compact::-webkit-scrollbar {
+    display: none;
   }
   .project-header .chain-bar.compact .chain-chip {
     max-width: none;
   }
+  .project-header .chain-bar.compact .top-bar-toggle {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+  .gallery-view {
+    padding: 0 10px 20px;
+    scroll-padding-top: 12px;
+  }
+  /* 휴대폰에서는 고정 해제 + 2줄(검색·필터 / 선택·진행률·보기)로 압축하고 고아 구분선을 숨긴다. */
+  .gallery-toolbar {
+    position: static;
+    margin: 0 -10px 8px;
+    padding: 8px 10px;
+    gap: 6px;
+    row-gap: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .gallery-toolbar .toolbar-zone {
+    padding: 0;
+    min-height: 30px;
+    gap: 5px;
+  }
+  .gallery-toolbar .toolbar-zone > button {
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+  .gallery-toolbar .toolbar-zone.active {
+    flex-basis: 100%;
+    order: -2;
+    padding: 6px 8px;
+  }
+  .gallery-toolbar .scene-search-zone {
+    order: -1;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .gallery-toolbar .scene-search {
+    min-width: 0;
+  }
+  .gallery-toolbar .gallery-progress {
+    padding: 0 2px;
+    font-size: 11.5px;
+  }
+  .gallery-toolbar .view-zone::before,
+  .gallery-toolbar .zone-divider {
+    display: none;
+  }
+  .gallery-toolbar .view-zone .segmented button {
+    padding: 4px 6px;
+  }
   .emotion-grid {
     --gallery-columns: 2 !important;
+    --card-footer-height: 36px;
+  }
+  .emotion-card footer {
+    padding: 4px 6px 4px 8px;
+    gap: 5px;
   }
   .gallery-columns {
     display: none;
   }
   .modal,
   .modal.wide,
+  .modal.wide:has(.settings-layout),
   .modal.large {
     width: 100vw;
+    max-width: 100vw;
     max-height: calc(100dvh - var(--titlebar-height) - env(safe-area-inset-top));
     margin-top: calc(var(--titlebar-height) + env(safe-area-inset-top));
+    border: none;
+    border-top: 1px solid var(--line-strong);
     border-radius: 0;
   }
+  .modal.wide:has(.settings-layout),
   .modal.large {
     height: calc(100dvh - var(--titlebar-height) - env(safe-area-inset-top));
+  }
+  .modal.wide:has(.settings-layout) > .modal-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+    overflow: hidden;
   }
   .toast-stack,
   .toast-stack.beside-panel,
@@ -79,12 +191,45 @@
     display: none;
   }
   .app-shell.width-phone > .queue-bar .queue-summary {
-    padding: 6px 10px;
+    padding: 6px 8px;
     justify-content: flex-end;
   }
   .app-shell.width-phone > .queue-bar .bottom-slot {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 5px;
+  }
+  .app-shell.width-phone > .queue-bar .bottom-slot::before {
+    display: none;
+  }
+  .app-shell.width-phone > .queue-bar .bottom-slot .slot-icon-button {
+    padding: 4px 6px;
+  }
+  .app-shell.width-phone > .queue-bar .bottom-slot .slot-invert-button {
+    padding: 4px 7px;
+    font-size: 11.5px;
+  }
+  .app-shell.width-phone > .queue-bar .bottom-slot .generate-button {
+    margin-left: auto;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .queue-item {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 4px 8px;
+    padding: 8px 6px;
+  }
+  .queue-grip,
+  .queue-grip-spacer {
+    display: none;
+  }
+  .queue-item-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .queue-item p {
+    grid-column: 1 / -1;
   }
   .app-shell.width-phone.peek-left.sidebar-hidden > .sidebar,
   .app-shell.width-phone.peek-left .prompt-panel.stage-hidden,
@@ -112,6 +257,9 @@
   .tag-row,
   .account-cards,
   .tag-line,
+  .token-row,
+  .delay-row,
+  .chain-form,
   .docker-mode-group,
   .docker-mode-group.two,
   .focus-level-grid,
@@ -120,6 +268,105 @@
   .scene-set-options,
   .image-import {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .delay-row {
+    gap: 6px;
+  }
+  .account-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .storage-line {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .storage-line .button-row {
+    margin-bottom: 0;
+  }
+  .path-row {
+    flex-wrap: wrap;
+  }
+  .update-result {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tag-preview p {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .import-name-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .import-name-field .hint {
+    grid-column: auto;
+  }
+  .json-import-row {
+    flex-wrap: wrap;
+  }
+  .json-import-row select {
+    width: 100%;
+    max-width: 100%;
+  }
+  .export-processing-toggles .toggle-field {
+    white-space: normal;
+  }
+  .export-meta-state {
+    margin-left: 0;
+    white-space: normal;
+  }
+  .export-pick-search {
+    margin-left: 0;
+    width: 100%;
+  }
+  .export-pick-search input {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+  }
+  .export-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .detail-nav {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .detail-nav > button {
+    min-width: 0;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 5px 7px;
+    font-size: 12px;
+  }
+  .scene-picker .menu-popup {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: calc(var(--titlebar-height) + var(--view-head-height) + 8px + env(safe-area-inset-top));
+    z-index: 70;
+    width: auto;
+    max-width: none;
+    margin-left: 0;
+  }
+  .combo-filter-bar,
+  .result-grid-bar,
+  .ab-toolbar {
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px 8px;
+    gap: 6px;
+  }
+  .combo-filter-bar::-webkit-scrollbar,
+  .result-grid-bar::-webkit-scrollbar,
+  .ab-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .ab-badge-left .ab-badge,
+  .ab-badge-right .ab-badge {
+    max-width: calc(50vw - 18px);
   }
   .mood-table-row,
   .scene-set .mood-table-row {
@@ -146,17 +393,32 @@
   }
   /* 설정 탭은 위쪽 가로 한 줄로 */
   .settings-layout {
+    flex: 1;
+    min-height: 0;
+    height: auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    height: calc(100dvh - var(--titlebar-height) - 104px - env(safe-area-inset-top));
+    gap: 10px;
   }
   .settings-tabs {
     flex-direction: row;
+    gap: 4px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
     overflow-x: auto;
     scrollbar-width: none;
+    scroll-padding-inline: 12px;
+  }
+  .settings-tabs::-webkit-scrollbar {
+    display: none;
   }
   .settings-tabs button {
     flex: none;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .settings-body {
+    padding-right: 0;
   }
   .shortcut-list > div,
   .credit-list > div {
@@ -179,6 +441,30 @@
   }
 }
 
+@media (max-width: 479px) {
+  .gallery-toolbar .view-zone .toolbar-label {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .mobile-thumb-dock {
+    gap: 4px;
+    padding: 5px 6px;
+  }
+  .mobile-dock-btn {
+    height: 34px;
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .mobile-dock-slot .palette-button {
+    height: 34px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
 /* 마우스를 올려야 보이던 버튼은 터치에서 늘 보인다. */
 @media (hover: none) {
   .chain-chip-edit,
@@ -198,26 +484,57 @@
     display: inline-flex;
     align-items: center;
   }
+  /* 푸터(씬 이름)를 가리지 않게 썸네일 우측 상단에 가로로 두고 대표 별은 좌측 하단으로 옮긴다. */
   .card-actions {
-    top: auto;
-    bottom: 6px;
+    top: 6px;
     right: 6px;
     flex-direction: row;
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
   }
+  .emotion-card .card-favorite {
+    top: auto;
+    right: auto;
+    bottom: 6px;
+    left: 6px;
+  }
+  .zoom-toolbar {
+    opacity: 0.9;
+  }
 }
 @media (pointer: coarse) {
-  .icon-button {
-    min-width: 36px;
-    min-height: 36px;
-  }
-  button {
-    min-height: 36px;
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
   }
   .titlebar-action,
-  .titlebar-toggle {
+  .titlebar-toggle,
+  .titlebar-command {
+    min-width: 34px;
+    min-height: 32px;
+    height: 32px;
+  }
+  /* 주요 동작·목록·모달·메뉴 버튼은 터치 최소 높이를 보장하되, 칩·팔레트·결과 바·스테퍼 등 정밀 컨트롤은 본래 크기를 지킨다. */
+  .modal > footer button,
+  .button-row > button,
+  .menu-popup > button,
+  .checklist-pick,
+  .settings-tabs button,
+  .library-list-head > button,
+  .library-item-main,
+  .project-item,
+  .library-nav button,
+  .command-item,
+  .generate-button,
+  .auth-submit,
+  .stage-tabs button {
+    min-height: 36px;
+  }
+  .project-header > .icon-button,
+  .library-editor-head > .icon-button,
+  .modal > header > .icon-button,
+  .mobile-sheet-head > .icon-button {
     min-width: 34px;
     min-height: 34px;
   }

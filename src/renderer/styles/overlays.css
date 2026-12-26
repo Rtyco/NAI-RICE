@@ -7,7 +7,8 @@
   z-index: 40;
   top: calc(100% + 4px);
   right: 0;
-  min-width: 220px;
+  min-width: min(220px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
   display: flex;
   flex-direction: column;
   padding: 4px;
@@ -616,8 +617,8 @@
   -webkit-app-region: no-drag;
 }
 .command-palette {
-  width: clamp(360px, 42vw, 600px);
-  max-width: calc(100vw - 32px);
+  width: clamp(min(360px, calc(100vw - 24px)), 42vw, 600px);
+  max-width: calc(100vw - 24px);
   max-height: min(64vh, 480px);
   display: flex;
   flex-direction: column;

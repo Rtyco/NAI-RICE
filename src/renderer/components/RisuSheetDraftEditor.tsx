@@ -90,16 +90,6 @@ export function RisuSheetDraftEditor({
           </div>
 
           <label className="field">
-            <span>시나리오 · 상황</span>
-            <textarea
-              rows={2}
-              value={current.scenario ?? ''}
-              placeholder="대화 시작 배경과 관계 설정"
-              onChange={(event) => patch({ scenario: event.target.value })}
-            />
-          </label>
-
-          <label className="field">
             <span>첫 대사</span>
             <textarea
               rows={3}

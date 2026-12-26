@@ -27,7 +27,7 @@
 .emotion-chunk {
   --card-height: calc(
     ((100cqw - (var(--gallery-columns, 6) - 1) * 12px) / var(--gallery-columns, 6) - 2px) /
-      (var(--thumb-aspect, 832 / 1216)) + 34px
+      (var(--thumb-aspect, 832 / 1216)) + var(--card-footer-height, 32px) + 2px
   );
   --chunk-rows: round(up, var(--chunk-items) / var(--gallery-columns, 6), 1);
   display: grid;
@@ -170,7 +170,7 @@
 }
 .emotion-card footer {
   /* .emotion-chunk 높이 계산이 쓴다. 글꼴(Pretendard가 없으면 맑은 고딕)마다 높이가 다르다. */
-  height: 32px;
+  height: var(--card-footer-height, 32px);
   display: flex;
   align-items: center;
   gap: 6px;

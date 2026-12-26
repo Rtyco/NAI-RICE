@@ -71,6 +71,7 @@ export function buildRisuDraftFromCharacter(
   const descParts: string[] = [];
   if (profile?.summary) descParts.push(profile.summary);
   if (profile?.appearance) descParts.push(`## 외형 · 의상\n${profile.appearance}`);
+  if (profile?.personality) descParts.push(`## 성격 · 연출 톤\n${profile.personality}`);
   if (profile?.styleNotes) descParts.push(`## 연출 참고\n${profile.styleNotes}`);
   if (!descParts.length && character.promptSets[0]?.positive.trim()) {
     descParts.push(character.promptSets[0].positive.trim());
@@ -98,6 +99,7 @@ export function buildRisuDraftFromCharacter(
   ]);
 
   const tags = draft?.tags?.length ? draft.tags : (folderDraft?.tags ?? []);
+  // 현행 RisuAI는 personality/scenario 레거시 칸을 쓰지 않고 설명과 로어북으로 구성한다.
   return {
     name: character.name,
     fields: {
@@ -105,8 +107,8 @@ export function buildRisuDraftFromCharacter(
       creator: draft?.creator ?? folderDraft?.creator ?? '',
       tags: [...tags],
       description: descParts.join('\n\n'),
-      personality: profile?.personality ?? '',
-      scenario: draft?.scenario ?? folderDraft?.scenario ?? folderBrief?.summary ?? '',
+      personality: '',
+      scenario: '',
       firstMessage: draft?.firstMessage ?? folderDraft?.firstMessage ?? '',
       alternateGreetings: [...(draft?.alternateGreetings ?? [])],
       systemPrompt: draft?.systemPrompt ?? folderDraft?.systemPrompt ?? '',
@@ -169,7 +171,7 @@ export function buildRisuDraftFromFolder(
       tags: [...(draft?.tags ?? [])],
       description: descParts.join('\n\n'),
       personality: '',
-      scenario: draft?.scenario ?? brief?.summary ?? '',
+      scenario: '',
       firstMessage: draft?.firstMessage ?? '',
       alternateGreetings: [...(draft?.alternateGreetings ?? [])],
       systemPrompt: draft?.systemPrompt ?? '',

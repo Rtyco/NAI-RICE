@@ -446,7 +446,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             sourceCardName: { type: 'string' },
             risuDraft: {
               type: ['object', 'null'],
-              description: 'Risu 카드 초안(시나리오·첫 대사·태그·로어북)',
+              description: 'Risu 카드 초안(첫 대사·태그·로어북)',
               properties: {
                 creator: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } },
@@ -688,7 +688,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'update_open_risu_card',
     description:
-      '현재 「Risu 카드」 탭에 열려 있는 캐릭터 카드의 설명·성격·시나리오·첫 대사·태그 또는 로어북 항목을 수정·추가합니다. 원본의 Risu 확장 설정은 보존됩니다.',
+      '현재 「Risu 카드」 탭에 열려 있는 캐릭터 카드의 설명·첫 대사·태그 또는 로어북 항목을 수정·추가합니다. 현행 RisuAI 기준에 맞춰 성격·배경 설정은 설명(description)이나 로어북에 작성하며, 원본의 Risu 확장 설정은 보존됩니다.',
     inputSchema: {
       type: 'object',
       properties: {

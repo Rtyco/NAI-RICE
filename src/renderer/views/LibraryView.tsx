@@ -103,6 +103,7 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
   const selected = items.find((item) => item.id === itemId) ?? items[0];
   const info = sectionInfo(section);
   const [dragging, setDragging] = useState<string[]>([]);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const stage = useLayout(libraryListStageOf);
   const collapsed = usePanelCompact('library-list');
   const listTitle = stageTitle(`${info.label} 목록`, 'libraryListStage', stage, 'F7');
@@ -471,81 +472,151 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
                   )
                 }
               />
-              <div className="header-spacer" />
-              <AccountMeter />
-              <span className="zone-divider" />
-              {section === 'projects' && (
+              {isPhone ? (
                 <>
-                  <button
-                    className="accent with-icon"
-                    title="작업 화면 열기"
-                    onClick={() => openProject(selected.id)}
-                  >
-                    <Icon name="project" /> <span className="head-label">작업 열기</span>
-                  </button>
-                  {appCapabilities().canOpenFolders && (
+                  {section === 'projects' && (
+                    <button
+                      className="accent with-icon"
+                      title="작업 화면 열기"
+                      aria-label="작업 화면 열기"
+                      onClick={() => openProject(selected.id)}
+                    >
+                      <Icon name="project" />
+                    </button>
+                  )}
+                  <Menu
+                    label="⋯"
+                    items={[
+                      ...(section === 'projects'
+                        ? [
+                            ...(appCapabilities().canOpenFolders
+                              ? [
+                                  {
+                                    label: '폴더 열기',
+                                    onSelect: () => openProjectFolder(selected.id),
+                                  },
+                                ]
+                              : []),
+                            ...projectExportMenu(selected as Project),
+                            'divider' as const,
+                          ]
+                        : []),
+                      ...(section === 'references' && appCapabilities().canOpenFolders
+                        ? [
+                            {
+                              label: '폴더 열기',
+                              onSelect: () => openReferenceFolder(selected),
+                            },
+                            'divider' as const,
+                          ]
+                        : []),
+                      ...(section !== 'projects' && exportable(section)
+                        ? [
+                            {
+                              label: 'JSON 내보내기',
+                              onSelect: () => exportItem(section, selected),
+                            },
+                            'divider' as const,
+                          ]
+                        : []),
+                      ...(section === 'vibes'
+                        ? [
+                            {
+                              label: '바이브 파일로 내보내기',
+                              onSelect: () => exportVibeItems([selected.id]),
+                            },
+                            'divider' as const,
+                          ]
+                        : []),
+                      { label: '복제', onSelect: () => void duplicateItem(section, selected) },
+                      {
+                        label: '삭제',
+                        danger: true,
+                        onSelect: () => void deleteItem(section, selected),
+                      },
+                    ]}
+                  />
+                  {section === 'references' && <SidePanelToggle />}
+                </>
+              ) : (
+                <>
+                  <div className="header-spacer" />
+                  <AccountMeter />
+                  <span className="zone-divider" />
+                  {section === 'projects' && (
+                    <>
+                      <button
+                        className="accent with-icon"
+                        title="작업 화면 열기"
+                        onClick={() => openProject(selected.id)}
+                      >
+                        <Icon name="project" /> <span className="head-label">작업 열기</span>
+                      </button>
+                      {appCapabilities().canOpenFolders && (
+                        <button
+                          className="with-icon"
+                          title="폴더 열기"
+                          onClick={() => openProjectFolder(selected.id)}
+                        >
+                          <Icon name="folder" /> <span className="head-label">폴더 열기</span>
+                        </button>
+                      )}
+                      <Menu label="내보내기" items={projectExportMenu(selected as Project)} />
+                      <span className="zone-divider" />
+                    </>
+                  )}
+                  {section === 'references' && (
                     <button
                       className="with-icon"
                       title="폴더 열기"
-                      onClick={() => openProjectFolder(selected.id)}
+                      onClick={() => openReferenceFolder(selected)}
                     >
                       <Icon name="folder" /> <span className="head-label">폴더 열기</span>
                     </button>
                   )}
-                  <Menu label="내보내기" items={projectExportMenu(selected as Project)} />
-                  <span className="zone-divider" />
-                </>
-              )}
-              {section === 'references' && (
-                <button
-                  className="with-icon"
-                  title="폴더 열기"
-                  onClick={() => openReferenceFolder(selected)}
-                >
-                  <Icon name="folder" /> <span className="head-label">폴더 열기</span>
-                </button>
-              )}
-              {section !== 'projects' && exportable(section) && (
-                <>
+                  {section !== 'projects' && exportable(section) && (
+                    <>
+                      <button
+                        className="with-icon"
+                        title="JSON 내보내기"
+                        onClick={() => exportItem(section, selected)}
+                      >
+                        <Icon name="export" /> <span className="head-label">JSON 내보내기</span>
+                      </button>
+                      <span className="zone-divider" />
+                    </>
+                  )}
+                  {section === 'vibes' && (
+                    <>
+                      <button
+                        className="with-icon"
+                        title=".naiv4vibe로 내보내기"
+                        onClick={() => exportVibeItems([selected.id])}
+                      >
+                        <Icon name="export" />{' '}
+                        <span className="head-label">바이브 파일로 내보내기</span>
+                      </button>
+                      <span className="zone-divider" />
+                    </>
+                  )}
                   <button
                     className="with-icon"
-                    title="JSON 내보내기"
-                    onClick={() => exportItem(section, selected)}
+                    title="복제"
+                    onClick={() => void duplicateItem(section, selected)}
                   >
-                    <Icon name="export" /> <span className="head-label">JSON 내보내기</span>
+                    <Icon name="copy" /> <span className="head-label">복제</span>
                   </button>
                   <span className="zone-divider" />
-                </>
-              )}
-              {section === 'vibes' && (
-                <>
                   <button
-                    className="with-icon"
-                    title=".naiv4vibe로 내보내기"
-                    onClick={() => exportVibeItems([selected.id])}
+                    className="with-icon danger-quiet"
+                    title="삭제"
+                    onClick={() => void deleteItem(section, selected)}
                   >
-                    <Icon name="export" />{' '}
-                    <span className="head-label">바이브 파일로 내보내기</span>
+                    <Icon name="trash" /> <span className="head-label">삭제</span>
                   </button>
-                  <span className="zone-divider" />
+                  {section === 'references' && <SidePanelToggle />}
                 </>
               )}
-              <button
-                className="with-icon"
-                title="복제"
-                onClick={() => void duplicateItem(section, selected)}
-              >
-                <Icon name="copy" /> <span className="head-label">복제</span>
-              </button>
-              <span className="zone-divider" />
-              <button
-                className="with-icon danger-quiet"
-                title="삭제"
-                onClick={() => void deleteItem(section, selected)}
-              >
-                <Icon name="trash" /> <span className="head-label">삭제</span>
-              </button>
-              {section === 'references' && <SidePanelToggle />}
             </header>
             {section !== 'projects' && <UsedBy section={section} id={selected.id} />}
             <div className={`library-editor-body ${section === 'references' ? 'fill' : ''}`}>
