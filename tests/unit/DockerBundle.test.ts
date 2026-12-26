@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildRuntimeDepsLockfile,
   checkBundleSources,
+  clearEnvAuthKey,
   computeSourceFingerprint,
   copyDirNoMaps,
   DOCKER_REBUILD_BAT_NAME,
@@ -20,7 +22,9 @@ import {
   renderRuntimeDockerfile,
   renderRuntimePackageJson,
   sameDirectory,
+  validateCustomWorkspaceDir,
   validateHostname,
+  validateTailscaleExtraArgs,
 } from '../../electron/services/docker/DockerBundle';
 import { DockerService } from '../../electron/services/DockerService';
 
@@ -102,9 +106,14 @@ describe('DockerBundle helpers', () => {
   });
 
   it('keeps prod-deps layer version-less while runtime package.json tracks app version', () => {
-    const dockerfile = renderRuntimeDockerfile();
+    const dockerfile = renderRuntimeDockerfile(true);
     expect(dockerfile).toContain('COPY deps-package.json ./package.json');
+    expect(dockerfile).toContain('COPY deps-package-lock.json ./package-lock.json');
+    expect(dockerfile).toContain('npm ci --omit=dev --ignore-scripts');
     expect(dockerfile).toContain('COPY package.json ./');
+
+    const fallbackDockerfile = renderRuntimeDockerfile(false);
+    expect(fallbackDockerfile).toContain('npm install --omit=dev --ignore-scripts');
 
     const depsJson = JSON.parse(renderDepsPackageJson({ sharp: '^0.35.5' })) as Record<
       string,
@@ -116,6 +125,84 @@ describe('DockerBundle helpers', () => {
       renderRuntimePackageJson('1.2.1', { sharp: '^0.35.5' }),
     ) as Record<string, unknown>;
     expect(runtimeJson.version).toBe('1.2.1');
+  });
+
+  it('extracts a minimal lockfile v3 with SHA-512 integrity hashes for server runtime deps', async () => {
+    const repoRoot = path.resolve(__dirname, '../..');
+    const [pkgRaw, lockRaw] = await Promise.all([
+      fs.readFile(path.join(repoRoot, 'package.json'), 'utf8'),
+      fs.readFile(path.join(repoRoot, 'package-lock.json'), 'utf8'),
+    ]);
+    const { depsPackageJson, depsPackageLockJson } = buildRuntimeDepsLockfile(
+      JSON.parse(pkgRaw) as Parameters<typeof buildRuntimeDepsLockfile>[0],
+      JSON.parse(lockRaw) as Parameters<typeof buildRuntimeDepsLockfile>[1],
+    );
+    const depsPkg = JSON.parse(depsPackageJson) as { dependencies: Record<string, string> };
+    const depsLock = JSON.parse(depsPackageLockJson) as {
+      lockfileVersion: number;
+      packages: Record<string, { integrity?: string }>;
+    };
+    expect(depsLock.lockfileVersion).toBe(3);
+    expect(Object.keys(depsPkg.dependencies).sort()).toEqual(['fflate', 'sharp', 'zod']);
+    expect(depsLock.packages['node_modules/sharp']?.integrity).toMatch(/^sha512-/);
+    expect(depsLock.packages['node_modules/@img/sharp-linux-x64']?.integrity).toMatch(/^sha512-/);
+    expect(depsLock.packages['node_modules/electron']).toBeUndefined();
+  });
+
+  it('blocks dangerous Tailscale flags, shell metacharacters, and unsafe custom workspace paths', () => {
+    expect(validateTailscaleExtraArgs('--advertise-tags=tag:nai-rice --accept-dns=false')).toBe(
+      '--advertise-tags=tag:nai-rice --accept-dns=false',
+    );
+    expect(() => validateTailscaleExtraArgs('--ssh')).toThrow();
+    expect(() => validateTailscaleExtraArgs('--advertise-routes=192.168.0.0/24')).toThrow();
+    expect(() => validateTailscaleExtraArgs('--advertise-exit-node')).toThrow();
+    expect(() => validateTailscaleExtraArgs('--accept-routes')).toThrow();
+    expect(() => validateTailscaleExtraArgs('--advertise-tags=tag:a; rm -rf /')).toThrow();
+
+    const winOpts = {
+      platform: 'win32' as const,
+      homeDir: 'C:\\Users\\alice',
+      userData: 'C:\\Users\\alice\\AppData\\Roaming\\NAI RICE',
+    };
+    expect(() => validateCustomWorkspaceDir('C:\\', winOpts)).toThrow();
+    expect(() => validateCustomWorkspaceDir('C:\\Windows\\Temp', winOpts)).toThrow();
+    expect(() => validateCustomWorkspaceDir('C:\\Program Files\\App', winOpts)).toThrow();
+    expect(() => validateCustomWorkspaceDir('C:\\Users\\alice', winOpts)).toThrow();
+    expect(() =>
+      validateCustomWorkspaceDir('C:\\Users\\alice\\AppData\\Roaming', winOpts),
+    ).toThrow();
+    expect(() =>
+      validateCustomWorkspaceDir('C:\\Users\\alice\\AppData\\Roaming\\NAI RICE\\docker', winOpts),
+    ).toThrow();
+    expect(validateCustomWorkspaceDir('C:\\Users\\alice\\Documents\\NAI RICE', winOpts)).toBe(
+      'C:\\Users\\alice\\Documents\\NAI RICE',
+    );
+    expect(validateCustomWorkspaceDir('D:\\rice-data', winOpts)).toBe('D:\\rice-data');
+  });
+
+  it('clears TS_AUTHKEY from .env without disturbing other settings', () => {
+    const raw = formatEnvFile({
+      WORKSPACE_DIR: 'D:/rice',
+      STATE_DIR: './state',
+      TS_HOSTNAME: 'nai-rice',
+      TS_AUTHKEY: 'tskey-auth-k123456-secret',
+      NAI_RICE_AUTH_MODE: 'tailscale',
+      NAI_RICE_TAILSCALE_USER: 'me@example.com',
+      NAI_RICE_ALLOWED_USER: 'me@example.com',
+      NAI_RICE_PROXY_PORT: 38471,
+      NAI_RICE_PROXY_USER_HEADER: '',
+      TS_EXTRA_ARGS: '--advertise-tags=tag:app',
+    });
+    const first = clearEnvAuthKey(raw);
+    expect(first.cleared).toBe(true);
+    const parsed = parseEnvFile(first.next);
+    expect(parsed.TS_AUTHKEY).toBe('');
+    expect(parsed.TS_HOSTNAME).toBe('nai-rice');
+    expect(parsed.NAI_RICE_TAILSCALE_USER).toBe('me@example.com');
+    expect(parsed.TS_EXTRA_ARGS).toBe('--advertise-tags=tag:app');
+
+    const second = clearEnvAuthKey(first.next);
+    expect(second.cleared).toBe(false);
   });
 
   it('generates CRLF batch scripts with UTF-8 codepage and escaped percent signs', () => {
@@ -310,5 +397,44 @@ describe('DockerService staging & shortcuts', () => {
     await expect(service.openUrl('https://evil.example.com')).rejects.toThrow();
     await service.openUrl('https://my-rice.tail1234.ts.net');
     expect(openExternal).toHaveBeenCalledWith('https://my-rice.tail1234.ts.net');
+
+    // Rejects arbitrary customWorkspaceDir not chosen via the native pickWorkspaceDir dialog.
+    const unpickedDir = path.join(root, 'unpicked-workspace');
+    await fs.mkdir(unpickedDir, { recursive: true });
+    await expect(
+      service.saveConfig({
+        networkMode: 'tailscale',
+        workspaceMode: 'custom',
+        customWorkspaceDir: unpickedDir,
+        hostname: 'my-rice',
+        authMode: 'tailscale',
+      }),
+    ).rejects.toThrow(/폴더 찾기/);
+
+    // Once approved through native dialog, customWorkspaceDir is accepted.
+    const approvedDir = path.join(root, 'approved-workspace');
+    await fs.mkdir(approvedDir, { recursive: true });
+    const serviceWithPicker = new DockerService({
+      appDir,
+      userData,
+      appVersion: '1.2.1',
+      libraryRoot,
+      desktopDir,
+      dialog: {
+        showOpenDialog: vi.fn().mockResolvedValue({ canceled: false, filePaths: [approvedDir] }),
+      },
+      shell: { openExternal, openPath },
+    });
+    const picked = await serviceWithPicker.pickWorkspaceDir();
+    expect(picked).toBe(path.resolve(approvedDir));
+    const savedCustom = await serviceWithPicker.saveConfig({
+      networkMode: 'tailscale',
+      workspaceMode: 'custom',
+      customWorkspaceDir: picked!,
+      hostname: 'my-rice',
+      authMode: 'tailscale',
+    });
+    expect(savedCustom.config.workspaceMode).toBe('custom');
+    expect(sameDirectory(savedCustom.resolvedWorkspaceDir, approvedDir)).toBe(true);
   });
 });

@@ -564,8 +564,10 @@ export function DockerTab() {
                     value={authKey}
                     placeholder={
                       status?.config.hasAuthKey && !clearAuthKey
-                        ? '저장됨 (변경할 때만 입력)'
-                        : 'tskey-auth-...'
+                        ? '저장됨 (인증 완료 시 자동 삭제)'
+                        : status?.tailscaleState === 'running'
+                          ? '인증 완료 (키 자동 삭제됨)'
+                          : '1회용 키 권장 (tskey-auth-...)'
                     }
                     onChange={(event) => {
                       setAuthKey(event.target.value);

@@ -18,6 +18,7 @@ export type BundleMeta = {
   builtVersion?: string;
   builtFingerprint?: string;
   builtAt?: string;
+  tailscaleAuthenticated?: boolean;
   networkMode?: DockerNetworkMode;
   workspaceMode?: DockerWorkspaceMode;
   customWorkspaceDir?: string;
@@ -41,16 +42,59 @@ export const DOCKER_REBUILD_BAT_NAME = 'NAI-RICE-도커-업데이트-빌드.bat'
 
 const HOSTNAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
+const BLOCKED_TAILSCALE_FLAGS = new Set([
+  '--ssh',
+  '--advertise-routes',
+  '--advertise-exit-node',
+  '--accept-routes',
+  '--snat-subnet-routes',
+  '--netfilter-mode',
+  '--socket',
+  '--statedir',
+  '--state',
+  '--port',
+  '--tun',
+  '--config',
+]);
+
+const WINDOWS_FORBIDDEN_ROOT_CHILDREN = new Set([
+  'windows',
+  'program files',
+  'program files (x86)',
+  'programdata',
+]);
+
+const POSIX_FORBIDDEN_DIRS = new Set([
+  '/etc',
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/var',
+  '/proc',
+  '/sys',
+  '/dev',
+  '/root',
+  '/home',
+]);
+
+function normalizeComparePath(dirPath: string, platform = process.platform): string {
+  const resolved = path.resolve(dirPath).replace(/[\\/]+$/, '');
+  return platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function isSameOrDescendant(candidate: string, base: string, platform = process.platform): boolean {
+  const c = normalizeComparePath(candidate, platform);
+  const b = normalizeComparePath(base, platform);
+  const sep = platform === 'win32' ? '\\' : '/';
+  return c === b || c.startsWith(`${b}${sep}`);
+}
+
 export function normalizeDockerPath(filePath: string): string {
   return filePath.replace(/\\/g, '/');
 }
 
 export function sameDirectory(a: string, b: string, platform = process.platform): boolean {
-  const clean = (value: string) => {
-    const resolved = path.resolve(value).replace(/[\\/]+$/, '');
-    return platform === 'win32' ? resolved.toLowerCase() : resolved;
-  };
-  return clean(a) === clean(b);
+  return normalizeComparePath(a, platform) === normalizeComparePath(b, platform);
 }
 
 export function validateSingleLine(label: string, value: string): string {
@@ -58,6 +102,88 @@ export function validateSingleLine(label: string, value: string): string {
     throw new Error(`${label}에 줄바꿈 문자를 넣을 수 없습니다.`);
   }
   return value.trim();
+}
+
+export function validateTailscaleExtraArgs(value: string | undefined): string {
+  const cleaned = validateSingleLine('추가 옵션', value ?? '');
+  if (!cleaned) return '';
+  if (/[;|&`$()<>]/.test(cleaned)) {
+    throw new Error('추가 Tailscale 옵션에 셸 제어 문자를 넣을 수 없습니다.');
+  }
+  for (const token of cleaned.split(/\s+/)) {
+    const flagName = token.split('=')[0].toLowerCase();
+    if (BLOCKED_TAILSCALE_FLAGS.has(flagName)) {
+      throw new Error(`보안상 「${flagName}」 옵션은 사용할 수 없습니다.`);
+    }
+  }
+  return cleaned;
+}
+
+export function validateCustomWorkspaceDir(
+  raw: string,
+  options: {
+    homeDir?: string;
+    userData?: string;
+    platform?: NodeJS.Platform;
+  } = {},
+): string {
+  const platform = options.platform ?? process.platform;
+  const cleaned = validateSingleLine('작업 폴더 경로', raw);
+  if (!cleaned) {
+    throw new Error('직접 지정할 작업 폴더 경로를 선택하십시오.');
+  }
+  const pathImpl = platform === 'win32' ? path.win32 : path.posix;
+  if (!pathImpl.isAbsolute(cleaned)) {
+    throw new Error('작업 폴더는 절대 경로여야 합니다.');
+  }
+  const resolved = pathImpl.resolve(cleaned);
+  const parsed = pathImpl.parse(resolved);
+  const trimmedResolved = resolved.replace(/[\\/]+$/, '');
+  const trimmedRoot = parsed.root.replace(/[\\/]+$/, '');
+  if (!trimmedResolved || trimmedResolved.toLowerCase() === trimmedRoot.toLowerCase()) {
+    throw new Error('드라이브 또는 루트 폴더 전체는 마운트할 수 없습니다.');
+  }
+
+  if (platform === 'win32') {
+    const rel = resolved.slice(parsed.root.length);
+    const segments = rel.split(/[\\/]+/).filter(Boolean);
+    const first = segments[0]?.toLowerCase() ?? '';
+    if (WINDOWS_FORBIDDEN_ROOT_CHILDREN.has(first)) {
+      throw new Error('시스템 폴더는 Docker 작업 폴더로 지정할 수 없습니다.');
+    }
+    if (first === 'users' && segments.length <= 2) {
+      throw new Error('사용자 계정 홈 폴더 전체는 마운트할 수 없습니다. 하위 폴더를 선택하십시오.');
+    }
+  } else {
+    for (const forbidden of POSIX_FORBIDDEN_DIRS) {
+      if (trimmedResolved === forbidden || trimmedResolved.startsWith(`${forbidden}/`)) {
+        if (forbidden === '/home' && trimmedResolved.split('/').filter(Boolean).length >= 3) {
+          continue;
+        }
+        throw new Error('시스템 폴더 또는 홈 폴더 전체는 Docker 작업 폴더로 지정할 수 없습니다.');
+      }
+    }
+  }
+
+  if (options.homeDir) {
+    const homeResolved = pathImpl.resolve(options.homeDir);
+    if (isSameOrDescendant(homeResolved, resolved, platform)) {
+      throw new Error('사용자 홈 폴더 전체 또는 상위 폴더는 마운트할 수 없습니다.');
+    }
+  }
+
+  if (options.userData) {
+    const userDataResolved = pathImpl.resolve(options.userData);
+    // userData 자체, 상위(%APPDATA%), 하위(.env·볼트 포함) 마운트를 차단한다.
+    if (
+      isSameOrDescendant(resolved, userDataResolved, platform) ||
+      isSameOrDescendant(userDataResolved, resolved, platform)
+    ) {
+      throw new Error('앱 설정·보안 데이터 폴더(userData)는 직접 지정할 수 없습니다.');
+    }
+  }
+
+  return resolved;
 }
 
 export function validateHostname(value: string): string {
@@ -144,7 +270,7 @@ export function formatEnvFile(record: EnvRecord): string {
     ['NAI_RICE_ALLOWED_USER', validateSingleLine('허용 사용자', record.NAI_RICE_ALLOWED_USER)],
     ['NAI_RICE_PROXY_PORT', String(proxyPort)],
     ['NAI_RICE_PROXY_USER_HEADER', proxyHeader],
-    ['TS_EXTRA_ARGS', validateSingleLine('추가 옵션', record.TS_EXTRA_ARGS)],
+    ['TS_EXTRA_ARGS', validateTailscaleExtraArgs(record.TS_EXTRA_ARGS)],
   ];
   const lines = [
     '# NAI RICE 앱이 관리하는 Docker · Tailscale 환경 파일입니다.',
@@ -152,6 +278,19 @@ export function formatEnvFile(record: EnvRecord): string {
     '',
   ];
   return lines.join('\n');
+}
+
+export function clearEnvAuthKey(rawEnv: string): { next: string; cleared: boolean } {
+  let cleared = false;
+  const lines = rawEnv.split(/\r?\n/).map((line) => {
+    const match = /^(\s*TS_AUTHKEY\s*=)(.*)$/.exec(line);
+    if (!match) return line;
+    const value = match[2].trim();
+    if (!value || value === '""' || value === "''") return line;
+    cleared = true;
+    return `${match[1]}`;
+  });
+  return { next: lines.join('\n'), cleared };
 }
 
 export function renderTailscaleServeJson(): string {
@@ -268,16 +407,26 @@ export function renderBundleComposeYml(networkMode: DockerNetworkMode = 'tailsca
 
 /**
  * Runtime-only Dockerfile: installs only the 3 server runtime deps using a version-less
- * deps-package.json so NAI RICE upgrades reuse the cached node_modules layer in ~1-2s.
+ * deps-package.json + minimal package-lock.json (`npm ci --omit=dev --ignore-scripts`)
+ * so NAI RICE upgrades verify SHA-512 integrity while reusing the cached node_modules layer.
  */
-export function renderRuntimeDockerfile(): string {
+export function renderRuntimeDockerfile(hasLockfile = true): string {
+  const installLines = hasLockfile
+    ? [
+        'COPY deps-package.json ./package.json',
+        'COPY deps-package-lock.json ./package-lock.json',
+        'RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force',
+      ]
+    : [
+        'COPY deps-package.json ./package.json',
+        'RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force',
+      ];
   return [
     '# syntax=docker/dockerfile:1',
     '',
     'FROM node:22-bookworm-slim AS prod-deps',
     'WORKDIR /app',
-    'COPY deps-package.json ./package.json',
-    'RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force',
+    ...installLines,
     '',
     'FROM node:22-bookworm-slim AS runtime',
     'WORKDIR /app',
@@ -304,6 +453,81 @@ export function renderRuntimeDockerfile(): string {
     'CMD ["node", "dist-server/index.cjs"]',
     '',
   ].join('\n');
+}
+
+type LockPackageEntry = {
+  version?: string;
+  resolved?: string;
+  integrity?: string;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  [key: string]: unknown;
+};
+
+type RootLockfile = {
+  lockfileVersion?: number;
+  packages?: Record<string, LockPackageEntry>;
+};
+
+/**
+ * Extracts a minimal lockfileVersion 3 package-lock.json containing only the
+ * runtime server dependencies and their full transitive/optional closure (including Linux sharp binaries).
+ */
+export function buildRuntimeDepsLockfile(
+  rootPackageJson: { dependencies?: Record<string, string> },
+  rootLockfile: RootLockfile,
+): { depsPackageJson: string; depsPackageLockJson: string } {
+  const deps: Record<string, string> = {};
+  for (const name of RUNTIME_DEP_NAMES) {
+    const spec = rootPackageJson.dependencies?.[name];
+    if (spec) deps[name] = spec;
+  }
+
+  const sourcePackages = rootLockfile.packages ?? {};
+  const selectedKeys = new Set<string>();
+  const queue = Object.keys(deps).map((name) => `node_modules/${name}`);
+
+  while (queue.length > 0) {
+    const key = queue.shift()!;
+    if (selectedKeys.has(key)) continue;
+    const entry = sourcePackages[key];
+    if (!entry) continue;
+    selectedKeys.add(key);
+    for (const group of ['dependencies', 'optionalDependencies'] as const) {
+      const map = entry[group];
+      if (!map) continue;
+      for (const dep of Object.keys(map)) {
+        const nested = `${key}/node_modules/${dep}`;
+        const flat = `node_modules/${dep}`;
+        if (sourcePackages[nested]) queue.push(nested);
+        else if (sourcePackages[flat]) queue.push(flat);
+      }
+    }
+  }
+
+  const packages: Record<string, unknown> = {
+    '': {
+      name: 'nai-rice-runtime-deps',
+      dependencies: deps,
+    },
+  };
+  for (const key of [...selectedKeys].sort()) {
+    packages[key] = sourcePackages[key];
+  }
+
+  return {
+    depsPackageJson: renderDepsPackageJson(deps),
+    depsPackageLockJson: `${JSON.stringify(
+      {
+        name: 'nai-rice-runtime-deps',
+        lockfileVersion: 3,
+        requires: true,
+        packages,
+      },
+      null,
+      2,
+    )}\n`,
+  };
 }
 
 export async function readRuntimeDependencies(appDir: string): Promise<Record<string, string>> {
@@ -532,11 +756,16 @@ export function checkBundleSources(appDir: string): { available: boolean; reason
 }
 
 /** Manual recursive copy works identically on real directories and Electron app.asar archives. */
-export async function copyDirNoMaps(src: string, dest: string): Promise<void> {
+export async function copyDirNoMaps(
+  src: string,
+  dest: string,
+  excludeNames?: ReadonlySet<string>,
+): Promise<void> {
   await fs.mkdir(dest, { recursive: true });
   const entries = await fs.readdir(src, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.name.endsWith('.map')) continue;
+    if (excludeNames?.has(entry.name)) continue;
     const from = path.join(src, entry.name);
     const to = path.join(dest, entry.name);
     if (entry.isDirectory()) {
@@ -556,6 +785,14 @@ export async function computeSourceFingerprint(
   hash.update(`v:${appVersion}\n`);
   const deps = await readRuntimeDependencies(appDir);
   hash.update(`deps:${JSON.stringify(deps)}\n`);
+
+  const lockPath = path.join(appDir, 'dist-server', 'deps-package-lock.json');
+  if (existsSync(lockPath)) {
+    const lockRaw = await fs.readFile(lockPath);
+    hash.update('lock:');
+    hash.update(lockRaw);
+    hash.update('\n');
+  }
 
   const serverEntry = path.join(appDir, 'dist-server', 'index.cjs');
   const serverStat = await fs.stat(serverEntry);

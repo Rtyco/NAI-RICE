@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
@@ -15,7 +16,9 @@ import type {
   DockerWorkspaceMode,
 } from '../../src/shared/docker';
 import {
+  buildRuntimeDepsLockfile,
   checkBundleSources,
+  clearEnvAuthKey,
   computeSourceFingerprint,
   copyDirNoMaps,
   DEFAULT_DOCKER_PROXY_PORT,
@@ -36,10 +39,12 @@ import {
   renderRuntimePackageJson,
   renderTailscaleServeJson,
   sameDirectory,
+  validateCustomWorkspaceDir,
   validateHostname,
   validateProxyPort,
   validateProxyUserHeader,
   validateSingleLine,
+  validateTailscaleExtraArgs,
   type BundleMeta,
 } from './docker/DockerBundle';
 
@@ -77,6 +82,7 @@ export class DockerService {
   private readonly bundleDir: string;
   private readonly isolatedWorkspaceDir: string;
   private readonly stateDir: string;
+  private readonly approvedWorkspaceDirs = new Set<string>();
   private readonly logs: string[] = [];
   private lastStatus?: DockerStatus;
   private logEmitTimer?: ReturnType<typeof setTimeout>;
@@ -144,6 +150,21 @@ export class DockerService {
     const configured = existsSync(this.envPath);
 
     const probe = await this.probeDocker(configured, config.networkMode);
+    if (configured && config.networkMode === 'tailscale' && probe.tailscaleState === 'running') {
+      if (!meta.tailscaleAuthenticated) {
+        await this.writeMeta({ ...meta, tailscaleAuthenticated: true }).catch(() => undefined);
+      }
+      if (env.TS_AUTHKEY?.trim()) {
+        const cleared = await this.clearStoredAuthKey();
+        if (cleared) {
+          config.hasAuthKey = false;
+          config.authKeyPreview = '';
+          this.appendLog(
+            '[NAI RICE] Tailscale 인증 완료 — 보안을 위해 .env의 Auth Key를 자동으로 비웠습니다.',
+          );
+        }
+      }
+    }
     const needsRebuild = Boolean(
       sources.available &&
       currentFingerprint &&
@@ -204,7 +225,7 @@ export class DockerService {
         '프록시 인증 헤더 모드를 쓰려면 사용자 헤더 이름(예: Remote-User)을 입력하십시오.',
       );
     }
-    const extraArgs = validateSingleLine('추가 옵션', input.extraArgs ?? '');
+    const extraArgs = validateTailscaleExtraArgs(input.extraArgs ?? '');
     const nextAuthKey =
       input.authKey === undefined
         ? (existingEnv.TS_AUTHKEY ?? '')
@@ -212,9 +233,29 @@ export class DockerService {
 
     let customWorkspaceDir = (input.customWorkspaceDir ?? meta.customWorkspaceDir ?? '').trim();
     if (input.workspaceMode === 'custom') {
-      customWorkspaceDir = validateSingleLine('작업 폴더 경로', customWorkspaceDir);
-      if (!customWorkspaceDir) {
-        throw new Error('직접 지정할 작업 폴더 경로를 선택하십시오.');
+      customWorkspaceDir = validateCustomWorkspaceDir(customWorkspaceDir, {
+        homeDir: os.homedir(),
+        userData: this.options.userData,
+      });
+      const existingWorkspaceResolved = existingEnv.WORKSPACE_DIR?.trim()
+        ? path.isAbsolute(existingEnv.WORKSPACE_DIR.trim())
+          ? existingEnv.WORKSPACE_DIR.trim()
+          : path.resolve(this.dockerDir, existingEnv.WORKSPACE_DIR.trim())
+        : undefined;
+      const isApproved =
+        this.approvedWorkspaceDirs.has(this.normalizeApprovedKey(customWorkspaceDir)) ||
+        Boolean(
+          meta.customWorkspaceDir && sameDirectory(customWorkspaceDir, meta.customWorkspaceDir),
+        ) ||
+        Boolean(
+          existingWorkspaceResolved && sameDirectory(customWorkspaceDir, existingWorkspaceResolved),
+        ) ||
+        sameDirectory(customWorkspaceDir, this.options.libraryRoot) ||
+        sameDirectory(customWorkspaceDir, this.isolatedWorkspaceDir);
+      if (!isApproved) {
+        throw new Error(
+          '폴더 직접 지정은 「폴더 찾기…」 대화상자로 선택한 경로만 사용할 수 있습니다.',
+        );
       }
     }
 
@@ -268,7 +309,12 @@ export class DockerService {
       properties: ['openDirectory', 'createDirectory'],
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    return result.filePaths[0];
+    const picked = validateCustomWorkspaceDir(result.filePaths[0], {
+      homeDir: os.homedir(),
+      userData: this.options.userData,
+    });
+    this.approvedWorkspaceDirs.add(this.normalizeApprovedKey(picked));
+    return picked;
   }
 
   async syncBundle(): Promise<DockerActionResult> {
@@ -319,6 +365,10 @@ export class DockerService {
     if (releaseFirst) await this.options.releaseWorkspaceLock?.();
 
     try {
+      // 디스크의 docker-compose.yml / tailscale-serve.json 변조를 막기 위해 실행 직전 원본 템플릿으로 다시 쓴다.
+      const env = await this.readEnv();
+      const { config, resolvedWorkspaceDir } = this.resolveConfig(env, meta);
+      await this.ensureScaffold(config.networkMode, resolvedWorkspaceDir);
       await this.runDockerCommand(['compose', 'up', '-d', '--remove-orphans']);
       this.busyOperation = undefined;
       const status = await this.getStatus();
@@ -486,7 +536,12 @@ export class DockerService {
     if (!probe.daemonRunning) {
       throw new Error('Docker Desktop이 실행 중이지 않습니다. Docker Desktop을 실행하십시오.');
     }
-    if (networkMode === 'tailscale' && !env.TS_AUTHKEY && !meta.builtVersion) {
+    if (
+      networkMode === 'tailscale' &&
+      !env.TS_AUTHKEY &&
+      !meta.builtVersion &&
+      !meta.tailscaleAuthenticated
+    ) {
       throw new Error('첫 연결에는 Tailscale Auth Key가 필요합니다.');
     }
     if (
@@ -533,12 +588,46 @@ export class DockerService {
   private async writeBundleFiles(fingerprint: string, meta: BundleMeta): Promise<void> {
     const deps = await readRuntimeDependencies(this.options.appDir);
     await fs.mkdir(this.bundleDir, { recursive: true });
-    await fs.writeFile(path.join(this.bundleDir, 'Dockerfile'), renderRuntimeDockerfile(), 'utf8');
+
+    let depsPkgText = renderDepsPackageJson(deps);
+    let depsLockText: string | undefined;
+
+    const prebuiltPkg = path.join(this.options.appDir, 'dist-server', 'deps-package.json');
+    const prebuiltLock = path.join(this.options.appDir, 'dist-server', 'deps-package-lock.json');
+    if (existsSync(prebuiltLock)) {
+      depsLockText = await fs.readFile(prebuiltLock, 'utf8');
+      if (existsSync(prebuiltPkg)) {
+        depsPkgText = await fs.readFile(prebuiltPkg, 'utf8');
+      }
+    } else {
+      const rootPkgPath = path.join(this.options.appDir, 'package.json');
+      const rootLockPath = path.join(this.options.appDir, 'package-lock.json');
+      if (existsSync(rootPkgPath) && existsSync(rootLockPath)) {
+        const [pkgRaw, lockRaw] = await Promise.all([
+          fs.readFile(rootPkgPath, 'utf8'),
+          fs.readFile(rootLockPath, 'utf8'),
+        ]);
+        const built = buildRuntimeDepsLockfile(
+          JSON.parse(pkgRaw) as Parameters<typeof buildRuntimeDepsLockfile>[0],
+          JSON.parse(lockRaw) as Parameters<typeof buildRuntimeDepsLockfile>[1],
+        );
+        depsPkgText = built.depsPackageJson;
+        depsLockText = built.depsPackageLockJson;
+      }
+    }
+
+    const lockDest = path.join(this.bundleDir, 'deps-package-lock.json');
     await fs.writeFile(
-      path.join(this.bundleDir, 'deps-package.json'),
-      renderDepsPackageJson(deps),
+      path.join(this.bundleDir, 'Dockerfile'),
+      renderRuntimeDockerfile(Boolean(depsLockText)),
       'utf8',
     );
+    await fs.writeFile(path.join(this.bundleDir, 'deps-package.json'), depsPkgText, 'utf8');
+    if (depsLockText) {
+      await fs.writeFile(lockDest, depsLockText, 'utf8');
+    } else {
+      await fs.rm(lockDest, { force: true }).catch(() => undefined);
+    }
     await fs.writeFile(
       path.join(this.bundleDir, 'package.json'),
       renderRuntimePackageJson(this.options.appVersion, deps),
@@ -549,7 +638,11 @@ export class DockerService {
     const nextRenderer = path.join(this.bundleDir, 'dist-renderer');
     await fs.rm(nextServer, { recursive: true, force: true });
     await fs.rm(nextRenderer, { recursive: true, force: true });
-    await copyDirNoMaps(path.join(this.options.appDir, 'dist-server'), nextServer);
+    await copyDirNoMaps(
+      path.join(this.options.appDir, 'dist-server'),
+      nextServer,
+      new Set(['deps-package.json', 'deps-package-lock.json']),
+    );
     await copyDirNoMaps(path.join(this.options.appDir, 'dist-renderer'), nextRenderer);
 
     await this.writeMeta({
@@ -557,6 +650,23 @@ export class DockerService {
       syncedVersion: this.options.appVersion,
       syncedFingerprint: fingerprint,
     });
+  }
+
+  private normalizeApprovedKey(dirPath: string): string {
+    const resolved = path.resolve(dirPath).replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  }
+
+  private async clearStoredAuthKey(): Promise<boolean> {
+    try {
+      const raw = await fs.readFile(this.envPath, 'utf8');
+      const { next, cleared } = clearEnvAuthKey(raw);
+      if (!cleared) return false;
+      await fs.writeFile(this.envPath, next, { encoding: 'utf8', mode: 0o600 });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async writeManagedBatScripts(destDir: string): Promise<void> {
