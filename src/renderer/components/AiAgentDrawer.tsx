@@ -1,3 +1,4 @@
+import { useAgentViewport } from './agent/useAgentViewport';
 import { appCapabilities } from '../desktop';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import {
@@ -68,7 +69,10 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
 
+  const narrowOverlay = open && (widthClass === 'narrow' || widthClass === 'phone');
+  const drawer = useAgentViewport(narrowOverlay);
   const feedRef = useRef<HTMLDivElement>(null);
+  const waiting = narrowOverlay && Boolean(session.pendingApproval || session.pendingPlan);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -145,10 +149,9 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
 
   useEffect(() => {
     const el = feedRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [feedMessages.length, session.pendingApproval, session.pendingPlan, session.running]);
+    if (el) el.scrollTop = waiting ? 0 : el.scrollHeight;
+  }, [waiting, feedMessages.length, session.pendingApproval, session.pendingPlan, session.running]);
 
-  const narrowOverlay = open && (widthClass === 'narrow' || widthClass === 'phone');
   useEffect(() => {
     if (!narrowOverlay) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -461,6 +464,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
         />
       )}
       <aside
+        ref={drawer}
         className={`ai-agent-drawer ${open ? 'open' : 'closed'} ${dragOver ? 'drag-over' : ''}`}
         aria-label="AI 에이전트"
         aria-hidden={!open}
@@ -688,103 +692,105 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
           </div>
         )}
 
-        <div ref={feedRef} className="ai-drawer-feed">
-          {feedMessages.length === 0 ? (
-            <div className="ai-drawer-empty">
-              {!ready ? (
-                <div className="ai-setup-card">
-                  <b>API 또는 로컬 AI를 연결하십시오.</b>
-                  <div className="agent-step-actions">
-                    <button
-                      type="button"
-                      className="accent"
-                      onClick={() => void openMcpAgentSettings()}
-                    >
-                      설정 열기
-                    </button>
-                    <button type="button" onClick={() => setSettingsOpen(true, 'agent')}>
-                      설정 창
-                    </button>
+        <div ref={feedRef} className={`ai-drawer-feed${waiting ? ' waiting' : ''}`}>
+          <div className="ai-feed-thread">
+            {feedMessages.length === 0 ? (
+              <div className="ai-drawer-empty">
+                {!ready ? (
+                  <div className="ai-setup-card">
+                    <b>API 또는 로컬 AI를 연결하십시오.</b>
+                    <div className="agent-step-actions">
+                      <button
+                        type="button"
+                        className="accent"
+                        onClick={() => void openMcpAgentSettings()}
+                      >
+                        설정 열기
+                      </button>
+                      <button type="button" onClick={() => setSettingsOpen(true, 'agent')}>
+                        설정 창
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <>
-                  <section className="ai-empty-section">
-                    <span className="ai-empty-label">
-                      {attachedCard ? `「${attachedCard.name}」 예시 요청` : '예시 요청'}
-                    </span>
-                    <div className="ai-starter-list">
-                      {starterExamples.map((example) => (
-                        <button
-                          key={example}
-                          type="button"
-                          className="ai-starter-btn"
-                          title="입력창에 채우기"
-                          onClick={() => insertIntoComposer(example)}
-                        >
-                          {example}
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                  <section className="ai-empty-section">
-                    <span className="ai-empty-label">명령어</span>
-                    <div className="ai-cmd-grid">
-                      {AGENT_SLASH_COMMANDS.map((cmd) => (
-                        <button
-                          key={cmd.id}
-                          type="button"
-                          className="ai-cmd-chip"
-                          title={`${cmd.name}${cmd.args ? ` ${cmd.args}` : ''} 입력`}
-                          onClick={() => insertIntoComposer(cmd.insertText)}
-                        >
-                          <code>{cmd.name}</code>
-                          <span>{cmd.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                </>
-              )}
-            </div>
-          ) : (
-            feedMessages.map((message, idx) => {
-              const prev = idx > 0 ? feedMessages[idx - 1] : undefined;
-              const showCutoff = Boolean(prev?.compacted && !message.compacted);
-              return (
-                <div key={message.id} className="agent-msg-wrap">
-                  {showCutoff && (
-                    <div className="ai-context-cutoff" role="separator">
-                      <span>이전 대화는 압축됨</span>
-                    </div>
-                  )}
-                  <AgentMessageItem
-                    message={message}
-                    isLocal={localIds.has(message.id)}
-                    running={session.running}
-                    cacheActive={cacheActive}
-                    sessionMessages={session.messages}
-                    sessionIndex={sessionIndexMap.get(message.id) ?? -1}
-                    pendingStepId={session.pendingApproval?.stepId}
-                  />
-                </div>
-              );
-            })
-          )}
+                ) : (
+                  <>
+                    <section className="ai-empty-section">
+                      <span className="ai-empty-label">
+                        {attachedCard ? `「${attachedCard.name}」 예시 요청` : '예시 요청'}
+                      </span>
+                      <div className="ai-starter-list">
+                        {starterExamples.map((example) => (
+                          <button
+                            key={example}
+                            type="button"
+                            className="ai-starter-btn"
+                            title="입력창에 채우기"
+                            onClick={() => insertIntoComposer(example)}
+                          >
+                            {example}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                    <section className="ai-empty-section">
+                      <span className="ai-empty-label">명령어</span>
+                      <div className="ai-cmd-grid">
+                        {AGENT_SLASH_COMMANDS.map((cmd) => (
+                          <button
+                            key={cmd.id}
+                            type="button"
+                            className="ai-cmd-chip"
+                            title={`${cmd.name}${cmd.args ? ` ${cmd.args}` : ''} 입력`}
+                            onClick={() => insertIntoComposer(cmd.insertText)}
+                          >
+                            <code>{cmd.name}</code>
+                            <span>{cmd.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  </>
+                )}
+              </div>
+            ) : (
+              feedMessages.map((message, idx) => {
+                const prev = idx > 0 ? feedMessages[idx - 1] : undefined;
+                const showCutoff = Boolean(prev?.compacted && !message.compacted);
+                return (
+                  <div key={message.id} className="agent-msg-wrap">
+                    {showCutoff && (
+                      <div className="ai-context-cutoff" role="separator">
+                        <span>이전 대화는 압축됨</span>
+                      </div>
+                    )}
+                    <AgentMessageItem
+                      message={message}
+                      isLocal={localIds.has(message.id)}
+                      running={session.running}
+                      cacheActive={cacheActive}
+                      sessionMessages={session.messages}
+                      sessionIndex={sessionIndexMap.get(message.id) ?? -1}
+                      pendingStepId={session.pendingApproval?.stepId}
+                    />
+                  </div>
+                );
+              })
+            )}
 
-          {session.pendingPlan && (
-            <AgentPlanCard key={session.pendingPlan.planId} plan={session.pendingPlan} />
-          )}
+            {session.pendingPlan && (
+              <AgentPlanCard key={session.pendingPlan.planId} plan={session.pendingPlan} />
+            )}
 
-          {session.running && !session.pendingApproval && !session.pendingPlan && (
-            <div className="ai-running-indicator">
-              <span className="mcp-dot running" />
-              <span>
-                응답 중… ({session.stepCount}/{session.maxSteps})
-                {session.activePlan ? ` · ${session.activePlan.stageLabel}` : ''}
-              </span>
-            </div>
-          )}
+            {session.running && !session.pendingApproval && !session.pendingPlan && (
+              <div className="ai-running-indicator">
+                <span className="mcp-dot running" />
+                <span>
+                  응답 중… ({session.stepCount}/{session.maxSteps})
+                  {session.activePlan ? ` · ${session.activePlan.stageLabel}` : ''}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="ai-drawer-composer">
