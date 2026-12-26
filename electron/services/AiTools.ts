@@ -70,7 +70,7 @@ import type {
   RisuPackScenesResult,
   TokenStatus,
 } from '../../src/shared/ipc';
-import { atomicWrite, exists, KeyedMutex } from './fsUtils';
+import { atomicWrite, dateStamp, exists, KeyedMutex } from './fsUtils';
 import { exportImage } from './Images';
 import {
   handleAddRisuAsset,
@@ -218,10 +218,6 @@ function trimSummary(value: unknown): string {
   } catch {
     return String(value);
   }
-}
-
-function dateStamp(): string {
-  return new Date().toISOString().slice(0, 10).replaceAll('-', '');
 }
 
 function buildEmotionFromInput(

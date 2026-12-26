@@ -1,6 +1,7 @@
 import { createReadStream, promises as fs } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
+import { asObject } from '../core/domain/guards';
 import { TOKENIZER_NAMES, type TokenizerName } from '../core/prompts/PromptTokens';
 import type { AccountService } from '../../electron/services/AccountService';
 import type { Exporter } from '../../electron/services/Exporter';
@@ -173,11 +174,6 @@ export function isPrivateOrLoopbackAddress(address: string | undefined): boolean
   if (a === 192 && b === 168) return true;
   if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true;
   return false;
-}
-
-function asObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return value as Record<string, unknown>;
 }
 
 function encodeContentDisposition(filename: string): string {

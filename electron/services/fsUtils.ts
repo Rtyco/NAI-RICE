@@ -4,6 +4,10 @@ import path from 'node:path';
 
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 
+export function dateStamp(): string {
+  return new Date().toISOString().slice(0, 10).replaceAll('-', '');
+}
+
 export function sha256(buffer: Buffer | Uint8Array | string): string {
   return createHash('sha256').update(buffer).digest('hex');
 }

@@ -1,4 +1,5 @@
 import type { RisuCardAttachment } from '../ai/types';
+import { isPlainObject } from '../domain/guards';
 import { sanitizeFilenameStem } from '../output/OutputFilename';
 import type {
   RisuAssetInfo,
@@ -9,10 +10,6 @@ import type {
 } from './types';
 
 const IMAGE_EXTS = new Set(['png', 'webp', 'avif', 'jpg', 'jpeg', 'gif']);
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';

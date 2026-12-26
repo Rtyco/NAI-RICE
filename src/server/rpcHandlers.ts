@@ -31,12 +31,8 @@ import {
   type SourceImageAdd,
   type SourceInputRequest,
 } from '../shared/ipc';
+import { asObject } from '../core/domain/guards';
 import type { WebServerServices } from './HttpServer';
-
-function asObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return value as Record<string, unknown>;
-}
 
 export function buildWebRpcHandlers(
   services: WebServerServices,

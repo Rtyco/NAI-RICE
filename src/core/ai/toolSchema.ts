@@ -1,3 +1,5 @@
+import { isPlainObject } from '../domain/guards';
+
 const GEMINI_ALLOWED_KEYS = new Set([
   'type',
   'format',
@@ -22,10 +24,6 @@ const GEMINI_TYPE_MAP: Record<string, string> = {
   array: 'ARRAY',
   object: 'OBJECT',
 };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 /**
  * Google Gemini API / Vertex AI REST Protobuf Schema 규격으로 변환한다.

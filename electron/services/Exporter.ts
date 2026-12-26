@@ -19,7 +19,7 @@ import type {
   SDStudioPackageRequest,
   SheetExportRequest,
 } from '../../src/shared/ipc';
-import { atomicWrite, exists } from './fsUtils';
+import { atomicWrite, dateStamp, exists } from './fsUtils';
 import { convertImage, exportImage, formatFromExtension, toPngWithText } from './Images';
 import type { ExportSource, FileDialogs } from './ports';
 import { writeTar } from './TarFile';
@@ -31,10 +31,6 @@ const FILTERS: FileFilters = [
   { name: 'WebP', extensions: ['webp'] },
   { name: 'AVIF', extensions: ['avif'] },
 ];
-
-function dateStamp(): string {
-  return new Date().toISOString().slice(0, 10).replaceAll('-', '');
-}
 
 export class Exporter {
   constructor(

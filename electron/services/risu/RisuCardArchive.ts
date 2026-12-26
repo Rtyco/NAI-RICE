@@ -7,6 +7,7 @@ import {
   makeTextChunk,
   readPngText,
 } from '../../../src/core/metadata/PngChunks';
+import { isPlainObject } from '../../../src/core/domain/guards';
 import { sanitizeFilenameStem } from '../../../src/core/output/OutputFilename';
 import {
   embeddedUriToZipPath,
@@ -50,10 +51,6 @@ export type ActiveRisuSession = {
   removedZipPaths: Set<string>;
   thumbCache: Map<string, string>;
 };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 export function uniqueZipPath(
   takenLower: Set<string>,

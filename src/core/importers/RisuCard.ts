@@ -1,4 +1,5 @@
 import { unzipSync } from 'fflate';
+import { isPlainObject } from '../domain/guards';
 import type { RisuCardAttachment, RisuLoreEntry } from '../ai/types';
 import { isPng, readPngText } from '../metadata/PngChunks';
 
@@ -37,10 +38,6 @@ function trimText(text: string, limit: number): string {
   const clean = text.trim();
   if (clean.length <= limit) return clean;
   return `${clean.slice(0, limit)}…`;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function extractLoreEntries(rawBook: unknown): RisuLoreEntry[] {

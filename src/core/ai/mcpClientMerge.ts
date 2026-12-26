@@ -1,9 +1,6 @@
+import { isPlainObject } from '../domain/guards';
 import { MCP_SERVER_ID } from './mcpConfig';
 import type { McpClientLinkState } from './types';
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 function stableEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
