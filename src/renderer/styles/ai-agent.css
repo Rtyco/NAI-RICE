@@ -10,25 +10,6 @@
 .app-shell > .ai-agent-drawer > * {
   min-width: calc(var(--ai-agent-column, 380px) - 1px);
 }
-.app-shell > .toast-stack {
-  transition: right 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.panel-resizing .app-shell > .toast-stack {
-  transition: none;
-}
-.app-shell.agent-open > .toast-stack {
-  right: calc(var(--ai-agent-column, 380px) + 16px);
-}
-.app-shell.agent-open > .toast-stack.beside-panel {
-  right: calc(var(--ai-agent-column, 380px) + var(--side-panel-column, 360px) + 16px);
-}
-.app-shell.agent-open > .toast-stack.beside-history {
-  right: calc(
-    var(--ai-agent-column, 380px) + var(--side-panel-column, 360px) +
-      var(--history-panel-column, 220px) + 16px
-  );
-}
-
 .ai-agent-drawer {
   position: relative;
   min-width: 0;

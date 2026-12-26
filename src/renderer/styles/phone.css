@@ -201,13 +201,16 @@
     padding: 0;
     overflow: hidden;
   }
-  .toast-stack,
-  .toast-stack.beside-panel,
-  .toast-stack.beside-history {
-    left: 10px;
-    right: 10px;
+  .toast-stack {
+    --toast-bottom: calc(68px + env(safe-area-inset-bottom));
+    left: calc(10px + env(safe-area-inset-left));
+    right: calc(10px + env(safe-area-inset-right));
+    bottom: var(--toast-bottom);
     width: auto;
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - var(--toast-bottom) - env(safe-area-inset-top) - 10px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    transition: none;
   }
   /* 휴대폰 폭: 데스크톱 큐 바 대신 갤러리 생성 묶음만 남기고, 큐 목록은 하단 탭 바텀 시트로 연다. */
   .app-shell.width-phone {
