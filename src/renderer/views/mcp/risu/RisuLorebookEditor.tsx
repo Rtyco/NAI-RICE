@@ -93,10 +93,13 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
         entries.map((item) => item.name),
       ),
       keys: [],
+      secondaryKeys: [],
       content: '',
       enabled: true,
       constant: false,
-      insertionOrder: (entries.length + 1) * 10,
+      selective: false,
+      useRegex: false,
+      insertionOrder: 100,
     };
     const nextList = [...entries, next];
     setSelectedUid(uid);
@@ -112,6 +115,7 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
       ...source,
       uid: copyUid,
       keys: [...source.keys],
+      secondaryKeys: [...source.secondaryKeys],
       name: uniqueName(
         `${source.name || '로어 항목'} 복사본`,
         entries.map((item) => item.name),
@@ -271,7 +275,7 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
               onSelect: () => enableOnlyEntry(entry.uid),
             },
             {
-              label: entry.constant ? '항상 활성화 해제' : '항상 활성화',
+              label: entry.constant ? '언제나 활성화 해제' : '언제나 활성화',
               accessKey: 'C',
               onSelect: () => patchEntry(entry.uid, { constant: !entry.constant }),
             },
@@ -518,7 +522,9 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
                       <>
                         <b>{entry.name || '(이름 없음)'}</b>
                         <small>
-                          {entry.constant ? '항상 활성' : entry.keys.join(', ') || '키워드 없음'}
+                          {entry.constant
+                            ? '언제나 활성화'
+                            : entry.keys.join(', ') || '활성화 키 없음'}
                         </small>
                       </>
                     )}
@@ -632,9 +638,9 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
                 </button>
               </div>
             </div>
-            <div className="two-column-fields">
+            <div className="three-column-fields">
               <label className="field">
-                <span>항목 이름</span>
+                <span>이름</span>
                 <input
                   type="text"
                   value={active.name}
@@ -642,33 +648,75 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
                 />
               </label>
               <label className="field">
-                <span>삽입 순서</span>
+                <span>배치 순서</span>
                 <input
                   type="number"
+                  min={0}
+                  max={1000}
                   value={active.insertionOrder}
                   onChange={(event) =>
                     patchEntry(active.uid, { insertionOrder: Number(event.target.value) || 0 })
                   }
                 />
               </label>
+              <label className="field">
+                <span>발동 확률</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  placeholder="100%"
+                  value={active.activationPercent ?? ''}
+                  onChange={(event) => {
+                    const raw = event.target.value.trim();
+                    if (!raw) {
+                      patchEntry(active.uid, { activationPercent: undefined });
+                      return;
+                    }
+                    const parsed = Math.max(0, Math.min(100, Number(raw) || 0));
+                    patchEntry(active.uid, { activationPercent: parsed });
+                  }}
+                />
+              </label>
             </div>
-            <label className="field">
-              <span>키워드</span>
-              <input
-                type="text"
-                value={active.keys.join(', ')}
-                disabled={active.constant}
-                placeholder="의상, 드레스, dress"
-                onChange={(event) =>
-                  patchEntry(active.uid, {
-                    keys: event.target.value
-                      .split(',')
-                      .map((k) => k.trim())
-                      .filter(Boolean),
-                  })
-                }
-              />
-            </label>
+            {!active.constant && (
+              <>
+                <label className="field">
+                  <span>활성화 키</span>
+                  <input
+                    type="text"
+                    value={active.keys.join(', ')}
+                    placeholder='","로 구분 (예: 의상, 드레스, dress)'
+                    onChange={(event) =>
+                      patchEntry(active.uid, {
+                        keys: event.target.value
+                          .split(',')
+                          .map((k) => k.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                  />
+                </label>
+                {active.selective && !active.useRegex && (
+                  <label className="field">
+                    <span>두번째 키</span>
+                    <input
+                      type="text"
+                      value={active.secondaryKeys.join(', ')}
+                      placeholder='","로 구분'
+                      onChange={(event) =>
+                        patchEntry(active.uid, {
+                          secondaryKeys: event.target.value
+                            .split(',')
+                            .map((k) => k.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  </label>
+                )}
+              </>
+            )}
             <div className="risu-lore-flags">
               <label>
                 <input
@@ -684,11 +732,38 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
                   checked={active.constant}
                   onChange={(event) => patchEntry(active.uid, { constant: event.target.checked })}
                 />
-                <span>항상 활성화</span>
+                <span>언제나 활성화</span>
               </label>
+              {!active.constant && !active.useRegex && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={active.selective}
+                    onChange={(event) =>
+                      patchEntry(active.uid, { selective: event.target.checked })
+                    }
+                  />
+                  <span>멀티플 키</span>
+                </label>
+              )}
+              {!active.constant && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={active.useRegex}
+                    onChange={(event) =>
+                      patchEntry(active.uid, {
+                        useRegex: event.target.checked,
+                        ...(event.target.checked ? { selective: false } : {}),
+                      })
+                    }
+                  />
+                  <span>정규식 사용</span>
+                </label>
+              )}
             </div>
             <label className="field risu-lore-content">
-              <span>내용</span>
+              <span>프롬프트</span>
               <textarea
                 rows={12}
                 value={active.content}

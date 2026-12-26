@@ -90,7 +90,7 @@ export function RisuSheetDraftEditor({
           </div>
 
           <label className="field">
-            <span>첫 대사</span>
+            <span>첫 메시지</span>
             <textarea
               rows={3}
               value={current.firstMessage ?? ''}
@@ -112,7 +112,7 @@ export function RisuSheetDraftEditor({
                   onChange={(event) => patch({ lorebookName: event.target.value })}
                 />
                 <button type="button" className="with-icon" onClick={addLore}>
-                  <Icon name="plus" size={12} /> 항목 추가
+                  <Icon name="plus" size={12} /> 추가
                 </button>
               </div>
             </div>
@@ -125,15 +125,15 @@ export function RisuSheetDraftEditor({
                       <input
                         type="text"
                         value={entry.name}
-                        placeholder="항목 이름"
-                        aria-label="로어 항목 이름"
+                        placeholder="이름"
+                        aria-label="이름"
                         onChange={(event) => updateLore(entry.id, { name: event.target.value })}
                       />
                       <input
                         type="text"
                         value={entry.keys.join(', ')}
-                        placeholder="활성화 키워드 (쉼표)"
-                        aria-label="활성화 키워드"
+                        placeholder='활성화 키 (","로 구분)'
+                        aria-label="활성화 키"
                         onChange={(event) =>
                           updateLore(entry.id, {
                             keys: event.target.value
@@ -143,7 +143,7 @@ export function RisuSheetDraftEditor({
                           })
                         }
                       />
-                      <label className="sheet-lore-const" title="항상 포함">
+                      <label className="sheet-lore-const" title="언제나 활성화">
                         <input
                           type="checkbox"
                           checked={entry.constant === true}
@@ -151,13 +151,13 @@ export function RisuSheetDraftEditor({
                             updateLore(entry.id, { constant: event.target.checked })
                           }
                         />
-                        <span>상시</span>
+                        <span>언제나 활성화</span>
                       </label>
                       <button
                         type="button"
                         className="icon-button danger"
-                        title="로어 항목 삭제"
-                        aria-label="로어 항목 삭제"
+                        title="삭제"
+                        aria-label="삭제"
                         onClick={() => removeLore(entry.id)}
                       >
                         <Icon name="trash" size={12} />
@@ -166,7 +166,7 @@ export function RisuSheetDraftEditor({
                     <textarea
                       rows={2}
                       value={entry.content}
-                      placeholder="설정 내용"
+                      placeholder="프롬프트"
                       onChange={(event) => updateLore(entry.id, { content: event.target.value })}
                     />
                   </div>

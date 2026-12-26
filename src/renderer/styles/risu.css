@@ -262,6 +262,16 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
+.risu-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.risu-depth-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+}
 .risu-basic-editor textarea {
   width: 100%;
   padding: 8px 10px;
@@ -272,6 +282,10 @@
   font-size: 12.5px;
   line-height: 1.5;
   resize: vertical;
+}
+.risu-basic-editor textarea.risu-code-textarea {
+  font-family: Consolas, 'D2Coding', monospace;
+  font-size: 12px;
 }
 .risu-section-head {
   display: flex;
@@ -291,6 +305,19 @@
 }
 .risu-alt-row textarea {
   flex: 1;
+}
+.risu-alt-actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.risu-alt-actions .icon-button {
+  width: 24px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0;
+  font-size: 12px;
 }
 
 /* ── 로어북 편집 (영구 트랙 240ms + PanelResizer) ── */
@@ -469,7 +496,8 @@
 }
 .risu-lore-flags {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px 16px;
   font-size: 12.5px;
 }
 .risu-lore-flags label {
@@ -613,9 +641,15 @@
   .three-column-fields {
     grid-template-columns: minmax(0, 1fr);
   }
+  .risu-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 639px) {
+  .risu-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .risu-basic-hero {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -5,6 +5,7 @@ import type { RisuWorkspace } from '../services/RisuWorkspace';
 
 const risuFieldsSchema = z.object({
   name: z.string(),
+  nickname: z.string().default(''),
   creator: z.string(),
   characterVersion: z.string(),
   tags: z.array(z.string()),
@@ -13,19 +14,30 @@ const risuFieldsSchema = z.object({
   scenario: z.string(),
   firstMessage: z.string(),
   alternateGreetings: z.array(z.string()),
+  exampleMessage: z.string().default(''),
   systemPrompt: z.string(),
   postHistoryInstructions: z.string(),
   creatorNotes: z.string(),
+  additionalText: z.string().default(''),
+  depthPromptDepth: z.number().int().min(0).max(1000).default(0),
+  depthPromptText: z.string().default(''),
+  backgroundHTML: z.string().default(''),
+  defaultVariables: z.string().default(''),
+  customModuleToggle: z.string().default(''),
 });
 
 const risuLoreEntrySchema = z.object({
   uid: z.string().min(1),
   name: z.string(),
   keys: z.array(z.string()),
+  secondaryKeys: z.array(z.string()).default([]),
   content: z.string(),
   enabled: z.boolean(),
   constant: z.boolean(),
+  selective: z.boolean().default(false),
+  useRegex: z.boolean().default(false),
   insertionOrder: z.number(),
+  activationPercent: z.number().min(0).max(100).optional(),
 });
 
 const risuPackScenesSchema = z.object({

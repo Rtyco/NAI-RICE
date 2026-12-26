@@ -74,7 +74,7 @@ function AssetCard({
           <div className="risu-asset-placeholder">{asset.ext.toUpperCase()}</div>
         )}
         <span className="risu-asset-badges">
-          {isPortrait && <span className="pill safe">대표</span>}
+          {isPortrait && <span className="pill safe">아이콘</span>}
           {asset.source === 'added' && <span className="pill">추가</span>}
           {asset.source === 'replaced' && <span className="pill warn">교체</span>}
         </span>
@@ -130,10 +130,10 @@ function AssetCard({
             <button
               type="button"
               className="link-button"
-              title="대표 초상화로 지정"
+              title="캐릭터 아이콘으로 지정"
               onClick={() => void setRisuAssetAsPortrait(asset.id)}
             >
-              초상화
+              아이콘
             </button>
           )}
           <button
@@ -210,7 +210,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
             ...(!isPortrait
               ? [
                   {
-                    label: '대표 초상화로 지정',
+                    label: '캐릭터 아이콘으로 지정',
                     accessKey: 'P',
                     onSelect: () => void setRisuAssetAsPortrait(asset.id),
                   },
@@ -291,9 +291,12 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
             uid: `new:${Date.now()}`,
             name: '에셋 목록 (NAI RICE)',
             keys: [],
+            secondaryKeys: [],
             content: snippet,
             enabled: true,
             constant: true,
+            selective: false,
+            useRegex: false,
             insertionOrder: 100,
           },
         ];
@@ -328,15 +331,15 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
         <small className="risu-assets-count">
           {filtering
             ? `표시 ${filtered.length}/${imageAssets.length}`
-            : `에셋 ${imageAssets.length}개`}
+            : `추가 에셋 ${imageAssets.length}개`}
         </small>
         <div className="header-spacer" />
         <input
           type="search"
           className="risu-asset-search"
           value={query}
-          placeholder="에셋 검색…"
-          aria-label="에셋 검색"
+          placeholder="추가 에셋 검색…"
+          aria-label="추가 에셋 검색"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape' && query) {

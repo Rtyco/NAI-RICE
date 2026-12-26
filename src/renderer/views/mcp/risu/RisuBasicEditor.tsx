@@ -31,6 +31,14 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
 
   const patch = (partial: Partial<RisuEditableFields>) => commit({ ...fields, ...partial });
 
+  const moveGreeting = (from: number, to: number) => {
+    if (to < 0 || to >= fields.alternateGreetings.length) return;
+    const next = [...fields.alternateGreetings];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    patch({ alternateGreetings: next });
+  };
+
   return (
     <div className="risu-basic-editor">
       <div className="risu-basic-hero">
@@ -41,13 +49,13 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
             ) : (
               <div className="risu-portrait-empty">
                 <Icon name="portrait" size={22} />
-                <small>초상화 없음</small>
+                <small>아이콘 없음</small>
               </div>
             )}
           </div>
           <div className="risu-portrait-actions">
             <button type="button" onClick={() => void replaceRisuPortrait()}>
-              초상화 교체
+              캐릭터 아이콘
             </button>
             {summary.portraitAssetId && (
               <button
@@ -65,13 +73,22 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
         </div>
 
         <div className="risu-hero-fields">
-          <div className="three-column-fields">
+          <div className="risu-meta-grid">
             <label className="field">
               <span>이름</span>
               <input
                 type="text"
                 value={fields.name}
                 onChange={(event) => patch({ name: event.target.value })}
+              />
+            </label>
+            <label className="field">
+              <span>닉네임</span>
+              <input
+                type="text"
+                value={fields.nickname}
+                placeholder="{{char}}"
+                onChange={(event) => patch({ nickname: event.target.value })}
               />
             </label>
             <label className="field">
@@ -83,7 +100,7 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
               />
             </label>
             <label className="field">
-              <span>버전</span>
+              <span>캐릭터 버전</span>
               <input
                 type="text"
                 value={fields.characterVersion}
@@ -115,18 +132,18 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
       </div>
 
       <label className="field">
-        <span>설명 · 외형</span>
+        <span>설명</span>
         <textarea
-          rows={9}
+          rows={10}
           value={fields.description}
           onChange={(event) => patch({ description: event.target.value })}
         />
       </label>
 
       <label className="field">
-        <span>첫 대사</span>
+        <span>첫 메시지</span>
         <textarea
-          rows={4}
+          rows={5}
           value={fields.firstMessage}
           onChange={(event) => patch({ firstMessage: event.target.value })}
         />
@@ -134,7 +151,7 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
 
       <div className="risu-alt-greetings">
         <div className="risu-section-head">
-          <b>대체 첫 대사 ({fields.alternateGreetings.length})</b>
+          <b>추가 첫 메시지 ({fields.alternateGreetings.length})</b>
           <button
             type="button"
             className="link-button with-icon"
@@ -148,51 +165,54 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
             <textarea
               rows={2}
               value={text}
-              placeholder={`대체 첫 대사 #${idx + 1}`}
+              placeholder={`추가 첫 메시지 #${idx + 1}`}
               onChange={(event) => {
                 const next = [...fields.alternateGreetings];
                 next[idx] = event.target.value;
                 patch({ alternateGreetings: next });
               }}
             />
-            <button
-              type="button"
-              className="icon-button danger-quiet"
-              title="삭제"
-              aria-label="삭제"
-              onClick={() =>
-                patch({
-                  alternateGreetings: fields.alternateGreetings.filter((_, i) => i !== idx),
-                })
-              }
-            >
-              <Icon name="trash" size={13} />
-            </button>
+            <div className="risu-alt-actions">
+              <button
+                type="button"
+                className="icon-button"
+                disabled={idx === 0}
+                title="위로 이동"
+                aria-label="위로 이동"
+                onClick={() => moveGreeting(idx, idx - 1)}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                disabled={idx === fields.alternateGreetings.length - 1}
+                title="아래로 이동"
+                aria-label="아래로 이동"
+                onClick={() => moveGreeting(idx, idx + 1)}
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                className="icon-button danger-quiet"
+                title="삭제"
+                aria-label="삭제"
+                onClick={() =>
+                  patch({
+                    alternateGreetings: fields.alternateGreetings.filter((_, i) => i !== idx),
+                  })
+                }
+              >
+                <Icon name="trash" size={13} />
+              </button>
+            </div>
           </div>
         ))}
       </div>
 
-      <div className="two-column-fields">
-        <label className="field">
-          <span>시스템 프롬프트</span>
-          <textarea
-            rows={4}
-            value={fields.systemPrompt}
-            onChange={(event) => patch({ systemPrompt: event.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>대화 후 지침</span>
-          <textarea
-            rows={4}
-            value={fields.postHistoryInstructions}
-            onChange={(event) => patch({ postHistoryInstructions: event.target.value })}
-          />
-        </label>
-      </div>
-
       <label className="field">
-        <span>제작자 메모</span>
+        <span>제작자 코멘트</span>
         <textarea
           rows={3}
           value={fields.creatorNotes}

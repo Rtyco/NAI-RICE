@@ -222,14 +222,24 @@ export const exportProjectArgsSchema = z.object({
 
 export const updateOpenRisuCardArgsSchema = z.object({
   name: z.string().trim().min(1).optional(),
+  nickname: z.string().optional(),
   creator: z.string().optional(),
+  characterVersion: z.string().optional(),
   tags: z.array(z.string()).optional(),
   description: z.string().optional(),
   personality: z.string().optional(),
   scenario: z.string().optional(),
   firstMessage: z.string().optional(),
+  exampleMessage: z.string().optional(),
   systemPrompt: z.string().optional(),
+  postHistoryInstructions: z.string().optional(),
   creatorNotes: z.string().optional(),
+  additionalText: z.string().optional(),
+  depthPromptDepth: z.number().int().min(0).max(1000).optional(),
+  depthPromptText: z.string().optional(),
+  backgroundHTML: z.string().optional(),
+  defaultVariables: z.string().optional(),
+  customModuleToggle: z.string().optional(),
   upsertLoreEntries: z
     .array(
       z.object({
@@ -446,7 +456,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             sourceCardName: { type: 'string' },
             risuDraft: {
               type: ['object', 'null'],
-              description: 'Risu 카드 초안(첫 대사·태그·로어북)',
+              description: 'Risu 카드 초안(첫 메시지·태그·로어북)',
               properties: {
                 creator: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } },
@@ -688,19 +698,29 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'update_open_risu_card',
     description:
-      '현재 「Risu 카드」 탭에 열려 있는 캐릭터 카드의 설명·첫 대사·태그 또는 로어북 항목을 수정·추가합니다. 현행 RisuAI 기준에 맞춰 성격·배경 설정은 설명(description)이나 로어북에 작성하며, 원본의 Risu 확장 설정은 보존됩니다.',
+      '현재 「Risu 카드」 탭에 열려 있는 캐릭터 카드의 기본 정보(설명·첫 메시지·제작자 코멘트·닉네임·태그), 고급 설정(시스템 프롬프트·글로벌 노트 덮어쓰기·추가 디스크립션·예시 대화·깊이 프롬프트·백그라운드 임베딩·기본 변수·커스텀 토글) 또는 로어북을 수정·추가합니다. 현행 RisuAI 기준에 맞춰 성격·배경 설정은 설명(description)이나 로어북에 작성하며, 원본의 Risu 확장 설정은 보존됩니다.',
     inputSchema: {
       type: 'object',
       properties: {
         name: { type: 'string' },
+        nickname: { type: 'string' },
         creator: { type: 'string' },
+        characterVersion: { type: 'string' },
         tags: { type: 'array', items: { type: 'string' } },
         description: { type: 'string' },
         personality: { type: 'string' },
         scenario: { type: 'string' },
         firstMessage: { type: 'string' },
+        exampleMessage: { type: 'string' },
         systemPrompt: { type: 'string' },
+        postHistoryInstructions: { type: 'string' },
         creatorNotes: { type: 'string' },
+        additionalText: { type: 'string' },
+        depthPromptDepth: { type: 'integer', minimum: 0, maximum: 1000 },
+        depthPromptText: { type: 'string' },
+        backgroundHTML: { type: 'string' },
+        defaultVariables: { type: 'string' },
+        customModuleToggle: { type: 'string' },
         upsertLoreEntries: {
           type: 'array',
           items: {

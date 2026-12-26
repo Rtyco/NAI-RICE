@@ -439,4 +439,148 @@ describe('RisuWorkspace lossless editor & scene asset packager', () => {
     const loadedA = await ws2.selectCard(a.sessionId);
     expect(loadedA.fields.name).toBe('알파 리뉴얼');
   });
+
+  it('round-trips modern RisuAI V3 fields and lorebook options cleanly in CHARX', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nai-risu-v3-'));
+    tempDirs.push(dir);
+    const outCharx = path.join(dir, 'v3-out.charx');
+
+    const ws = new RisuWorkspace(
+      {
+        root: dir,
+        listGenerations: async () => [],
+        findGeneration: async () => {
+          throw new Error('unused');
+        },
+        resolveProjectReal: async () => {
+          throw new Error('unused');
+        },
+        readReferenceImages: async () => null,
+        readImageDataUrl: async () => '',
+      },
+      {
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showSaveDialog: async () => ({ canceled: false, filePath: outCharx }),
+      },
+    );
+
+    const created = ws.createNew('루나');
+    ws.updateFields({
+      ...created.fields,
+      nickname: '루나짱',
+      creator: 'amagi',
+      characterVersion: '2.0',
+      tags: ['idol', 'ocean'],
+      description: '바다 아이돌 캐릭터 설명',
+      firstMessage: '안녕, 오늘 공연 보러 왔어?',
+      alternateGreetings: ['백스테이지에서 만났다.'],
+      exampleMessage: '<START>\n{{user}}: 안녕\n{{char}}: 반가워!',
+      systemPrompt: 'Maintain ocean idol tone.',
+      postHistoryInstructions: '글로벌 노트 덮어쓰기 내용',
+      creatorNotes: '제작자 코멘트',
+      additionalText: '추가 디스크립션 단락',
+      depthPromptDepth: 4,
+      depthPromptText: '깊이 프롬프트 지시',
+      backgroundHTML: '<style>.bg { color: #fff; }</style>',
+      defaultVariables: 'affection=10',
+      customModuleToggle: 'cot=COT 토글',
+    });
+    ws.updateLorebook('루나 로어북', [
+      {
+        uid: 'new:1',
+        name: '공연장',
+        keys: ['무대', 'stage'],
+        secondaryKeys: ['공연'],
+        content: '해변 야외 공연장',
+        enabled: true,
+        constant: false,
+        selective: true,
+        useRegex: false,
+        insertionOrder: 100,
+        activationPercent: 75,
+      },
+      {
+        uid: 'new:2',
+        name: '정규식 규칙',
+        keys: ['/노래(해|불러)/i'],
+        secondaryKeys: [],
+        content: '노래 가사 스타일 규칙',
+        enabled: true,
+        constant: false,
+        selective: false,
+        useRegex: true,
+        insertionOrder: 120,
+      },
+    ]);
+
+    const exportedPath = await ws.exportCard('charx');
+    expect(exportedPath).toBe(outCharx);
+
+    const repacked = unzipSync(new Uint8Array(await fs.readFile(outCharx)));
+    const parsedCard = JSON.parse(utf8Dec.decode(repacked['card.json'])) as {
+      data: {
+        nickname: string;
+        mes_example: string;
+        post_history_instructions: string;
+        extensions: {
+          risuai: {
+            additionalText: string;
+            backgroundHTML: string;
+            defaultVariables: string;
+            toggles: string;
+          };
+          depth_prompt: { depth: number; prompt: string };
+        };
+        character_book: {
+          entries: Array<{
+            name: string;
+            comment: string;
+            secondary_keys?: string[];
+            selective: boolean;
+            use_regex: boolean;
+            insertion_order: number;
+            extensions: { risu_activationPercent?: number };
+          }>;
+        };
+      };
+    };
+
+    expect(parsedCard.data.nickname).toBe('루나짱');
+    expect(parsedCard.data.mes_example).toContain('<START>');
+    expect(parsedCard.data.post_history_instructions).toBe('글로벌 노트 덮어쓰기 내용');
+    expect(parsedCard.data.extensions.risuai.additionalText).toBe('추가 디스크립션 단락');
+    expect(parsedCard.data.extensions.risuai.backgroundHTML).toBe(
+      '<style>.bg { color: #fff; }</style>',
+    );
+    expect(parsedCard.data.extensions.risuai.defaultVariables).toBe('affection=10');
+    expect(parsedCard.data.extensions.risuai.toggles).toBe('cot=COT 토글');
+    expect(parsedCard.data.extensions.depth_prompt).toEqual({
+      depth: 4,
+      prompt: '깊이 프롬프트 지시',
+    });
+
+    const [e1, e2] = parsedCard.data.character_book.entries;
+    expect(e1.comment).toBe('공연장');
+    expect(e1.selective).toBe(true);
+    expect(e1.secondary_keys).toEqual(['공연']);
+    expect(e1.extensions.risu_activationPercent).toBe(75);
+    expect(e2.use_regex).toBe(true);
+    expect(e2.insertion_order).toBe(120);
+
+    // 다시 열었을 때도 모든 필드가 그대로 복원된다.
+    const reloaded = ws.openFromBytes('v3-out.charx', new Uint8Array(await fs.readFile(outCharx)));
+    expect(reloaded.fields.nickname).toBe('루나짱');
+    expect(reloaded.fields.exampleMessage).toContain('<START>');
+    expect(reloaded.fields.postHistoryInstructions).toBe('글로벌 노트 덮어쓰기 내용');
+    expect(reloaded.fields.additionalText).toBe('추가 디스크립션 단락');
+    expect(reloaded.fields.depthPromptDepth).toBe(4);
+    expect(reloaded.fields.depthPromptText).toBe('깊이 프롬프트 지시');
+    expect(reloaded.fields.backgroundHTML).toBe('<style>.bg { color: #fff; }</style>');
+    expect(reloaded.fields.defaultVariables).toBe('affection=10');
+    expect(reloaded.fields.customModuleToggle).toBe('cot=COT 토글');
+    expect(reloaded.loreEntries[0].selective).toBe(true);
+    expect(reloaded.loreEntries[0].secondaryKeys).toEqual(['공연']);
+    expect(reloaded.loreEntries[0].activationPercent).toBe(75);
+    expect(reloaded.loreEntries[1].useRegex).toBe(true);
+  });
 });

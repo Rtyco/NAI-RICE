@@ -266,7 +266,7 @@ export function RisuPackScenesDialog({
               />
               {!hasPortrait && (
                 <Toggle
-                  label="첫 이미지를 대표 초상화로 지정"
+                  label="첫 이미지를 캐릭터 아이콘으로 지정"
                   checked={setFirstAsPortrait}
                   onChange={setSetFirstAsPortrait}
                 />

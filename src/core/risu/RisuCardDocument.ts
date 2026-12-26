@@ -64,6 +64,7 @@ export function createBlankCardJson(name = '새 Risu 캐릭터'): Record<string,
     spec_version: '3.0',
     data: {
       name,
+      nickname: '',
       description: '',
       personality: '',
       scenario: '',
@@ -103,9 +104,15 @@ export function extractRisuDocument(
   zipEntrySizes: ReadonlyMap<string, number> = new Map(),
 ): ExtractedRisuDocument {
   const data = isPlainObject(rawCardJson.data) ? rawCardJson.data : rawCardJson;
+  const rawExtensions = isPlainObject(data.extensions) ? data.extensions : undefined;
+  const rawRisuai = isPlainObject(rawExtensions?.risuai) ? rawExtensions.risuai : undefined;
+  const rawDepthPrompt = isPlainObject(rawExtensions?.depth_prompt)
+    ? rawExtensions.depth_prompt
+    : undefined;
 
   const fields: RisuEditableFields = {
     name: asString(data.name) || asString(rawCardJson.name),
+    nickname: asString(data.nickname),
     creator: asString(data.creator),
     characterVersion: asString(data.character_version),
     tags: asStringArray(data.tags),
@@ -114,9 +121,19 @@ export function extractRisuDocument(
     scenario: asString(data.scenario),
     firstMessage: asString(data.first_mes) || asString(rawCardJson.first_mes),
     alternateGreetings: asStringArray(data.alternate_greetings),
+    exampleMessage: asString(data.mes_example),
     systemPrompt: asString(data.system_prompt),
     postHistoryInstructions: asString(data.post_history_instructions),
     creatorNotes: asString(data.creator_notes),
+    additionalText: asString(rawRisuai?.additionalText),
+    depthPromptDepth:
+      typeof rawDepthPrompt?.depth === 'number' && Number.isFinite(rawDepthPrompt.depth)
+        ? rawDepthPrompt.depth
+        : 0,
+    depthPromptText: asString(rawDepthPrompt?.prompt),
+    backgroundHTML: asString(rawRisuai?.backgroundHTML),
+    defaultVariables: asString(rawRisuai?.defaultVariables),
+    customModuleToggle: typeof rawRisuai?.toggles === 'string' ? rawRisuai.toggles : '',
   };
 
   const book = isPlainObject(data.character_book) ? data.character_book : undefined;
@@ -137,17 +154,26 @@ export function extractRisuDocument(
   const loreEntries: RisuEditableLoreEntry[] = entryPairs.map(([uid, entry], index) => {
     originalLoreMap.set(uid, structuredClone(entry));
     const keys = asStringArray(entry.keys);
+    const secondaryKeys = asStringArray(entry.secondary_keys);
+    const entryExt = isPlainObject(entry.extensions) ? entry.extensions : undefined;
+    const rawPercent = entryExt?.risu_activationPercent;
+    const activationPercent =
+      typeof rawPercent === 'number' && Number.isFinite(rawPercent) ? rawPercent : undefined;
     return {
       uid,
       name: asString(entry.name) || asString(entry.comment) || keys[0] || `항목 ${index + 1}`,
       keys,
+      secondaryKeys,
       content: asString(entry.content),
       enabled: entry.enabled !== false,
       constant: entry.constant === true,
+      selective: entry.selective === true,
+      useRegex: entry.use_regex === true,
       insertionOrder:
         typeof entry.insertion_order === 'number' && Number.isFinite(entry.insertion_order)
           ? entry.insertion_order
-          : index * 10,
+          : 100,
+      ...(activationPercent !== undefined ? { activationPercent } : {}),
     };
   });
 
@@ -268,6 +294,7 @@ export function patchCardJsonLossless(
   const data = root.data as Record<string, unknown>;
 
   data.name = edits.fields.name;
+  data.nickname = edits.fields.nickname;
   data.creator = edits.fields.creator;
   data.character_version = edits.fields.characterVersion;
   data.tags = [...edits.fields.tags];
@@ -275,10 +302,49 @@ export function patchCardJsonLossless(
   data.personality = edits.fields.personality;
   data.scenario = edits.fields.scenario;
   data.first_mes = edits.fields.firstMessage;
+  data.mes_example = edits.fields.exampleMessage;
   data.alternate_greetings = [...edits.fields.alternateGreetings];
   data.system_prompt = edits.fields.systemPrompt;
   data.post_history_instructions = edits.fields.postHistoryInstructions;
   data.creator_notes = edits.fields.creatorNotes;
+
+  const hasRisuTextEdits = Boolean(
+    edits.fields.additionalText ||
+    edits.fields.backgroundHTML ||
+    edits.fields.defaultVariables ||
+    edits.fields.customModuleToggle,
+  );
+  const hasDepthPromptEdit = Boolean(
+    edits.fields.depthPromptText.trim() || edits.fields.depthPromptDepth > 0,
+  );
+  if (isPlainObject(data.extensions) || hasRisuTextEdits || hasDepthPromptEdit) {
+    const extensions = isPlainObject(data.extensions) ? data.extensions : {};
+    data.extensions = extensions;
+    if (isPlainObject(extensions.risuai) || hasRisuTextEdits) {
+      const risuai = isPlainObject(extensions.risuai) ? extensions.risuai : {};
+      extensions.risuai = risuai;
+      if (edits.fields.additionalText || 'additionalText' in risuai) {
+        risuai.additionalText = edits.fields.additionalText;
+      }
+      if (edits.fields.backgroundHTML || 'backgroundHTML' in risuai) {
+        risuai.backgroundHTML = edits.fields.backgroundHTML;
+      }
+      if (edits.fields.defaultVariables || 'defaultVariables' in risuai) {
+        risuai.defaultVariables = edits.fields.defaultVariables;
+      }
+      if (edits.fields.customModuleToggle || typeof risuai.toggles === 'string') {
+        risuai.toggles = edits.fields.customModuleToggle;
+      }
+    }
+    if (isPlainObject(extensions.depth_prompt) || hasDepthPromptEdit) {
+      const existingDepth = isPlainObject(extensions.depth_prompt) ? extensions.depth_prompt : {};
+      extensions.depth_prompt = {
+        ...existingDepth,
+        depth: edits.fields.depthPromptDepth,
+        prompt: edits.fields.depthPromptText,
+      };
+    }
+  }
 
   // V2 호환용 최상위 미러 필드가 원래 있었다면 같이 갱신한다.
   if (typeof root.name === 'string') root.name = edits.fields.name;
@@ -286,30 +352,49 @@ export function patchCardJsonLossless(
   if (typeof root.personality === 'string') root.personality = edits.fields.personality;
   if (typeof root.scenario === 'string') root.scenario = edits.fields.scenario;
   if (typeof root.first_mes === 'string') root.first_mes = edits.fields.firstMessage;
+  if (typeof root.mes_example === 'string') root.mes_example = edits.fields.exampleMessage;
 
   const builtEntries = edits.loreEntries.map((entry, idx) => {
     const base = extracted.originalLoreMap.get(entry.uid);
+    const baseExt = base && isPlainObject(base.extensions) ? structuredClone(base.extensions) : {};
+    if (entry.activationPercent !== undefined) {
+      baseExt.risu_activationPercent = entry.activationPercent;
+    } else {
+      delete baseExt.risu_activationPercent;
+    }
+    const writeSecondary =
+      entry.selective ||
+      entry.secondaryKeys.length > 0 ||
+      (base !== undefined && base.secondary_keys !== undefined);
     if (base) {
       return {
         ...structuredClone(base),
         name: entry.name,
+        comment: entry.name,
         keys: [...entry.keys],
+        ...(writeSecondary ? { secondary_keys: [...entry.secondaryKeys] } : {}),
         content: entry.content,
         enabled: entry.enabled,
         constant: entry.constant,
+        selective: entry.selective,
+        use_regex: entry.useRegex,
         insertion_order: entry.insertionOrder,
+        extensions: baseExt,
       };
     }
     return {
       id: idx,
       name: entry.name,
+      comment: entry.name,
       keys: [...entry.keys],
+      ...(writeSecondary ? { secondary_keys: [...entry.secondaryKeys] } : {}),
       content: entry.content,
       enabled: entry.enabled,
       constant: entry.constant,
+      selective: entry.selective,
+      use_regex: entry.useRegex,
       insertion_order: entry.insertionOrder,
-      use_regex: false,
-      extensions: {},
+      extensions: baseExt,
     };
   });
 

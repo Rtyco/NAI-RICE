@@ -470,10 +470,13 @@ export class RisuWorkspace {
               : entry.name.trim()
                 ? [entry.name.trim()]
                 : [],
+            secondaryKeys: [],
             content: entry.content,
             enabled: entry.enabled !== false,
             constant: entry.constant === true,
-            insertionOrder: (idx + 1) * 10,
+            selective: false,
+            useRegex: false,
+            insertionOrder: 100,
           }))
         : [],
       assets: [],
@@ -547,9 +550,17 @@ export class RisuWorkspace {
         session.fields.name = f.name;
         changes.push('이름');
       }
+      if (f.nickname !== undefined) {
+        session.fields.nickname = f.nickname;
+        changes.push('닉네임');
+      }
       if (f.creator !== undefined) {
         session.fields.creator = f.creator;
         changes.push('제작자');
+      }
+      if (f.characterVersion !== undefined) {
+        session.fields.characterVersion = f.characterVersion;
+        changes.push('캐릭터 버전');
       }
       if (f.tags !== undefined) {
         session.fields.tags = [...f.tags];
@@ -557,7 +568,7 @@ export class RisuWorkspace {
       }
       if (f.description !== undefined) {
         session.fields.description = f.description;
-        changes.push('외형·설명');
+        changes.push('설명');
       }
       if (f.personality !== undefined) {
         session.fields.personality = f.personality;
@@ -569,15 +580,47 @@ export class RisuWorkspace {
       }
       if (f.firstMessage !== undefined) {
         session.fields.firstMessage = f.firstMessage;
-        changes.push('첫 대사');
+        changes.push('첫 메시지');
+      }
+      if (f.exampleMessage !== undefined) {
+        session.fields.exampleMessage = f.exampleMessage;
+        changes.push('예시 대화');
       }
       if (f.systemPrompt !== undefined) {
         session.fields.systemPrompt = f.systemPrompt;
         changes.push('시스템 프롬프트');
       }
+      if (f.postHistoryInstructions !== undefined) {
+        session.fields.postHistoryInstructions = f.postHistoryInstructions;
+        changes.push('글로벌 노트 덮어쓰기');
+      }
       if (f.creatorNotes !== undefined) {
         session.fields.creatorNotes = f.creatorNotes;
-        changes.push('제작자 메모');
+        changes.push('제작자 코멘트');
+      }
+      if (f.additionalText !== undefined) {
+        session.fields.additionalText = f.additionalText;
+        changes.push('추가 디스크립션');
+      }
+      if (f.depthPromptDepth !== undefined) {
+        session.fields.depthPromptDepth = f.depthPromptDepth;
+        changes.push('깊이 프롬프트');
+      }
+      if (f.depthPromptText !== undefined) {
+        session.fields.depthPromptText = f.depthPromptText;
+        if (!changes.includes('깊이 프롬프트')) changes.push('깊이 프롬프트');
+      }
+      if (f.backgroundHTML !== undefined) {
+        session.fields.backgroundHTML = f.backgroundHTML;
+        changes.push('백그라운드 임베딩');
+      }
+      if (f.defaultVariables !== undefined) {
+        session.fields.defaultVariables = f.defaultVariables;
+        changes.push('기본 변수');
+      }
+      if (f.customModuleToggle !== undefined) {
+        session.fields.customModuleToggle = f.customModuleToggle;
+        changes.push('커스텀 토글');
       }
     }
     if (patch.upsertLoreEntries?.length) {
@@ -595,10 +638,13 @@ export class RisuWorkspace {
             uid: `new:${randomUUID()}`,
             name: incoming.name.trim(),
             keys: incoming.keys ? [...incoming.keys] : [incoming.name.trim()],
+            secondaryKeys: [],
             content: incoming.content,
             enabled: incoming.enabled ?? true,
             constant: incoming.constant ?? false,
-            insertionOrder: (session.loreEntries.length + 1) * 10,
+            selective: false,
+            useRegex: false,
+            insertionOrder: 100,
           });
         }
       }
@@ -796,7 +842,7 @@ export class RisuWorkspace {
   async replacePortraitFromDialog(): Promise<RisuCardSummary | null> {
     this.requireSession();
     const picked = await this.dialog.showOpenDialog({
-      title: '대표 초상화 이미지 선택',
+      title: '캐릭터 아이콘 이미지 선택',
       properties: ['openFile'],
       filters: [{ name: '이미지', extensions: ['png', 'webp', 'avif', 'jpg', 'jpeg'] }],
     });

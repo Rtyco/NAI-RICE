@@ -17,12 +17,13 @@ import {
   useRisuStore,
 } from '../../risuStore';
 import { useStore } from '../../store';
+import { RisuAdvancedEditor } from './risu/RisuAdvancedEditor';
 import { RisuAssetsEditor } from './risu/RisuAssetsEditor';
 import { RisuBasicEditor } from './risu/RisuBasicEditor';
 import { RisuCardListPanel } from './risu/RisuCardListPanel';
 import { RisuLorebookEditor } from './risu/RisuLorebookEditor';
 
-type RisuSubTab = 'basic' | 'lorebook' | 'assets';
+type RisuSubTab = 'basic' | 'advanced' | 'lorebook' | 'assets';
 
 export function RisuCardWorkspace() {
   const summary = useRisuStore((state) => state.summary);
@@ -131,6 +132,18 @@ export function RisuCardWorkspace() {
   };
 
   const imageAssetCount = summary ? summary.assets.filter((item) => item.isImage).length : 0;
+  const advancedFilledCount = summary
+    ? [
+        summary.fields.systemPrompt,
+        summary.fields.postHistoryInstructions,
+        summary.fields.additionalText,
+        summary.fields.exampleMessage,
+        summary.fields.depthPromptText,
+        summary.fields.backgroundHTML,
+        summary.fields.defaultVariables,
+        summary.fields.customModuleToggle,
+      ].filter((value) => Boolean(value.trim())).length
+    : 0;
 
   return (
     <div
@@ -146,7 +159,7 @@ export function RisuCardWorkspace() {
           busy={busy}
           library={library}
           sheetMenuItems={sheetMenuItems}
-          ownsBulkShortcuts={subTab === 'basic'}
+          ownsBulkShortcuts={subTab === 'basic' || subTab === 'advanced'}
           onDeleteCards={(targets) => void confirmDeleteCards(targets)}
         />
         {listStage === 'open' && <PanelResizer panel="risu-list" />}
@@ -200,6 +213,18 @@ export function RisuCardWorkspace() {
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={subTab === 'advanced'}
+                  className={`mcp-subtab ${subTab === 'advanced' ? 'active' : ''}`}
+                  onClick={() => setSubTab('advanced')}
+                >
+                  <span>고급 설정</span>
+                  {advancedFilledCount > 0 && (
+                    <span className="mcp-tab-count">{advancedFilledCount}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={subTab === 'lorebook'}
                   className={`mcp-subtab ${subTab === 'lorebook' ? 'active' : ''}`}
                   onClick={() => setSubTab('lorebook')}
@@ -214,13 +239,14 @@ export function RisuCardWorkspace() {
                   className={`mcp-subtab ${subTab === 'assets' ? 'active' : ''}`}
                   onClick={() => setSubTab('assets')}
                 >
-                  <span>에셋</span>
+                  <span>추가 에셋</span>
                   <span className="mcp-tab-count">{imageAssetCount}</span>
                 </button>
               </div>
 
               <div className="risu-main-pane">
                 {subTab === 'basic' && <RisuBasicEditor summary={summary} />}
+                {subTab === 'advanced' && <RisuAdvancedEditor summary={summary} />}
                 {subTab === 'lorebook' && <RisuLorebookEditor summary={summary} />}
                 {subTab === 'assets' && <RisuAssetsEditor summary={summary} />}
               </div>
