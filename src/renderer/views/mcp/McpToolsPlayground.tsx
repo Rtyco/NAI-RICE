@@ -1,13 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type PointerEvent,
-} from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import {
   MCP_ACTIVITY_KIND_LABEL,
   mcpToolTitle,
@@ -15,9 +6,9 @@ import {
 } from '../../../core/ai/toolCatalog';
 import type { McpSettings, McpToolInfo, McpToolTestResult } from '../../../core/ai/types';
 import { showContextMenu } from '../../components/contextMenuStore';
-import { edgeScrollStep } from '../../components/edgeScroll';
 import { Icon } from '../../components/Icon';
 import { PanelResizer } from '../../components/PanelResizer';
+import { useBoxSelection } from '../../components/useBoxSelection';
 import { mcpApi } from '../../desktop';
 import { cycleMcpTools, mcpToolsStageOf, setPeek, stageTitle, useLayout } from '../../layout';
 import { useMcpStore } from '../../mcpStore';
@@ -29,10 +20,6 @@ import { McpToolRunnerPanel } from './McpToolRunnerPanel';
 
 const KIND_LABEL = MCP_ACTIVITY_KIND_LABEL;
 const RISU_TOOLS = RISU_CARD_TOOL_NAMES;
-const DRAG_THRESHOLD = 5;
-
-type MarqueeMode = 'replace' | 'add' | 'remove';
-type ItemRect = { name: string; left: number; top: number; right: number; bottom: number };
 
 function blockStateOf(tool: McpToolInfo, mcp: McpSettings) {
   const risu = RISU_TOOLS.has(tool.name) && !mcp.allowRisuCardRead;
@@ -68,28 +55,7 @@ export function McpToolsPlayground() {
   const [testLimit, setTestLimit] = useState<number>(10);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<McpToolTestResult>();
-  const [dragHits, setDragHits] = useState<Set<string>>(() => new Set());
-
   const anchorRef = useRef<string>(undefined);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const suppressClick = useRef(false);
-  const dragHitsRef = useRef<Set<string>>(new Set());
-
-  const drag = useRef<{
-    x: number;
-    y: number;
-    pointerId: number;
-    mode: MarqueeMode;
-    moved: boolean;
-    startedOnItem: boolean;
-    captured: boolean;
-    cleanupWindow?: () => void;
-    clientX: number;
-    clientY: number;
-    items?: ItemRect[];
-    frame: number;
-  } | null>(null);
 
   const patchMcp = useCallback(
     (patch: Partial<McpSettings>) =>
@@ -124,6 +90,17 @@ export function McpToolsPlayground() {
 
   // 화면 표시 순서(범주별)와 일치하는 가시 목록 — Shift 범위 체크 및 방향키 이동 기준.
   const visibleOrdered = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+  const visibleNames = useMemo(() => visibleOrdered.map((tool) => tool.name), [visibleOrdered]);
+
+  const selection = useBoxSelection<HTMLDivElement>(visibleNames, () => undefined, {
+    selectAllKey: () => visibleNames,
+    allowOnItems: true,
+  });
+
+  const pickedTools = useMemo(
+    () => visibleOrdered.filter((tool) => selection.isSelected(tool.name)),
+    [visibleOrdered, selection],
+  );
 
   const activeName = pickedName ?? selectedToolName ?? visibleOrdered[0]?.name ?? tools[0]?.name;
   const activeTool: McpToolInfo | undefined = tools.find((item) => item.name === activeName);
@@ -183,12 +160,15 @@ export function McpToolsPlayground() {
     [applyAllowedChange],
   );
 
-  const invertVisibleTools = useCallback(async () => {
-    if (!visibleOrdered.length) return;
-    const toAllow = visibleOrdered.filter((tool) => blockStateOf(tool, mcp).blocked);
-    const toBlock = visibleOrdered.filter((tool) => !blockStateOf(tool, mcp).blocked);
-    await applyAllowedChange(toAllow, toBlock);
-  }, [visibleOrdered, mcp, applyAllowedChange]);
+  const invertToolsAllowed = useCallback(
+    async (targets: McpToolInfo[]) => {
+      if (!targets.length) return;
+      const toAllow = targets.filter((tool) => blockStateOf(tool, mcp).blocked);
+      const toBlock = targets.filter((tool) => !blockStateOf(tool, mcp).blocked);
+      await applyAllowedChange(toAllow, toBlock);
+    },
+    [mcp, applyAllowedChange],
+  );
 
   const toggleToolAllowed = async (tool: McpToolInfo, range = false) => {
     const allow = blockStateOf(tool, mcp).blocked;
@@ -225,187 +205,10 @@ export function McpToolsPlayground() {
   };
 
   useShortcut(
-    'Ctrl+A',
-    () => void setToolsAllowed(visibleOrdered, true),
-    visibleOrdered.length > 0 && visibleAllowedCount < visibleOrdered.length,
+    'Ctrl+Shift+I',
+    () => selection.selectAll(visibleNames.filter((name) => !selection.selected.has(name))),
+    visibleNames.length > 0,
   );
-  useShortcut('Ctrl+D', () => void setToolsAllowed(visibleOrdered, false), visibleAllowedCount > 0);
-  useShortcut('Ctrl+Shift+I', () => void invertVisibleTools(), visibleOrdered.length > 0);
-
-  const endDrag = useCallback(() => {
-    const current = drag.current;
-    if (current?.frame) cancelAnimationFrame(current.frame);
-    current?.cleanupWindow?.();
-    drag.current = null;
-    if (boxRef.current) boxRef.current.style.display = 'none';
-    if (dragHitsRef.current.size) {
-      dragHitsRef.current = new Set();
-      setDragHits(new Set());
-    }
-  }, []);
-
-  useEffect(() => endDrag, [endDrag]);
-
-  const pointInScroll = (clientX: number, clientY: number) => {
-    const element = scrollRef.current!;
-    const rect = element.getBoundingClientRect();
-    return {
-      x: clientX - rect.left + element.scrollLeft,
-      y: clientY - rect.top + element.scrollTop,
-    };
-  };
-
-  const extendDrag = () => {
-    const current = drag.current;
-    const element = scrollRef.current;
-    if (!current || !element) return;
-    const end = pointInScroll(current.clientX, current.clientY);
-    if (!current.moved && Math.hypot(end.x - current.x, end.y - current.y) < DRAG_THRESHOLD) return;
-    if (!current.moved) {
-      current.moved = true;
-      if (!current.captured) {
-        current.captured = true;
-        current.cleanupWindow?.();
-        current.cleanupWindow = undefined;
-        try {
-          element.setPointerCapture(current.pointerId);
-        } catch {
-          // 포인터가 이미 끝났으면 무시한다.
-        }
-      }
-    }
-    const left = Math.min(current.x, end.x);
-    const top = Math.min(current.y, end.y);
-    const right = Math.max(current.x, end.x);
-    const bottom = Math.max(current.y, end.y);
-    const box = boxRef.current;
-    if (box) {
-      Object.assign(box.style, {
-        display: 'block',
-        left: `${left}px`,
-        top: `${top}px`,
-        width: `${right - left}px`,
-        height: `${bottom - top}px`,
-      });
-    }
-    if (!current.items) {
-      const bounds = element.getBoundingClientRect();
-      current.items = Array.from(element.querySelectorAll<HTMLElement>('[data-select-id]')).map(
-        (item) => {
-          const rect = item.getBoundingClientRect();
-          const itemLeft = rect.left - bounds.left + element.scrollLeft;
-          const itemTop = rect.top - bounds.top + element.scrollTop;
-          return {
-            name: item.dataset.selectId!,
-            left: itemLeft,
-            top: itemTop,
-            right: itemLeft + rect.width,
-            bottom: itemTop + rect.height,
-          };
-        },
-      );
-    }
-    const hits = new Set<string>();
-    for (const item of current.items) {
-      if (item.left < right && item.right > left && item.top < bottom && item.bottom > top) {
-        hits.add(item.name);
-      }
-    }
-    const prev = dragHitsRef.current;
-    if (hits.size !== prev.size || [...hits].some((name) => !prev.has(name))) {
-      dragHitsRef.current = hits;
-      setDragHits(hits);
-    }
-  };
-
-  const tickDrag = () => {
-    const current = drag.current;
-    const element = scrollRef.current;
-    if (!current || !element) return;
-    current.frame = 0;
-    const step = current.moved
-      ? edgeScrollStep(element.getBoundingClientRect(), current.clientY)
-      : 0;
-    const before = element.scrollTop;
-    if (step) element.scrollTop += step;
-    extendDrag();
-    if (element.scrollTop !== before) current.frame = requestAnimationFrame(tickDrag);
-  };
-
-  const onCatalogPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !scrollRef.current) return;
-    const target = event.target as HTMLElement;
-    if (target.closest('input, select, textarea, a')) return;
-    const rowEl = target.closest('[data-select-id]');
-    const startedOnItem = Boolean(rowEl);
-    const start = pointInScroll(event.clientX, event.clientY);
-    const mode: MarqueeMode = event.altKey
-      ? 'remove'
-      : event.ctrlKey || event.metaKey || event.shiftKey
-        ? 'add'
-        : 'replace';
-    let cleanupWindow: (() => void) | undefined;
-    if (startedOnItem) {
-      const cancelUnmoved = (up: globalThis.PointerEvent) => {
-        if (drag.current?.pointerId === up.pointerId && !drag.current.captured) endDrag();
-      };
-      window.addEventListener('pointerup', cancelUnmoved);
-      window.addEventListener('pointercancel', cancelUnmoved);
-      cleanupWindow = () => {
-        window.removeEventListener('pointerup', cancelUnmoved);
-        window.removeEventListener('pointercancel', cancelUnmoved);
-      };
-    }
-    drag.current = {
-      ...start,
-      pointerId: event.pointerId,
-      mode,
-      moved: false,
-      startedOnItem,
-      captured: !startedOnItem,
-      cleanupWindow,
-      clientX: event.clientX,
-      clientY: event.clientY,
-      frame: 0,
-    };
-    if (!startedOnItem) scrollRef.current.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  };
-
-  const onCatalogPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const current = drag.current;
-    if (!current || current.pointerId !== event.pointerId) return;
-    current.clientX = event.clientX;
-    current.clientY = event.clientY;
-    if (!current.frame) current.frame = requestAnimationFrame(tickDrag);
-  };
-
-  const onCatalogPointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    const current = drag.current;
-    if (!current || current.pointerId !== event.pointerId) return;
-    current.clientX = event.clientX;
-    current.clientY = event.clientY;
-    extendDrag();
-    const wasMoved = current.moved;
-    const mode = current.mode;
-    const hits = new Set(dragHitsRef.current);
-    endDrag();
-    if (!wasMoved) return;
-    suppressClick.current = true;
-    queueMicrotask(() => {
-      suppressClick.current = false;
-    });
-    const hitTools = visibleOrdered.filter((tool) => hits.has(tool.name));
-    if (mode === 'add') {
-      void applyAllowedChange(hitTools, []);
-    } else if (mode === 'remove') {
-      void applyAllowedChange([], hitTools);
-    } else {
-      const missTools = visibleOrdered.filter((tool) => !hits.has(tool.name));
-      void applyAllowedChange(hitTools, missTools);
-    }
-  };
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!visibleOrdered.length) return;
@@ -418,46 +221,70 @@ export function McpToolsPlayground() {
       event.preventDefault();
       const prev = visibleOrdered[Math.max(0, idx === -1 ? 0 : idx - 1)];
       if (prev) selectTool(prev.name);
-    } else if (event.key === ' ' && activeTool) {
+    } else if (event.key === ' ') {
       event.preventDefault();
-      void toggleToolAllowed(activeTool, event.shiftKey);
+      if (pickedTools.length > 0) {
+        const shouldAllow = pickedTools.some((tool) => blockStateOf(tool, mcp).blocked);
+        void setToolsAllowed(pickedTools, shouldAllow);
+      } else if (activeTool) {
+        void toggleToolAllowed(activeTool, event.shiftKey);
+      }
     }
   };
 
   const onRowContextMenu = (event: MouseEvent, tool: McpToolInfo) => {
+    const picked = selection.isSelected(tool.name);
+    const multi = picked && pickedTools.length > 1;
     const blocked = blockStateOf(tool, mcp).blocked;
     showContextMenu(event, [
-      {
-        label: blocked ? '이 도구 차단 해제' : '이 도구 차단',
-        accessKey: 'T',
-        onSelect: () => void toggleToolAllowed(tool),
-      },
-      {
-        label: '이 도구만 허용',
-        accessKey: 'O',
-        onSelect: () => void allowOnlyTool(tool),
-      },
+      ...(multi
+        ? [
+            {
+              label: `선택한 ${pickedTools.length}개 허용`,
+              accessKey: 'A',
+              onSelect: () => void setToolsAllowed(pickedTools, true),
+            },
+            {
+              label: `선택한 ${pickedTools.length}개 차단`,
+              accessKey: 'B',
+              onSelect: () => void setToolsAllowed(pickedTools, false),
+            },
+            {
+              label: `선택한 ${pickedTools.length}개 허용 반전`,
+              accessKey: 'I',
+              onSelect: () => void invertToolsAllowed(pickedTools),
+            },
+          ]
+        : [
+            {
+              label: blocked ? '이 도구 차단 해제' : '이 도구 차단',
+              accessKey: 'T',
+              onSelect: () => void toggleToolAllowed(tool),
+            },
+            {
+              label: '이 도구만 허용',
+              accessKey: 'O',
+              onSelect: () => void allowOnlyTool(tool),
+            },
+          ]),
       'divider',
       {
         label: query.trim() ? '표시된 도구 모두 허용' : '모두 허용',
-        accessKey: 'A',
-        hint: 'Ctrl+A',
+        accessKey: 'E',
         disabled: visibleOrdered.length === 0 || visibleAllowedCount === visibleOrdered.length,
         onSelect: () => void setToolsAllowed(visibleOrdered, true),
       },
       {
         label: query.trim() ? '표시된 도구 모두 차단' : '모두 차단',
         accessKey: 'D',
-        hint: 'Ctrl+D',
         disabled: visibleAllowedCount === 0,
         onSelect: () => void setToolsAllowed(visibleOrdered, false),
       },
       {
-        label: '허용 상태 반전',
-        accessKey: 'I',
-        hint: 'Ctrl+Shift+I',
+        label: '표시된 도구 허용 반전',
+        accessKey: 'V',
         disabled: visibleOrdered.length === 0,
-        onSelect: () => void invertVisibleTools(),
+        onSelect: () => void invertToolsAllowed(visibleOrdered),
       },
       ...(mcp.disabledTools.length > 0
         ? [
@@ -539,7 +366,6 @@ export function McpToolsPlayground() {
               <button
                 type="button"
                 className="link-button"
-                title="모두 허용 (Ctrl+A)"
                 disabled={
                   visibleOrdered.length === 0 || visibleAllowedCount === visibleOrdered.length
                 }
@@ -550,7 +376,6 @@ export function McpToolsPlayground() {
               <button
                 type="button"
                 className="link-button"
-                title="모두 차단 (Ctrl+D)"
                 disabled={visibleAllowedCount === 0}
                 onClick={() => void setToolsAllowed(visibleOrdered, false)}
               >
@@ -559,9 +384,8 @@ export function McpToolsPlayground() {
               <button
                 type="button"
                 className="link-button"
-                title="허용 상태 반전 (Ctrl+Shift+I)"
                 disabled={visibleOrdered.length === 0}
-                onClick={() => void invertVisibleTools()}
+                onClick={() => void invertToolsAllowed(visibleOrdered)}
               >
                 반전
               </button>
@@ -597,16 +421,12 @@ export function McpToolsPlayground() {
         </div>
 
         <div
-          ref={scrollRef}
           className="mcp-catalog-scroll selectable"
           tabIndex={0}
           role="listbox"
           aria-label="MCP 도구"
+          {...selection.containerProps}
           onKeyDown={onListKeyDown}
-          onPointerDown={onCatalogPointerDown}
-          onPointerMove={onCatalogPointerMove}
-          onPointerUp={onCatalogPointerUp}
-          onPointerCancel={endDrag}
         >
           {groups.length ? (
             groups.map((group) => (
@@ -617,14 +437,19 @@ export function McpToolsPlayground() {
                 </div>
                 {group.items.map((tool) => {
                   const block = blockStateOf(tool, mcp);
-                  const hit = dragHits.has(tool.name);
+                  const picked = selection.isSelected(tool.name);
                   return (
                     <div
                       key={tool.name}
                       role="option"
                       data-select-id={tool.name}
                       aria-selected={activeTool?.name === tool.name}
-                      className={`mcp-catalog-row ${activeTool?.name === tool.name ? 'active' : ''} ${block.blocked ? 'blocked' : ''} ${hit ? 'picked' : ''}`}
+                      className={`mcp-catalog-row ${activeTool?.name === tool.name ? 'active' : ''} ${block.blocked ? 'blocked' : ''} ${picked ? 'picked' : ''}`}
+                      onClick={(event) => {
+                        if (!selection.clickItem(event, tool.name)) {
+                          selectTool(tool.name);
+                        }
+                      }}
                       onContextMenu={(event) => onRowContextMenu(event, tool)}
                     >
                       <input
@@ -632,6 +457,7 @@ export function McpToolsPlayground() {
                         checked={!block.blocked}
                         title={block.blocked ? `${tool.name} 차단 해제` : `${tool.name} 차단`}
                         aria-label={`${tool.name} MCP 호출 허용`}
+                        onClick={(event) => event.stopPropagation()}
                         onChange={(event) =>
                           void toggleToolAllowed(
                             tool,
@@ -640,14 +466,7 @@ export function McpToolsPlayground() {
                           )
                         }
                       />
-                      <button
-                        type="button"
-                        className="mcp-catalog-item"
-                        onClick={() => {
-                          if (suppressClick.current) return;
-                          selectTool(tool.name);
-                        }}
-                      >
+                      <div className="mcp-catalog-item">
                         <span className={`mcp-kind-badge kind-${tool.kind}`}>
                           {KIND_LABEL[tool.kind]}
                         </span>
@@ -656,7 +475,7 @@ export function McpToolsPlayground() {
                           <code>{tool.name}</code>
                         </span>
                         {block.blocked && <small className="mcp-blocked-tag">차단</small>}
-                      </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -676,8 +495,50 @@ export function McpToolsPlayground() {
               )}
             </p>
           )}
-          <div ref={boxRef} className="select-box" />
+          {selection.boxElement}
         </div>
+
+        {selection.selected.size > 0 && (
+          <div className="selection-bar mcp-catalog-selection">
+            <span className="selection-count">
+              {selection.selected.size}개<span className="bar-label"> 선택</span>
+            </span>
+            <button
+              type="button"
+              className="link-button"
+              title="선택한 도구 허용"
+              onClick={() => void setToolsAllowed(pickedTools, true)}
+            >
+              허용
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              title="선택한 도구 차단"
+              onClick={() => void setToolsAllowed(pickedTools, false)}
+            >
+              차단
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              title="선택 반전 (Ctrl+Shift+I)"
+              onClick={() =>
+                selection.selectAll(visibleNames.filter((name) => !selection.selected.has(name)))
+              }
+            >
+              반전
+            </button>
+            <button
+              type="button"
+              className="link-button with-icon"
+              title="선택 해제 (Esc)"
+              onClick={selection.clear}
+            >
+              <Icon name="close" size={13} />
+            </button>
+          </div>
+        )}
       </aside>
 
       {stage === 'open' && <PanelResizer panel="mcp-tools" />}

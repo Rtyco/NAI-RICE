@@ -1126,6 +1126,11 @@
   padding-left: 6px;
   border: 1px solid transparent;
   border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.mcp-catalog-selection {
+  margin: 0 8px 8px;
 }
 .mcp-catalog-row:hover {
   background: var(--bg-3);
