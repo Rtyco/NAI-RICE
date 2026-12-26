@@ -16,6 +16,7 @@ import type {
 import type { RisuCardLayoutEntry, RisuPackScenesRequest } from '../shared/ipc';
 import { useAgentStore } from './agentStore';
 import { addAidFromImage, type AidSection } from './aidImport';
+import { confirmDialog } from './components/dialogStack';
 import { risuApi } from './desktop';
 import { setAgentDrawerOpen, setWorkspaceMode } from './layout';
 import { setMcpTab } from './mcpStore';
@@ -502,17 +503,32 @@ export async function addRisuAssetsFromDialog(): Promise<void> {
   }
 }
 
-export async function setRisuAssetAsPortrait(assetId: string): Promise<void> {
+export async function setRisuAssetAsPortrait(assetId: string, silentUndo = false): Promise<void> {
+  const prevSummary = get().summary;
+  const previousPortraitId = prevSummary?.portraitAssetId;
+  const targetName = prevSummary?.assets.find((item) => item.id === assetId)?.name;
   try {
     const summary = await risuApi().risuSetAssetPortrait(assetId);
     set((state) => {
       const nextThumbs = { ...state.thumbs };
+      const nextFull = { ...state.fullImages };
       const nextAvatars = { ...state.cardAvatars };
-      if (summary.portraitAssetId) delete nextThumbs[summary.portraitAssetId];
+      if (summary.portraitAssetId) {
+        delete nextThumbs[summary.portraitAssetId];
+        delete nextFull[summary.portraitAssetId];
+      }
       delete nextAvatars[summary.sessionId];
-      return { summary, thumbs: nextThumbs, cardAvatars: nextAvatars };
+      return { summary, thumbs: nextThumbs, fullImages: nextFull, cardAvatars: nextAvatars };
     });
-    toast('선택한 이미지를 대표 초상화로 지정했습니다.');
+    const label = targetName ? `「${targetName}」을(를)` : '선택한 이미지를';
+    const undoAction =
+      !silentUndo && previousPortraitId && previousPortraitId !== assetId
+        ? {
+            label: '실행 취소',
+            onClick: () => void setRisuAssetAsPortrait(previousPortraitId, true),
+          }
+        : undefined;
+    toast(`${label} 캐릭터 아이콘으로 지정했습니다.`, 'info', undoAction);
   } catch (error) {
     toast(errorMessage(error), 'error');
   }
@@ -582,9 +598,17 @@ export async function sendRisuAssetToAid(assetId: string, section: AidSection): 
 export async function sendRisuAssetsToAid(assetIds: string[], section: AidSection): Promise<void> {
   if (!assetIds.length) return;
   const project = currentProject();
+  const prevProject = project
+    ? {
+        id: project.id,
+        aidMode: project.aidMode,
+        characterReferenceIds: [...project.characterReferenceIds],
+        vibeIds: [...project.vibeIds],
+      }
+    : undefined;
   const label = section === 'characterReferences' ? '캐릭터 레퍼런스' : '바이브';
   await run('라이브러리에 추가하는 중', async () => {
-    let added = 0;
+    const addedIds: string[] = [];
     let lastId: string | undefined;
     let lastName = '';
     for (const assetId of assetIds) {
@@ -596,27 +620,59 @@ export async function sendRisuAssetsToAid(assetIds: string[], section: AidSectio
         full.name,
         project?.id,
       );
+      addedIds.push(lastId);
       lastName = full.name;
-      added += 1;
     }
-    if (!added) {
+    if (!addedIds.length) {
       toast('이미지 데이터를 읽을 수 없습니다.', 'error');
       return;
     }
-    if (added === 1) {
+    const undo = {
+      label: '실행 취소',
+      onClick: () => {
+        const addedSet = new Set(addedIds);
+        updateLibrary((current) => {
+          let next = {
+            ...current,
+            [section]: (current[section] as Array<{ id: string }>).filter(
+              (item) => !addedSet.has(item.id),
+            ),
+          };
+          if (prevProject) {
+            next = patchItem(next, 'projects', prevProject.id, (item) => ({
+              ...item,
+              aidMode: prevProject.aidMode,
+              characterReferenceIds: prevProject.characterReferenceIds,
+              vibeIds: prevProject.vibeIds,
+            }));
+          }
+          return next;
+        });
+        toast(`${label} 추가를 되돌렸습니다.`);
+      },
+    };
+    if (addedIds.length === 1) {
       if (project) {
-        toast(`「${lastName}」을(를) ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`);
+        toast(
+          `「${lastName}」을(를) ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`,
+          'info',
+          undo,
+        );
       } else if (lastId) {
-        toast(`「${lastName}」을(를) 새 ${label}로 추가했습니다.`);
+        toast(`「${lastName}」을(를) 새 ${label}로 추가했습니다.`, 'info', undo);
         setWorkspaceMode('normal');
         openLibrary(section, lastId);
       }
       return;
     }
     if (project) {
-      toast(`에셋 ${added}개를 ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`);
+      toast(
+        `에셋 ${addedIds.length}개를 ${label}로 추가해 작업 "${project.name}"에 연결했습니다.`,
+        'info',
+        undo,
+      );
     } else if (lastId) {
-      toast(`에셋 ${added}개를 새 ${label}로 추가했습니다.`);
+      toast(`에셋 ${addedIds.length}개를 새 ${label}로 추가했습니다.`, 'info', undo);
       setWorkspaceMode('normal');
       openLibrary(section, lastId);
     }
@@ -630,6 +686,14 @@ export async function sendRisuAssetToInpaint(assetId: string): Promise<void> {
     return;
   }
   const project = currentProject();
+  const ok = await confirmDialog({
+    title: '인페인트로 열기',
+    message: project
+      ? `「${full.name}」을(를) 새 인페인트 참고로 만들고 일반 모드로 이동하시겠습니까? 현재 작업 「${project.name}」의 인페인트 참고가 이 이미지로 바뀝니다.`
+      : `「${full.name}」을(를) 새 인페인트 참고로 만들고 일반 모드로 이동하시겠습니까?`,
+    confirmLabel: '열기',
+  });
+  if (!ok) return;
   const created = createReference(full.name);
   updateLibrary((current) => {
     let next = { ...current, references: [...current.references, created] };

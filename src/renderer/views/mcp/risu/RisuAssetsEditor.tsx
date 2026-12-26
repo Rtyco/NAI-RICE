@@ -11,9 +11,10 @@ import { buildRisuCbsSnippet } from '../../../../core/risu/RisuCardDocument';
 import type { RisuAssetInfo, RisuCardSummary } from '../../../../core/risu/types';
 import { CompareStage, type CompareSide } from '../../../components/CompareStage';
 import { showContextMenu } from '../../../components/contextMenuStore';
-import { openDialog } from '../../../components/dialogStack';
+import { confirmDialog, openDialog } from '../../../components/dialogStack';
 import { Icon } from '../../../components/Icon';
 import { ImageStage } from '../../../components/ImageStage';
+import { Menu } from '../../../components/ui';
 import { useBoxSelection } from '../../../components/useBoxSelection';
 import { toggleFilmstrip, useLayout } from '../../../layout';
 import { formatBytes } from '../../../lib/bytes';
@@ -30,7 +31,13 @@ import {
   setRisuAssetAsPortrait,
   useRisuStore,
 } from '../../../risuStore';
-import { readUiState, RESULT_GRID_COLUMN_CHOICES, saveUiState, toast } from '../../../store';
+import {
+  currentProject,
+  readUiState,
+  RESULT_GRID_COLUMN_CHOICES,
+  saveUiState,
+  toast,
+} from '../../../store';
 import { isTypingTarget, useShortcut } from '../../../useShortcut';
 import { RisuPackScenesDialog } from '../RisuPackScenesDialog';
 
@@ -173,8 +180,45 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
     saveUiState(COLUMNS_KEY, String(next));
   };
 
-  const deleteMany = (ids: string[]) => {
-    if (!ids.length) return;
+  const confirmSetPortrait = async (asset: RisuAssetInfo) => {
+    if (asset.id === summary.portraitAssetId) return;
+    if (summary.portraitAssetId) {
+      const ok = await confirmDialog({
+        title: '캐릭터 아이콘 변경',
+        message: <p>캐릭터 아이콘을 「{asset.name}」으로 바꾸시겠습니까?</p>,
+        confirmLabel: '변경',
+      });
+      if (!ok) return;
+    }
+    await setRisuAssetAsPortrait(asset.id);
+  };
+
+  const confirmDeleteMany = async (ids: string[], clearAfter = false): Promise<boolean> => {
+    if (!ids.length) return false;
+    const targets = imageAssets.filter((item) => ids.includes(item.id));
+    if (!targets.length) return false;
+    const includesPortrait = Boolean(
+      summary.portraitAssetId && ids.includes(summary.portraitAssetId),
+    );
+    const ok = await confirmDialog({
+      title: targets.length === 1 ? '에셋 삭제' : `에셋 ${targets.length}개 삭제`,
+      message: (
+        <>
+          <p>
+            {targets.length === 1
+              ? `「${targets[0].name}」 에셋을 카드에서 삭제하시겠습니까?`
+              : `선택한 에셋 ${targets.length}개를 카드에서 삭제하시겠습니까?`}
+          </p>
+          {includesPortrait && (
+            <p className="hint">현재 캐릭터 아이콘으로 지정된 이미지가 포함되어 있습니다.</p>
+          )}
+          <p className="hint">삭제한 에셋은 되돌릴 수 없습니다.</p>
+        </>
+      ),
+      confirmLabel: '삭제',
+      danger: true,
+    });
+    if (!ok) return false;
     if (activeId && ids.includes(activeId)) {
       const removed = new Set(ids);
       const idx = filtered.findIndex((item) => item.id === activeId);
@@ -186,13 +230,19 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
           .find((item) => !removed.has(item.id));
       setSelectedId(next?.id);
     }
-    void deleteRisuAssets(ids);
+    await deleteRisuAssets(ids);
+    if (clearAfter) selection.clear();
+    return true;
   };
 
-  const selection = useBoxSelection<HTMLDivElement>(visibleIds, deleteMany, {
-    selectAllKey: () => visibleIds,
-    allowOnItems: true,
-  });
+  const selection = useBoxSelection<HTMLDivElement>(
+    visibleIds,
+    (ids) => void confirmDeleteMany(ids, true),
+    {
+      selectAllKey: () => visibleIds,
+      allowOnItems: true,
+    },
+  );
 
   const canCompare = filtered.length >= 2;
   const effectiveMode: AssetViewMode = !filtered.length
@@ -359,7 +409,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
       }
       if (plain && event.code === 'KeyF' && selected && selected.id !== summary.portraitAssetId) {
         event.preventDefault();
-        void setRisuAssetAsPortrait(selected.id);
+        void confirmSetPortrait(selected);
         return;
       }
       if (plain && event.key === 'F2' && selected) {
@@ -374,7 +424,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
       }
       if (plain && event.key === 'Delete' && !selection.selected.size && selected) {
         event.preventDefault();
-        deleteMany([selected.id]);
+        void confirmDeleteMany([selected.id]);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -440,7 +490,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
                     label: '캐릭터 아이콘으로 지정',
                     accessKey: 'F',
                     hint: 'F',
-                    onSelect: () => void setRisuAssetAsPortrait(asset.id),
+                    onSelect: () => void confirmSetPortrait(asset),
                   },
                 ]
               : []),
@@ -486,10 +536,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
         label: multi ? `선택한 ${targetIds.length}개 삭제` : '삭제',
         accessKey: 'D',
         danger: true,
-        onSelect: () => {
-          deleteMany(targetIds);
-          if (multi) selection.clear();
-        },
+        onSelect: () => void confirmDeleteMany(targetIds, multi),
       },
     ]);
   };
@@ -505,17 +552,30 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
     });
   };
 
-  const addCbsLoreEntry = () => {
+  const addCbsLoreEntry = async () => {
     const snippet = buildRisuCbsSnippet(summary.assets);
     if (!snippet) {
       toast('로어북에 기록할 이미지 에셋이 없습니다.');
       return;
     }
-    const existing = summary.loreEntries.find((e) => e.name === '에셋 목록 (NAI RICE)');
+    const previousEntries = summary.loreEntries;
+    const existing = previousEntries.find((e) => e.name === '에셋 목록 (NAI RICE)');
+    if (existing) {
+      const ok = await confirmDialog({
+        title: '로어북 에셋 목록 갱신',
+        message: (
+          <p>
+            기존 로어북 항목 「에셋 목록 (NAI RICE)」의 내용을 현재 에셋 목록으로 덮어쓰시겠습니까?
+          </p>
+        ),
+        confirmLabel: '덮어쓰기',
+      });
+      if (!ok) return;
+    }
     const nextEntries = existing
-      ? summary.loreEntries.map((e) => (e.uid === existing.uid ? { ...e, content: snippet } : e))
+      ? previousEntries.map((e) => (e.uid === existing.uid ? { ...e, content: snippet } : e))
       : [
-          ...summary.loreEntries,
+          ...previousEntries,
           {
             uid: `new:${Date.now()}`,
             name: '에셋 목록 (NAI RICE)',
@@ -529,9 +589,47 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
             insertionOrder: 100,
           },
         ];
-    void saveRisuLorebook(summary.lorebookName, nextEntries).then(() => {
-      toast('로어북에 「에셋 목록 (NAI RICE)」 항목을 반영했습니다.');
+    await saveRisuLorebook(summary.lorebookName, nextEntries);
+    toast('로어북에 「에셋 목록 (NAI RICE)」 항목을 반영했습니다.', 'info', {
+      label: '실행 취소',
+      onClick: () => {
+        void saveRisuLorebook(summary.lorebookName, previousEntries).then(() =>
+          toast('로어북 변경을 되돌렸습니다.'),
+        );
+      },
     });
+  };
+
+  const openSendMenu = (event: MouseEvent, ids: string[]) => {
+    const single = ids.length === 1;
+    const targetProject = currentProject();
+    const destHint = targetProject ? `작업 "${targetProject.name}"` : '라이브러리';
+    showContextMenu(event, [
+      {
+        label: single
+          ? '캐릭터 레퍼런스로 추가'
+          : `선택한 ${ids.length}개를 캐릭터 레퍼런스로 추가`,
+        hint: destHint,
+        accessKey: 'R',
+        onSelect: () => void sendRisuAssetsToAid(ids, 'characterReferences'),
+      },
+      ...(single
+        ? [
+            {
+              label: '인페인트로 열기',
+              hint: destHint,
+              accessKey: 'E',
+              onSelect: () => void sendRisuAssetToInpaint(ids[0]),
+            },
+          ]
+        : []),
+      {
+        label: single ? '바이브로 추가' : `선택한 ${ids.length}개를 바이브로 추가`,
+        hint: destHint,
+        accessKey: 'V',
+        onSelect: () => void sendRisuAssetsToAid(ids, 'vibes'),
+      },
+    ]);
   };
 
   const aspectMeasured = useRef(false);
@@ -550,7 +648,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
       meta: assetMetaLabel(asset),
       isFavorite: isPortrait,
       favoriteTitle: isPortrait ? '캐릭터 아이콘' : '캐릭터 아이콘으로 지정',
-      onFavorite: isPortrait ? undefined : () => void setRisuAssetAsPortrait(asset.id),
+      onFavorite: isPortrait ? undefined : () => void confirmSetPortrait(asset),
       isPinned: isPartner && comparePinnedId === asset.id,
       onPin: isPartner
         ? () => setComparePinnedId((cur) => (cur === asset.id ? undefined : asset.id))
@@ -596,12 +694,20 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
           >
             <Icon name="plus" size={13} /> 파일 추가
           </button>
-          <button type="button" className="with-icon" onClick={copyCbs}>
-            <Icon name="copy" size={13} /> CBS 복사
-          </button>
-          <button type="button" className="link-button" onClick={addCbsLoreEntry}>
-            로어북에 추가
-          </button>
+          <Menu
+            label="CBS ▾"
+            align="left"
+            items={[
+              {
+                label: 'CBS 에셋 목록 복사',
+                onSelect: copyCbs,
+              },
+              {
+                label: '로어북에 「에셋 목록」 반영',
+                onSelect: () => void addCbsLoreEntry(),
+              },
+            ]}
+          />
           <label className="scene-search risu-asset-search">
             <Icon name="search" size={13} />
             <input
@@ -820,7 +926,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
             className={`with-icon ${selectedIsPortrait ? 'active' : ''}`}
             disabled={selectedIsPortrait}
             title={selectedIsPortrait ? '현재 캐릭터 아이콘' : '캐릭터 아이콘으로 지정 (F)'}
-            onClick={() => void setRisuAssetAsPortrait(selected.id)}
+            onClick={() => void confirmSetPortrait(selected)}
           >
             <Icon name="star" size={14} className={selectedIsPortrait ? 'filled' : ''} />
             <span className="result-label">아이콘</span>
@@ -828,36 +934,19 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
           <button
             type="button"
             className="with-icon"
-            title="캐릭터 레퍼런스로 추가"
-            onClick={() => void sendRisuAssetToAid(selected.id, 'characterReferences')}
+            title="레퍼런스 · 인페인트 · 바이브로 보내기"
+            aria-haspopup="menu"
+            onClick={(event) => openSendMenu(event, [selected.id])}
           >
-            <Icon name="portrait" size={14} />
-            <span className="result-label">레퍼런스</span>
-          </button>
-          <button
-            type="button"
-            className="with-icon"
-            title="인페인트로 열기"
-            onClick={() => void sendRisuAssetToInpaint(selected.id)}
-          >
-            <Icon name="reference" size={14} />
-            <span className="result-label">인페인트</span>
-          </button>
-          <button
-            type="button"
-            className="with-icon"
-            title="바이브로 추가"
-            onClick={() => void sendRisuAssetToAid(selected.id, 'vibes')}
-          >
-            <Icon name="vibe" size={14} />
-            <span className="result-label">바이브</span>
+            <Icon name="i2i" size={14} />
+            <span className="result-label">보내기 ▾</span>
           </button>
           <span className="header-spacer" />
           <button
             type="button"
             className="with-icon danger-quiet"
             title="에셋 삭제 (Delete)"
-            onClick={() => deleteMany([selected.id])}
+            onClick={() => void confirmDeleteMany([selected.id])}
           >
             <Icon name="trash" size={14} />
             <span className="result-label">삭제</span>
@@ -912,29 +1001,17 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
               <button
                 type="button"
                 className="with-icon"
-                title="선택한 에셋을 캐릭터 레퍼런스로 추가"
-                onClick={() =>
-                  void sendRisuAssetsToAid([...selection.selected], 'characterReferences')
-                }
+                title="선택한 에셋을 레퍼런스 · 바이브로 보내기"
+                aria-haspopup="menu"
+                onClick={(event) => openSendMenu(event, [...selection.selected])}
               >
-                <Icon name="portrait" size={14} /> 레퍼런스
-              </button>
-              <button
-                type="button"
-                className="with-icon"
-                title="선택한 에셋을 바이브로 추가"
-                onClick={() => void sendRisuAssetsToAid([...selection.selected], 'vibes')}
-              >
-                <Icon name="vibe" size={14} /> 바이브
+                <Icon name="i2i" size={14} /> 보내기 ▾
               </button>
               <button
                 type="button"
                 className="with-icon danger-quiet"
                 title="선택한 에셋 삭제"
-                onClick={() => {
-                  deleteMany([...selection.selected]);
-                  selection.clear();
-                }}
+                onClick={() => void confirmDeleteMany([...selection.selected], true)}
               >
                 <Icon name="trash" size={14} /> 삭제
               </button>
