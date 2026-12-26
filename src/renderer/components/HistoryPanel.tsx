@@ -143,41 +143,6 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
         <small>{records.length}</small>
         <Icon name="chevron" size={16} />
       </button>
-      {picking.selected.size > 0 && (
-        <div className="history-selection-bar">
-          <span>{picking.selected.size}장 선택</span>
-          <button
-            className="link-button"
-            onClick={() => openResultsExportDialog(projectId, records, [...picking.selected])}
-          >
-            내보내기
-          </button>
-          <button
-            className="link-button danger"
-            onClick={() => {
-              removeMany([...picking.selected]);
-              picking.clear();
-            }}
-          >
-            삭제
-          </button>
-          <button
-            className="link-button"
-            onClick={() =>
-              picking.selectAll(
-                shownRecords
-                  .filter((record) => !picking.isSelected(record.id))
-                  .map((record) => record.id),
-              )
-            }
-          >
-            반전
-          </button>
-          <button className="link-button" onClick={picking.clear}>
-            해제
-          </button>
-        </div>
-      )}
       <div className="history-list selectable" {...picking.containerProps}>
         {running.length > 0 && <StreamPreview jobIds={running} className="history-live" />}
         {waiting > 0 && <span className="history-waiting">생성 대기 {waiting}</span>}
@@ -216,6 +181,41 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
         {!records.length && !waiting && <p className="hint">결과가 없습니다.</p>}
         {picking.boxElement}
       </div>
+      {picking.selected.size > 0 && (
+        <div className="history-selection-bar">
+          <span>{picking.selected.size}장 선택</span>
+          <button
+            className="link-button"
+            onClick={() => openResultsExportDialog(projectId, records, [...picking.selected])}
+          >
+            내보내기
+          </button>
+          <button
+            className="link-button danger"
+            onClick={() => {
+              removeMany([...picking.selected]);
+              picking.clear();
+            }}
+          >
+            삭제
+          </button>
+          <button
+            className="link-button"
+            onClick={() =>
+              picking.selectAll(
+                shownRecords
+                  .filter((record) => !picking.isSelected(record.id))
+                  .map((record) => record.id),
+              )
+            }
+          >
+            반전
+          </button>
+          <button className="link-button" onClick={picking.clear}>
+            해제
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

@@ -25,11 +25,17 @@ function isCtrl(event: KeyboardEvent, key: string): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === key;
 }
 
+export function isTopModalContaining(element: HTMLElement | null): boolean {
+  if (!element) return false;
+  const top = [...document.querySelectorAll('.modal-backdrop')].at(-1);
+  return Boolean(top?.contains(element));
+}
+
 /** 항목 위에서 끌면 순서 바꾸기다(`allowOnItems`면 손잡이 외 항목 빈 공간에서도 범위 선택을 시작한다). `selectAllKey`는 본문 목록 하나에만 준다. */
 export function useBoxSelection<T extends HTMLElement>(
   ids: string[],
   onDelete: (ids: string[]) => void,
-  options: { selectAllKey?: () => string[]; allowOnItems?: boolean } = {},
+  options: { selectAllKey?: () => string[]; allowOnItems?: boolean; inModal?: boolean } = {},
 ) {
   const ref = useRef<T>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -66,24 +72,31 @@ export function useBoxSelection<T extends HTMLElement>(
 
   const onDeleteRef = useRef(onDelete);
   onDeleteRef.current = onDelete;
+  const inModal = Boolean(options.inModal);
   useEffect(() => {
     if (!selected.size) return;
     const onKey = (event: KeyboardEvent) => {
-      if (isTypingTarget(event.target)) return;
-      if (document.querySelector('.modal-backdrop')) return;
+      if (event.defaultPrevented || event.isComposing || isTypingTarget(event.target)) return;
+      if (
+        inModal
+          ? !isTopModalContaining(ref.current)
+          : Boolean(document.querySelector('.modal-backdrop'))
+      )
+        return;
       if (event.key === 'Delete') {
         event.preventDefault();
         onDeleteRef.current([...selected]);
       } else if (event.key === 'Escape') {
+        event.preventDefault();
         setSelected(new Set());
       } else if (isCtrl(event, 'd')) {
         event.preventDefault();
         setSelected(new Set());
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selected]);
+    window.addEventListener('keydown', onKey, inModal);
+    return () => window.removeEventListener('keydown', onKey, inModal);
+  }, [selected, inModal]);
 
   const selectAllKey = useRef(options.selectAllKey);
   selectAllKey.current = options.selectAllKey;
@@ -91,16 +104,21 @@ export function useBoxSelection<T extends HTMLElement>(
   useEffect(() => {
     if (!hasSelectAllKey) return;
     const onKey = (event: KeyboardEvent) => {
-      if (!isCtrl(event, 'a')) return;
+      if (event.defaultPrevented || event.isComposing || !isCtrl(event, 'a')) return;
       // 입력 칸에서는 글자 전체 선택을 둔다.
       if (isTypingTarget(event.target)) return;
-      if (document.querySelector('.modal-backdrop')) return;
+      if (
+        inModal
+          ? !isTopModalContaining(ref.current)
+          : Boolean(document.querySelector('.modal-backdrop'))
+      )
+        return;
       event.preventDefault();
       setSelected(new Set(selectAllKey.current?.() ?? []));
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [hasSelectAllKey]);
+    window.addEventListener('keydown', onKey, inModal);
+    return () => window.removeEventListener('keydown', onKey, inModal);
+  }, [hasSelectAllKey, inModal]);
 
   const point = (event: { clientX: number; clientY: number }) => {
     const element = ref.current!;
@@ -178,13 +196,17 @@ export function useBoxSelection<T extends HTMLElement>(
     const element = ref.current;
     if (!current || !element) return;
     current.frame = 0;
+    const scroller =
+      element.scrollHeight > element.clientHeight + 1
+        ? element
+        : (element.closest<HTMLElement>('.modal-body') ?? element);
     const step = current.moved
-      ? edgeScrollStep(element.getBoundingClientRect(), current.clientY)
+      ? edgeScrollStep(scroller.getBoundingClientRect(), current.clientY)
       : 0;
-    const before = element.scrollTop;
-    if (step) element.scrollTop += step;
+    const before = scroller.scrollTop;
+    if (step) scroller.scrollTop += step;
     extend();
-    if (element.scrollTop !== before) current.frame = requestAnimationFrame(tick);
+    if (scroller.scrollTop !== before) current.frame = requestAnimationFrame(tick);
   };
 
   const endDrag = () => {
@@ -194,6 +216,8 @@ export function useBoxSelection<T extends HTMLElement>(
     drag.current = null;
     if (boxRef.current) boxRef.current.style.display = 'none';
   };
+
+  useEffect(() => () => endDrag(), []);
 
   const allowOnItems = Boolean(options.allowOnItems);
 

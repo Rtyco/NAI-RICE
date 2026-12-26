@@ -297,6 +297,27 @@ export function QueueJobs() {
 
   return (
     <div className="queue-jobs selectable" {...selection.containerProps}>
+      {activeJobs.length > 0 && (
+        <div className="queue-group">
+          <div className="queue-group-head">
+            <span>실행 중 · 대기 중 ({activeJobs.length})</span>
+            {queuedIds.length > 1 && (
+              <button className="link-button" onClick={() => selection.selectAll(queuedIds)}>
+                대기 모두 선택
+              </button>
+            )}
+          </div>
+          {activeJobs.map(renderRow)}
+        </div>
+      )}
+      {finishedJobs.length > 0 && (
+        <div className="queue-group">
+          <div className="queue-group-head">
+            <span>완료 · 실패 · 취소 ({finishedJobs.length})</span>
+          </div>
+          {finishedJobs.map(renderRow)}
+        </div>
+      )}
       {selection.selected.size > 0 && (
         <div className="queue-selection-bar">
           <b>선택 {selection.selected.size}개</b>
@@ -336,27 +357,6 @@ export function QueueJobs() {
           <button className="link-button" onClick={selection.clear}>
             선택 해제
           </button>
-        </div>
-      )}
-      {activeJobs.length > 0 && (
-        <div className="queue-group">
-          <div className="queue-group-head">
-            <span>실행 중 · 대기 중 ({activeJobs.length})</span>
-            {queuedIds.length > 1 && (
-              <button className="link-button" onClick={() => selection.selectAll(queuedIds)}>
-                대기 모두 선택
-              </button>
-            )}
-          </div>
-          {activeJobs.map(renderRow)}
-        </div>
-      )}
-      {finishedJobs.length > 0 && (
-        <div className="queue-group">
-          <div className="queue-group-head">
-            <span>완료 · 실패 · 취소 ({finishedJobs.length})</span>
-          </div>
-          {finishedJobs.map(renderRow)}
         </div>
       )}
       {selection.boxElement}

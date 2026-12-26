@@ -44,7 +44,7 @@
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
   background: var(--accent-bg);
   font-size: 12px;
 }

@@ -321,14 +321,25 @@
   margin-top: 10px;
 }
 .export-pick-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-height: 40px;
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-1);
+}
+.export-pick-bar.has-selection {
+  border-color: var(--accent-line);
+  background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg-2);
+}
+.export-pick-clear {
+  margin-left: auto;
 }
 .export-pick-bar button {
   padding: 4px 8px;
@@ -411,6 +422,14 @@
 }
 .export-item.off {
   opacity: 0.4;
+}
+.export-item.picked {
+  border-color: var(--accent);
+  background: var(--accent-a12);
+  box-shadow: 0 0 0 2px var(--accent-a33);
+}
+.export-item.off.picked {
+  opacity: 0.78;
 }
 .export-item input {
   position: absolute;

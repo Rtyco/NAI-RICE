@@ -55,7 +55,7 @@ export function Modal({
   }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && isTopModal(ref.current)) onClose();
+      if (event.key === 'Escape' && !event.defaultPrevented && isTopModal(ref.current)) onClose();
       if (event.key === 'Enter' && !large) submitOnEnter(event, ref.current);
     };
     window.addEventListener('keydown', onKey);

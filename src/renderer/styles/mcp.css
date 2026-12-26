@@ -426,7 +426,7 @@
 }
 .mcp-timeline-selection {
   flex: none;
-  margin: 6px 14px 0;
+  margin: 0 14px 8px;
 }
 .mcp-timeline-list {
   min-width: 0;

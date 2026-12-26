@@ -318,50 +318,6 @@ export function McpActivityConsole() {
         </button>
       </div>
 
-      {selection.selected.size > 0 && (
-        <div className="selection-bar mcp-timeline-selection">
-          <span className="selection-count">
-            {selection.selected.size}건<span className="bar-label"> 선택</span>
-          </span>
-          <button
-            type="button"
-            className="with-icon"
-            title="선택한 호출 요약 복사"
-            onClick={() => copyActivitiesSummary(pickedEntries)}
-          >
-            <Icon name="copy" size={13} />
-            <span className="bar-label">요약 복사</span>
-          </button>
-          <button
-            type="button"
-            className="link-button"
-            title="선택한 호출 JSON 복사"
-            onClick={() => copyActivitiesJson(pickedEntries)}
-          >
-            JSON 복사
-          </button>
-          <button
-            type="button"
-            className="link-button"
-            title="선택 반전 (Ctrl+Shift+I)"
-            onClick={() =>
-              selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
-            }
-          >
-            반전
-          </button>
-          <button
-            type="button"
-            className="link-button with-icon"
-            title="선택 해제 (Esc)"
-            onClick={selection.clear}
-          >
-            <Icon name="close" size={13} />
-            <span className="bar-label">선택 해제</span>
-          </button>
-        </div>
-      )}
-
       <div className={`mcp-master-detail ${inspectorOpen && activeEntry ? 'with-inspector' : ''}`}>
         <div
           className="mcp-timeline-list selectable"
@@ -449,6 +405,50 @@ export function McpActivityConsole() {
           {activeEntry && <McpActivityInspector entry={activeEntry} onClose={closeInspector} />}
         </div>
       </div>
+
+      {selection.selected.size > 0 && (
+        <div className="selection-bar mcp-timeline-selection">
+          <span className="selection-count">
+            {selection.selected.size}건<span className="bar-label"> 선택</span>
+          </span>
+          <button
+            type="button"
+            className="with-icon"
+            title="선택한 호출 요약 복사"
+            onClick={() => copyActivitiesSummary(pickedEntries)}
+          >
+            <Icon name="copy" size={13} />
+            <span className="bar-label">요약 복사</span>
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            title="선택한 호출 JSON 복사"
+            onClick={() => copyActivitiesJson(pickedEntries)}
+          >
+            JSON 복사
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            title="선택 반전 (Ctrl+Shift+I)"
+            onClick={() =>
+              selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
+            }
+          >
+            반전
+          </button>
+          <button
+            type="button"
+            className="link-button with-icon"
+            title="선택 해제 (Esc)"
+            onClick={selection.clear}
+          >
+            <Icon name="close" size={13} />
+            <span className="bar-label">선택 해제</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

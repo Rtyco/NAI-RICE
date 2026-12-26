@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { GenerationSummary } from '../../src/core/domain/types';
 import type { ExportPick } from '../../src/renderer/exportPicks';
 import {
-  applyMarqueeExcluded,
   filterExportPicks,
+  includeOnlyPick,
   invertVisibleExcluded,
   setVisibleExcluded,
   togglePickRange,
@@ -39,7 +39,7 @@ describe('ExportPickSelection', () => {
     expect(filterExportPicks(picks, '  ')).toHaveLength(4);
   });
 
-  it('보이는 항목만 모두 선택·해제·반전한다', () => {
+  it('지정한 항목(표시 전체 또는 드래그 선택 묶음)만 포함·제외·반전한다', () => {
     const visible = keys.slice(0, 2);
     const cleared = setVisibleExcluded(new Set([keys[3]]), visible, true);
     expect([...cleared]).toEqual([keys[3], keys[0], keys[1]]);
@@ -59,17 +59,11 @@ describe('ExportPickSelection', () => {
     expect([...afterRangeOn]).toEqual([keys[0]]);
   });
 
-  it('마퀴 드래그(교체·추가·해제)가 보이는 항목에 맞게 동작한다', () => {
+  it('이 항목만 포함하면 보이는 나머지 항목은 제외하고 숨겨진 항목 상태는 유지한다', () => {
     const visible = keys.slice(0, 3);
     const base = new Set([keys[3]]);
 
-    const replaced = applyMarqueeExcluded(base, visible, new Set([keys[1]]), 'replace');
-    expect([...replaced].sort()).toEqual([keys[0], keys[2], keys[3]].sort());
-
-    const added = applyMarqueeExcluded(replaced, visible, new Set([keys[0]]), 'add');
-    expect([...added].sort()).toEqual([keys[2], keys[3]].sort());
-
-    const removed = applyMarqueeExcluded(added, visible, new Set([keys[0], keys[1]]), 'remove');
-    expect([...removed].sort()).toEqual([keys[0], keys[1], keys[2], keys[3]].sort());
+    const onlySecond = includeOnlyPick(base, visible, keys[1]);
+    expect([...onlySecond].sort()).toEqual([keys[0], keys[2], keys[3]].sort());
   });
 });

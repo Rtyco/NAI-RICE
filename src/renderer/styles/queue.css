@@ -160,15 +160,15 @@
 }
 .queue-selection-bar {
   position: sticky;
-  top: 0;
+  bottom: -10px;
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin: -6px -14px 6px;
+  margin: 6px -14px -10px;
   padding: 6px 14px;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
   background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg-2);
   font-size: 12px;
 }
