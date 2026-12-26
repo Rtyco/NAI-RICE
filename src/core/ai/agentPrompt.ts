@@ -1,4 +1,30 @@
-import type { AgentPromptStyle, AgentSettings } from './types';
+import type { AgentPromptStyle, AgentSettings, TagValidationMode } from './types';
+
+export const TAG_VALIDATION_OPTIONS: Array<{
+  value: TagValidationMode;
+  label: string;
+  shortLabel: string;
+  rule: string;
+}> = [
+  {
+    value: 'off',
+    label: '사용 안 함',
+    shortLabel: '끔',
+    rule: '저장 시 태그 사전 검사를 수행하지 않습니다. 정확한 Danbooru 태그명이 헷갈릴 때만 `search_danbooru_tags`를 참고하십시오.',
+  },
+  {
+    value: 'warn',
+    label: '자동 정규화 + 경고 (권장)',
+    shortLabel: '경고',
+    rule: '태그 중심 프롬프트를 작성할 때는 `search_danbooru_tags`로 내장 Danbooru 사전에 실존하는 정식 태그를 우선 조회하고, 필요 시 `validate_prompt_tags`로 검증하십시오. 저장 시 별칭·밑줄은 자동 정규화되며 미등록 토큰이 있으면 경고가 반환됩니다.',
+  },
+  {
+    value: 'strict',
+    label: '사전 태그 강제 (미등록 차단)',
+    shortLabel: '강제',
+    rule: '현재 사전 태그 강제 모드가 켜져 있습니다. 저장되는 모든 프롬프트 토큰(가중치·괄호·`<세트.조각>`·`artist:`·`year`·`rating:`·`Text:`·`source#`/`target#`/`mutual#`·`##주석##` 제외)은 반드시 내장 Danbooru·NovelAI 사전에 등록된 태그여야 합니다. 저장 전에 `search_danbooru_tags`로 태그를 찾고 `validate_prompt_tags`로 미등록 태그가 0개인지 확인하십시오. 저장이 차단되면 반환된 추천 정식 태그로 고쳐 다시 저장하십시오.',
+  },
+];
 
 export const AGENT_PROMPT_STYLE_OPTIONS: Array<{
   value: AgentPromptStyle;
@@ -58,6 +84,7 @@ export const DEFAULT_AGENT_SYSTEM_PROMPT = [
   '',
   '## NovelAI V4.5 / V5 프롬프트 작성 수칙',
   '- 프롬프트는 영어로 작성하고, 가중치 강조는 `{}`/`[]` 중첩 대신 숫자 문법(`1.15::tag::`, `0.85::tag::`, 보통 0.8~1.3 범위)을 사용하십시오.',
+  '- 태그 위주 프롬프트에서는 기억에 의존해 태그를 지어내지 말고, `search_danbooru_tags`로 내장 Danbooru 사전의 정식 태그를 확인하고 필요 시 `validate_prompt_tags`로 검증하십시오.',
   '- 상충 태그(`smiling`+`crying`, `closed eyes`+`looking at viewer` 등)를 피하십시오.',
   '- 수정 전에는 `get_project` 또는 `section`·`query`·`limit` 필터를 붙인 `list_projects`/`list_library`로 기존 프리셋과 중복되는 품질·화풍 태그가 없는지 먼저 확인하십시오.',
   '- `upsert_emotion_set`은 기존 씬을 보존할 때 `upsert` 또는 `append`를 사용하고, 전체 덮어쓰기(`replace`)는 사용자가 명시적으로 요청할 때만 사용하십시오.',
@@ -83,22 +110,29 @@ export function promptStyleOption(style: AgentPromptStyle) {
   );
 }
 
+export function tagValidationOption(mode: TagValidationMode | undefined) {
+  return TAG_VALIDATION_OPTIONS.find((item) => item.value === mode) ?? TAG_VALIDATION_OPTIONS[1];
+}
+
 export function buildAgentSystemPrompt(
   agent: Pick<AgentSettings, 'systemPrompt' | 'characterPromptStyle' | 'scenePromptStyle'> & {
     customInstructions?: string;
   },
+  tagValidation: TagValidationMode = 'warn',
 ): string {
   const base = agent.systemPrompt.trim() || DEFAULT_AGENT_SYSTEM_PROMPT;
   const custom = agent.customInstructions?.trim();
   const charRule = promptStyleOption(agent.characterPromptStyle);
   const sceneRule = promptStyleOption(agent.scenePromptStyle);
+  const validationRule = tagValidationOption(tagValidation);
 
   return [
     base,
     [
-      '## 프롬프트 자연어 제어 규칙 (현재 설정)',
+      '## 프롬프트 자연어 제어 및 태그 사전 규칙 (현재 설정)',
       `- 캐릭터 프롬프트 [${charRule.label}]: ${charRule.rule}`,
       `- 씬 프롬프트 [${sceneRule.label}]: ${sceneRule.rule}`,
+      `- 사전 태그 검증 [${validationRule.label}]: ${validationRule.rule}`,
     ].join('\n'),
     ...(custom ? [`## 사용자 커스텀 지침\n${custom}`] : []),
     IMMUTABLE_SECURITY_RULES,

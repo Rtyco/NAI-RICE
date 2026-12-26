@@ -969,9 +969,8 @@
   font-size: 12px;
   color: var(--text-2);
 }
-.mcp-batch-limit {
+.mcp-guardrail-fields {
   margin-top: 4px;
-  max-width: 240px;
 }
 .pill.safe {
   border-color: var(--green-line);
@@ -1242,6 +1241,24 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 10px;
+}
+.mcp-tool-input-wide {
+  grid-column: 1 / -1;
+}
+.mcp-tool-textarea {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg-0);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.mcp-tool-textarea:focus {
+  outline: none;
+  border-color: var(--accent-line);
 }
 .mcp-tool-output {
   display: flex;

@@ -570,6 +570,10 @@ export const mcpSettingsSchema = z.object({
     .array(z.string().min(1))
     .catch(() => [...DEFAULT_MCP_SETTINGS.disabledTools])
     .default(() => [...DEFAULT_MCP_SETTINGS.disabledTools]),
+  tagValidation: z
+    .enum(['off', 'warn', 'strict'])
+    .catch(DEFAULT_MCP_SETTINGS.tagValidation)
+    .default(DEFAULT_MCP_SETTINGS.tagValidation),
   hideRiskWarning: z
     .boolean()
     .catch(DEFAULT_MCP_SETTINGS.hideRiskWarning)

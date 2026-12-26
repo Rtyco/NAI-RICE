@@ -16,6 +16,7 @@ import { DockerService } from './services/DockerService';
 import { McpClientInstaller } from './services/McpClientInstaller';
 import { McpServer } from './services/McpServer';
 import { RisuWorkspace } from './services/RisuWorkspace';
+import { TagDictionaryService } from './services/TagDictionary';
 import { TokenizerFiles } from './services/TokenizerFiles';
 import { Exporter } from './services/Exporter';
 import { createFreshRoot, removeFreshRoot } from './services/freshData';
@@ -153,12 +154,16 @@ async function createServices(): Promise<AppServices> {
     onListChanged: (cards) => broadcast('risu:list-changed', cards),
   });
   await risu.initialize();
+  const tagDictionary = new TagDictionaryService({
+    searchDirs: [app.getAppPath(), path.join(app.getAppPath(), 'dist-renderer')],
+  });
   const aiTools = new AiTools({
     library,
     queue,
     requests,
     account,
     risu,
+    tagDictionary,
     onLibraryChanged: (change) => broadcast('mcp:library-changed', change),
     onGenerationAdded: (record) =>
       broadcast('generation:record-added', toGenerationSummary(record)),
@@ -289,6 +294,7 @@ app
     app.on('before-quit', (event) => {
       services.account.stopAutoRefresh();
       services.aiAgent.stop();
+      services.aiTools.dispose();
       services.docker.dispose();
       void services.mcp.stop();
       void services.workspaceLock.release();

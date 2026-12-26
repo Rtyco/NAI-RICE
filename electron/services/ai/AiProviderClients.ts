@@ -14,6 +14,7 @@ import type {
   AgentModelListResult,
   AgentModelOption,
   AgentSettings,
+  TagValidationMode,
 } from '../../../src/core/ai/types';
 import type { McpToolDefinition } from '../AiTools';
 import {
@@ -946,6 +947,7 @@ export async function callAgentProvider(input: {
   vertexCache: VertexTokenCache;
   conversation: InternalTurn[];
   agent: AgentSettings;
+  tagValidation?: TagValidationMode;
   endpointUrl: string;
   apiKey: string | undefined;
   tools: McpToolDefinition[];
@@ -957,6 +959,7 @@ export async function callAgentProvider(input: {
     vertexCache,
     conversation,
     agent,
+    tagValidation,
     endpointUrl,
     apiKey,
     tools,
@@ -969,7 +972,7 @@ export async function callAgentProvider(input: {
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const systemPrompt = systemPromptOverride ?? buildAgentSystemPrompt(agent);
+    const systemPrompt = systemPromptOverride ?? buildAgentSystemPrompt(agent, tagValidation);
     if (agent.provider === 'gemini') {
       return await callGeminiEndpoint(
         fetchImpl,

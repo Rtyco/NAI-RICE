@@ -14,9 +14,19 @@ import {
   type AgentMentionCandidate,
 } from '../../core/ai/agentMentions';
 import { estimateTextTokens, formatCompactTokens } from '../../core/ai/agentMetrics';
-import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from '../../core/ai/agentPrompt';
+import {
+  AGENT_PROMPT_STYLE_OPTIONS,
+  promptStyleOption,
+  TAG_VALIDATION_OPTIONS,
+  tagValidationOption,
+} from '../../core/ai/agentPrompt';
 import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
-import type { AgentContextRefItem, AgentPromptStyle } from '../../core/ai/types';
+import type {
+  AgentContextRefItem,
+  AgentPromptStyle,
+  McpSettings,
+  TagValidationMode,
+} from '../../core/ai/types';
 import {
   addAttachedMention,
   addAttachedPortraitAsReference,
@@ -47,6 +57,7 @@ import { Icon } from './Icon';
 
 export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const agent = useStore((state) => state.library?.settings.agent);
+  const mcp = useStore((state) => state.library?.settings.mcp);
   const library = useStore((state) => state.library);
   const view = useStore((state) => state.view);
   const detailEmotionId = useStore((state) => state.detailEmotionId);
@@ -197,6 +208,9 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
     patchSettings((current) => ({ ...current, agent: { ...current.agent, ...patch } }));
     if (flush) void flushSaves();
   };
+
+  const patchMcp = (patch: Partial<McpSettings>) =>
+    patchSettings((current) => ({ ...current, mcp: { ...current.mcp, ...patch } }));
 
   const togglePopover = (target: 'style' | 'metrics' | 'history' | 'refs' | 'auto') => {
     setOpenPopover((current) => {
@@ -440,6 +454,8 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
 
   const charStyleLabel = promptStyleOption(agent.characterPromptStyle).shortLabel;
   const sceneStyleLabel = promptStyleOption(agent.scenePromptStyle).shortLabel;
+  const tagValidation = mcp?.tagValidation ?? 'warn';
+  const tagValLabel = tagValidationOption(tagValidation).shortLabel;
   const cacheActive =
     session.metrics?.cache.status === 'hit' || session.metrics?.cache.status === 'write';
   const starterExamples = attachedCard
@@ -572,7 +588,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
             type="button"
             className={`ai-style-trigger ${shownPopover === 'style' ? 'active' : ''}`}
             aria-expanded={shownPopover === 'style'}
-            title={`자연어 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel}`}
+            title={`프롬프트 제어 · 캐릭터 ${charStyleLabel} / 씬 ${sceneStyleLabel} / 사전 ${tagValLabel}`}
             onClick={() => togglePopover('style')}
           >
             스타일 ▾
@@ -596,7 +612,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
         )}
 
         {shownPopover === 'style' && (
-          <div className="ai-style-popover" role="group" aria-label="자연어 제어">
+          <div className="ai-style-popover" role="group" aria-label="프롬프트 제어">
             <label>
               <span>캐릭터</span>
               <select
@@ -623,6 +639,21 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
                 {AGENT_PROMPT_STYLE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="full">
+              <span>사전</span>
+              <select
+                value={tagValidation}
+                onChange={(event) =>
+                  patchMcp({ tagValidation: event.target.value as TagValidationMode })
+                }
+              >
+                {TAG_VALIDATION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>

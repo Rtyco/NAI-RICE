@@ -292,8 +292,8 @@ export class AiAgentService {
   }
 
   private computeMetrics(): AgentSessionMetrics {
-    const { agent } = this.deps.getSettings();
-    const systemPrompt = buildAgentSystemPrompt(agent);
+    const { agent, mcp } = this.deps.getSettings();
+    const systemPrompt = buildAgentSystemPrompt(agent, mcp.tagValidation);
     const definitions = this.deps.tools.definitions();
     const liveMeta = this.modelMetaCache.get(agent.model.trim());
     const spec = resolveModelSpec({
@@ -1088,6 +1088,7 @@ export class AiAgentService {
       allowExport: agent.allowExport,
       allowImageTransfer: agent.allowImageTransfer,
       allowRisuCardRead: true,
+      tagValidation: mcp.tagValidation,
       freeOnly: mcp.freeOnly,
       pauseOnEnqueue: mcp.pauseOnEnqueue,
       maxBatchCount: mcp.maxBatchCount,
@@ -1625,6 +1626,7 @@ export class AiAgentService {
       vertexCache: this.vertexTokenCache,
       conversation: this.conversation,
       agent,
+      tagValidation: this.deps.getSettings().mcp.tagValidation,
       endpointUrl,
       apiKey,
       tools,

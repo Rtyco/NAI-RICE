@@ -201,21 +201,23 @@
 
 .ai-style-popover {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
   font-size: 11px;
 }
 .ai-style-popover label {
-  flex: 1 1 0;
   min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   color: var(--muted);
+}
+.ai-style-popover label.full {
+  grid-column: 1 / -1;
 }
 .ai-style-popover select {
   flex: 1 1 0;

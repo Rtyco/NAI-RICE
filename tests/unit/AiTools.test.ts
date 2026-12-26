@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiTools, type AiToolsLibraryPort } from '../../electron/services/AiTools';
 import { RisuWorkspace } from '../../electron/services/RisuWorkspace';
+import { TagDictionaryService } from '../../electron/services/TagDictionary';
 import type {
   GenerationJobSnapshot,
   GenerationRecord,
@@ -20,6 +21,10 @@ import { estimateJobAnlas } from '../../src/core/providers/NaiCost';
 import { toQueueView } from '../../src/core/jobs/QueueView';
 
 const tempDirs: string[] = [];
+const sharedTagDictionary = new TagDictionaryService({
+  searchDirs: [process.cwd()],
+  idleUnloadMs: 0,
+});
 
 afterEach(async () => {
   while (tempDirs.length) {
@@ -133,6 +138,7 @@ async function makeFixture(initial?: (lib: Library) => void) {
     requests,
     account,
     risu,
+    tagDictionary: sharedTagDictionary,
     onLibraryChanged,
     onGenerationAdded,
   });
@@ -309,8 +315,8 @@ describe('AiTools', () => {
   it('도구 카탈로그와 읽기 전용 도구 테스트 실행기를 안전하게 제공한다', async () => {
     const fixture = await makeFixture();
     const catalog = fixture.tools.getToolCatalog();
-    expect(catalog.length).toBe(19);
-    expect(catalog.filter((tool) => tool.readOnly).length).toBe(6);
+    expect(catalog.length).toBe(21);
+    expect(catalog.filter((tool) => tool.readOnly).length).toBe(8);
 
     const res = await fixture.tools.testReadOnlyTool('list_projects', {});
     expect(res.ok).toBe(true);
@@ -603,5 +609,142 @@ describe('AiTools', () => {
       },
     );
     expect(agentCall.isError).toBeUndefined();
+  });
+
+  it('search_danbooru_tags · validate_prompt_tags 도구와 저장 시 사전 태그 검증(off/warn/strict)이 MCP·에이전트 공통으로 동작한다', async () => {
+    const fixture = await makeFixture((lib) => {
+      lib.settings.mcp.tagValidation = 'warn';
+    });
+
+    const searched = await fixture.tools.testReadOnlyTool('search_danbooru_tags', {
+      queries: ['gray hair', 'twin tails'],
+      limit: 5,
+    });
+    expect(searched.ok).toBe(true);
+    const searchData = searched.data as {
+      dictionarySize: number;
+      results: Array<{ query: string; matches: Array<{ tag: string; matchedAlias?: string }> }>;
+    };
+    expect(searchData.dictionarySize).toBeGreaterThan(200_000);
+    expect(
+      searchData.results[0].matches.some(
+        (m) => m.tag === 'grey hair' && m.matchedAlias === 'gray hair',
+      ),
+    ).toBe(true);
+    expect(
+      searchData.results[1].matches.some(
+        (m) => m.tag === 'twintails' && m.matchedAlias === 'twin tails',
+      ),
+    ).toBe(true);
+
+    const validated = await fixture.tools.callTool('validate_prompt_tags', {
+      prompt: '1girl, long_hair, 1.2::smiling::, zzz_nonexistent_xyz_tag',
+    });
+    expect(validated.isError).toBeUndefined();
+    const valData = validated.data as {
+      valid: boolean;
+      normalizedPrompt: string;
+      unknownCount: number;
+      aliasFixCount: number;
+    };
+    expect(valData.valid).toBe(false);
+    expect(valData.unknownCount).toBe(1);
+    expect(valData.aliasFixCount).toBeGreaterThanOrEqual(2);
+    expect(valData.normalizedPrompt).toBe(
+      '1girl, long hair, 1.2::smile::, zzz_nonexistent_xyz_tag',
+    );
+
+    // warn 모드: 별칭·밑줄 자동 정규화 + 저장 성공 + 경고 반환
+    const warnSaved = await fixture.tools.callTool('upsert_character', {
+      name: '태그테스트',
+      promptSets: [
+        {
+          name: '기본',
+          positive: '1girl, long_hair, 1.2::smiling::, zzz_nonexistent_xyz_tag',
+          negative: '',
+        },
+      ],
+    });
+    expect(warnSaved.isError).toBeUndefined();
+    expect(fixture.getLibrary().characters[0].promptSets[0].positive).toBe(
+      '1girl, long hair, 1.2::smile::, zzz_nonexistent_xyz_tag',
+    );
+    const warnTagVal = (
+      warnSaved.data as { tagValidation?: { unknownCount: number; aliasFixCount: number } }
+    ).tagValidation;
+    expect(warnTagVal?.unknownCount).toBe(1);
+    expect(warnTagVal?.aliasFixCount).toBeGreaterThanOrEqual(2);
+
+    // strict 모드: 미등록 태그가 있으면 MCP·내장 에이전트 모두 저장을 차단한다.
+    const strictFixture = await makeFixture((lib) => {
+      lib.settings.mcp.tagValidation = 'strict';
+    });
+    const strictBlockedMcp = await strictFixture.tools.callTool('upsert_emotion_set', {
+      name: '엄격 테스트',
+      emotions: [
+        {
+          name: '기쁨',
+          prompt: 'smile, zzz_nonexistent_xyz_tag',
+          slots: [[{ prompt: 'blush', characterPrompts: ['zzz_slot_unknown_tag'], enabled: true }]],
+        },
+      ],
+    });
+    expect(strictBlockedMcp.isError).toBe(true);
+    expect(String((strictBlockedMcp.data as { error: string }).error)).toContain(
+      '사전 태그 강제 모드',
+    );
+    expect(strictFixture.getLibrary().emotionSets).toHaveLength(1);
+
+    const strictBlockedAgent = await strictFixture.tools.callTool(
+      'upsert_piece_set',
+      {
+        name: '조각 엄격',
+        pieces: [{ name: '의상', prompt: 'school uniform, zzz_nonexistent_xyz_tag', multi: false }],
+      },
+      {
+        source: 'agent',
+        allowWrite: true,
+        allowGenerate: true,
+        allowExport: true,
+        allowImageTransfer: false,
+        allowRisuCardRead: true,
+        tagValidation: 'strict',
+        freeOnly: true,
+        pauseOnEnqueue: true,
+        maxBatchCount: 40,
+      },
+    );
+    expect(strictBlockedAgent.isError).toBe(true);
+    expect(strictFixture.getLibrary().pieceSets).toHaveLength(0);
+
+    // strict 모드라도 정식·별칭·예외 문법만 있으면 자동 정규화 후 저장된다.
+    const strictOk = await strictFixture.tools.callTool('upsert_piece_set', {
+      name: '조각 엄격',
+      pieces: [
+        {
+          name: '의상',
+          prompt: '1.15::smiling::, long_hair, <base.light>, year 2025, very aesthetic',
+          multi: false,
+        },
+      ],
+    });
+    expect(strictOk.isError).toBeUndefined();
+    expect(strictFixture.getLibrary().pieceSets[0].pieces[0].prompt).toBe(
+      '1.15::smile::, long hair, <base.light>, year 2025, very aesthetic',
+    );
+
+    // off 모드: 정규화·차단 없이 원문 그대로 저장한다.
+    const offFixture = await makeFixture((lib) => {
+      lib.settings.mcp.tagValidation = 'off';
+    });
+    const offSaved = await offFixture.tools.callTool('upsert_character', {
+      name: '끄기테스트',
+      promptSets: [{ name: '기본', positive: 'long_hair, zzz_nonexistent_xyz_tag', negative: '' }],
+    });
+    expect(offSaved.isError).toBeUndefined();
+    expect(offFixture.getLibrary().characters[0].promptSets[0].positive).toBe(
+      'long_hair, zzz_nonexistent_xyz_tag',
+    );
+    expect((offSaved.data as { tagValidation?: unknown }).tagValidation).toBeUndefined();
   });
 });

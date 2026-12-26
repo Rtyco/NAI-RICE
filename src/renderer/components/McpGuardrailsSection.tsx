@@ -1,8 +1,9 @@
+import { TAG_VALIDATION_OPTIONS } from '../../core/ai/agentPrompt';
 import { RISU_CARD_TOOL_NAMES } from '../../core/ai/toolCatalog';
-import type { McpSettings } from '../../core/ai/types';
+import type { McpSettings, TagValidationMode } from '../../core/ai/types';
 import { setMcpTab } from '../mcpStore';
 import { confirmRisuCardAiWarning } from '../risuWarning';
-import { NumberField, Toggle } from './ui';
+import { NumberField, SelectField, Toggle } from './ui';
 
 export function McpGuardrailsSection({
   mcp,
@@ -74,6 +75,15 @@ export function McpGuardrailsSection({
             suffix="장"
             onChange={(maxBatchCount) => onPatch({ maxBatchCount })}
           />
+          <SelectField<TagValidationMode>
+            label="사전 태그 검증"
+            value={mcp.tagValidation}
+            options={TAG_VALIDATION_OPTIONS.map((item) => ({
+              value: item.value,
+              label: item.label,
+            }))}
+            onChange={(tagValidation) => onPatch({ tagValidation })}
+          />
         </div>
       </>
     );
@@ -141,7 +151,7 @@ export function McpGuardrailsSection({
         </div>
       )}
 
-      <div className="mcp-batch-limit">
+      <div className="two-column-fields mcp-guardrail-fields">
         <NumberField
           label="1회 최대 생성 수"
           value={mcp.maxBatchCount}
@@ -151,6 +161,15 @@ export function McpGuardrailsSection({
           suffix="장"
           disabled={!mcp.allowGenerate}
           onChange={(maxBatchCount) => onPatch({ maxBatchCount })}
+        />
+        <SelectField<TagValidationMode>
+          label="사전 태그 검증"
+          value={mcp.tagValidation}
+          options={TAG_VALIDATION_OPTIONS.map((item) => ({
+            value: item.value,
+            label: item.label,
+          }))}
+          onChange={(tagValidation) => onPatch({ tagValidation })}
         />
       </div>
     </div>

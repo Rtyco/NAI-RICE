@@ -2,21 +2,28 @@ import { useState } from 'react';
 import {
   AGENT_PROMPT_STYLE_OPTIONS,
   DEFAULT_AGENT_SYSTEM_PROMPT,
+  TAG_VALIDATION_OPTIONS,
 } from '../../../../core/ai/agentPrompt';
-import type { AgentPromptStyle, AgentSettings } from '../../../../core/ai/types';
+import type { AgentPromptStyle, AgentSettings, TagValidationMode } from '../../../../core/ai/types';
 import { Icon } from '../../../components/Icon';
 import { Card, SelectField } from '../../../components/ui';
+import { appCapabilities } from '../../../desktop';
 
 export function AgentPromptCard({
   agent,
+  tagValidation,
   layout,
   onPatch,
+  onChangeTagValidation,
 }: {
   agent: AgentSettings;
+  tagValidation: TagValidationMode;
   layout: 'compact' | 'wide';
   onPatch: (patch: Partial<AgentSettings>) => void;
+  onChangeTagValidation: (mode: TagValidationMode) => void;
 }) {
   const [showBasePrompt, setShowBasePrompt] = useState(false);
+  const web = appCapabilities().runtime === 'web';
 
   const isCustomPrompt =
     Boolean(agent.systemPrompt.trim()) &&
@@ -56,6 +63,16 @@ export function AgentPromptCard({
           onChange={(scenePromptStyle) => onPatch({ scenePromptStyle })}
         />
       </div>
+
+      <SelectField<TagValidationMode>
+        label={web ? '사전 태그 검증' : '사전 태그 검증 (MCP 공통)'}
+        value={tagValidation}
+        options={TAG_VALIDATION_OPTIONS.map((item) => ({
+          value: item.value,
+          label: item.label,
+        }))}
+        onChange={onChangeTagValidation}
+      />
 
       <label className="field agent-prompt-field">
         <div className="agent-prompt-head">

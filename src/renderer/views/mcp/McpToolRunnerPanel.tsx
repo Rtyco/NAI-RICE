@@ -17,6 +17,16 @@ const LIBRARY_SECTIONS = [
   { value: 'folderBriefs', label: '시리즈 시트' },
 ];
 
+const TAG_CATEGORIES = [
+  { value: '', label: '전체' },
+  { value: 'general', label: '일반 (general)' },
+  { value: 'artist', label: '작가 (artist)' },
+  { value: 'copyright', label: '작품 (copyright)' },
+  { value: 'character', label: '캐릭터 (character)' },
+  { value: 'meta', label: '메타 (meta)' },
+  { value: 'nai', label: 'NovelAI (nai)' },
+];
+
 type ParamSpec = {
   name: string;
   type: string;
@@ -50,6 +60,12 @@ export function McpToolRunnerPanel({
   onTestSectionChange,
   testLimit,
   onTestLimitChange,
+  testTagQueries,
+  onTestTagQueriesChange,
+  testTagCategory,
+  onTestTagCategoryChange,
+  testTagPrompt,
+  onTestTagPromptChange,
   running,
   result,
   onRunTest,
@@ -65,6 +81,12 @@ export function McpToolRunnerPanel({
   onTestSectionChange: (value: string) => void;
   testLimit: number;
   onTestLimitChange: (value: number) => void;
+  testTagQueries: string;
+  onTestTagQueriesChange: (value: string) => void;
+  testTagCategory: string;
+  onTestTagCategoryChange: (value: string) => void;
+  testTagPrompt: string;
+  onTestTagPromptChange: (value: string) => void;
   running: boolean;
   result?: McpToolTestResult;
   onRunTest: () => void;
@@ -166,6 +188,60 @@ export function McpToolRunnerPanel({
                     </option>
                   ))}
                 </select>
+              </label>
+            </div>
+          )}
+
+          {tool.name === 'search_danbooru_tags' && (
+            <div className="mcp-tool-inputs">
+              <label className="stack-field">
+                <span>검색어 (쉼표 구분)</span>
+                <input
+                  type="text"
+                  value={testTagQueries}
+                  placeholder="gray hair, twin tails, blush"
+                  onChange={(event) => onTestTagQueriesChange(event.target.value)}
+                />
+              </label>
+              <label className="stack-field">
+                <span>분류</span>
+                <select
+                  value={testTagCategory}
+                  onChange={(event) => onTestTagCategoryChange(event.target.value)}
+                >
+                  {TAG_CATEGORIES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="stack-field">
+                <span>검색어당 개수</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={Math.min(30, testLimit)}
+                  onChange={(event) =>
+                    onTestLimitChange(Math.max(1, Math.min(30, Number(event.target.value) || 1)))
+                  }
+                />
+              </label>
+            </div>
+          )}
+
+          {tool.name === 'validate_prompt_tags' && (
+            <div className="mcp-tool-inputs">
+              <label className="stack-field mcp-tool-input-wide">
+                <span>프롬프트</span>
+                <textarea
+                  className="mcp-tool-textarea"
+                  rows={3}
+                  value={testTagPrompt}
+                  placeholder="1girl, solo, long_hair, 1.2::smiling::"
+                  onChange={(event) => onTestTagPromptChange(event.target.value)}
+                />
               </label>
             </div>
           )}

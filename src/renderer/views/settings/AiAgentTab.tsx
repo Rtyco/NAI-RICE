@@ -27,7 +27,13 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
       <div className="mcp-connect-grid">
         <div className="mcp-connect-col">
           <AgentConnectionCard agent={agent} layout={layout} onPatch={patchAgent} />
-          <AgentPromptCard agent={agent} layout={layout} onPatch={patchAgent} />
+          <AgentPromptCard
+            agent={agent}
+            tagValidation={mcp.tagValidation}
+            layout={layout}
+            onPatch={patchAgent}
+            onChangeTagValidation={(tagValidation) => patchMcp({ tagValidation })}
+          />
         </div>
         <div className="mcp-connect-col">
           <AgentContextCostCard agent={agent} onPatch={patchAgent} />
@@ -42,7 +48,13 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
     <>
       <AgentConnectionCard agent={agent} layout={layout} onPatch={patchAgent} />
       <AgentContextCostCard agent={agent} onPatch={patchAgent} />
-      <AgentPromptCard agent={agent} layout={layout} onPatch={patchAgent} />
+      <AgentPromptCard
+        agent={agent}
+        tagValidation={mcp.tagValidation}
+        layout={layout}
+        onPatch={patchAgent}
+        onChangeTagValidation={(tagValidation) => patchMcp({ tagValidation })}
+      />
       <AgentPermissionsCard agent={agent} onPatch={patchAgent} />
       <AgentGuardrailsCard mcp={mcp} onPatch={patchMcp} />
     </>

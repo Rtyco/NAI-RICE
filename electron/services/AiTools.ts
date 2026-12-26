@@ -9,8 +9,10 @@ import type {
   McpSettings,
   McpToolInfo,
   McpToolTestResult,
+  TagValidationMode,
   ToolExecutionPolicy,
 } from '../../src/core/ai/types';
+import type { PromptFieldValidationEntry } from '../../src/core/prompts/TagValidator';
 import type {
   RisuCardSourceLink,
   RisuCardSummary,
@@ -72,6 +74,7 @@ import type {
 } from '../../src/shared/ipc';
 import { atomicWrite, dateStamp, exists, KeyedMutex } from './fsUtils';
 import { exportImage } from './Images';
+import { TagDictionaryService } from './TagDictionary';
 import {
   handleAddRisuAsset,
   handleBuildRisuCardFromSheet,
@@ -91,6 +94,7 @@ import {
   listLibraryArgsSchema,
   listProjectsArgsSchema,
   MCP_TOOL_DEFINITIONS,
+  searchDanbooruTagsArgsSchema,
   setFavoriteArgsSchema,
   toolKind,
   updateOpenRisuCardArgsSchema,
@@ -99,6 +103,7 @@ import {
   upsertEmotionSetArgsSchema,
   upsertFolderBriefArgsSchema,
   upsertPieceSetArgsSchema,
+  validatePromptTagsArgsSchema,
   type emotionInputSchema,
   type McpToolDefinition,
   type risuDraftInputSchema,
@@ -191,6 +196,7 @@ export type AiToolsDeps = {
   requests: AiToolsRequestsPort;
   account: { readonly latest: TokenStatus | undefined };
   risu?: AiToolsRisuPort;
+  tagDictionary?: TagDictionaryService;
   onLibraryChanged?: (change: McpExternalLibraryChange) => void;
   onGenerationAdded?: (record: GenerationRecord) => void;
   downloadZip?: (
@@ -317,8 +323,15 @@ export class AiTools {
   private readonly mutex = new KeyedMutex();
   private readonly activities: McpActivityEntry[] = [];
   private readonly snapshots = new Map<string, LibraryData>();
+  private readonly tagDictionary: TagDictionaryService;
 
-  constructor(private readonly deps: AiToolsDeps) {}
+  constructor(private readonly deps: AiToolsDeps) {
+    this.tagDictionary = deps.tagDictionary ?? new TagDictionaryService();
+  }
+
+  dispose(): void {
+    this.tagDictionary.dispose();
+  }
 
   definitions(): McpToolDefinition[] {
     return MCP_TOOL_DEFINITIONS;
@@ -343,6 +356,7 @@ export class AiTools {
       allowImageTransfer: true,
       allowRisuCardRead: mcp.allowRisuCardRead,
       disabledTools: mcp.disabledTools,
+      tagValidation: mcp.tagValidation,
       freeOnly: mcp.freeOnly,
       pauseOnEnqueue: mcp.pauseOnEnqueue,
       maxBatchCount: mcp.maxBatchCount,
@@ -469,12 +483,13 @@ export class AiTools {
         );
       }
 
-      // 비용 안전장치(freeOnly·pauseOnEnqueue·maxBatchCount)는 채널과 무관하게 항상 강제한다.
+      // 비용 안전장치(freeOnly·pauseOnEnqueue·maxBatchCount)와 사전 태그 검증은 채널과 무관하게 항상 강제한다.
       const effectiveMcp: McpSettings = {
         ...mcp,
         freeOnly: policy.freeOnly,
         pauseOnEnqueue: policy.pauseOnEnqueue,
         maxBatchCount: policy.maxBatchCount,
+        tagValidation: policy.tagValidation ?? mcp.tagValidation,
       };
       const execution =
         kind === 'write'
@@ -563,18 +578,22 @@ export class AiTools {
         return this.getQueueStatus();
       case 'get_scene_results':
         return this.getSceneResults(getSceneResultsArgsSchema.parse(rawArgs), policy);
+      case 'search_danbooru_tags':
+        return this.searchDanbooruTags(searchDanbooruTagsArgsSchema.parse(rawArgs));
+      case 'validate_prompt_tags':
+        return this.validatePromptTags(validatePromptTagsArgsSchema.parse(rawArgs));
       case 'create_project':
-        return this.createProject(createProjectArgsSchema.parse(rawArgs));
+        return this.createProject(createProjectArgsSchema.parse(rawArgs), mcp.tagValidation);
       case 'update_project':
-        return this.updateProject(updateProjectArgsSchema.parse(rawArgs));
+        return this.updateProject(updateProjectArgsSchema.parse(rawArgs), mcp.tagValidation);
       case 'upsert_character':
-        return this.upsertCharacter(upsertCharacterArgsSchema.parse(rawArgs));
+        return this.upsertCharacter(upsertCharacterArgsSchema.parse(rawArgs), mcp.tagValidation);
       case 'upsert_folder_brief':
         return this.upsertFolderBrief(upsertFolderBriefArgsSchema.parse(rawArgs));
       case 'upsert_emotion_set':
-        return this.upsertEmotionSet(upsertEmotionSetArgsSchema.parse(rawArgs));
+        return this.upsertEmotionSet(upsertEmotionSetArgsSchema.parse(rawArgs), mcp.tagValidation);
       case 'upsert_piece_set':
-        return this.upsertPieceSet(upsertPieceSetArgsSchema.parse(rawArgs));
+        return this.upsertPieceSet(upsertPieceSetArgsSchema.parse(rawArgs), mcp.tagValidation);
       case 'set_favorite':
         return this.setFavorite(setFavoriteArgsSchema.parse(rawArgs));
       case 'enqueue_scenes':
@@ -990,7 +1009,114 @@ export class AiTools {
     };
   }
 
-  private async createProject(args: z.infer<typeof createProjectArgsSchema>) {
+  private async searchDanbooruTags(args: z.infer<typeof searchDanbooruTagsArgsSchema>) {
+    const dict = await this.tagDictionary.get();
+    const results = dict.search(args.queries, {
+      category: args.category,
+      limit: args.limit,
+      minCount: args.minCount,
+    });
+    const matchedTotal = results.reduce((sum, item) => sum + item.matches.length, 0);
+    return {
+      data: {
+        dictionarySize: dict.size,
+        results,
+      },
+      summary: `Danbooru 태그 사전에서 ${results.length}건 검색(${matchedTotal}개 일치)을 조회했습니다.`,
+    };
+  }
+
+  private async validatePromptTags(args: z.infer<typeof validatePromptTagsArgsSchema>) {
+    const dict = await this.tagDictionary.get();
+    const report = dict.validatePrompt(args.prompt, {
+      autoFixAliases: args.autoFixAliases,
+      maxSuggestions: 5,
+    });
+    const unknownCount = report.unknownTags.length;
+    return {
+      data: {
+        valid: report.valid,
+        totalTags: report.totalTags,
+        validCount: report.validCount,
+        exemptCount: report.exemptCount,
+        aliasFixCount: report.aliasFixes.length,
+        aliasFixes: report.aliasFixes.slice(0, 50),
+        unknownCount,
+        unknownTags: report.unknownTags.slice(0, 50),
+        normalizedPrompt: report.normalizedPrompt,
+        changed: report.changed,
+      },
+      summary: report.valid
+        ? `프롬프트 태그 ${report.totalTags}개를 검증했습니다 (모두 사전 등록${report.aliasFixes.length ? `, 별칭 정규화 ${report.aliasFixes.length}개` : ''}).`
+        : `프롬프트 태그 ${report.totalTags}개 중 사전에 없는 토큰 ${unknownCount}개를 찾았습니다.`,
+    };
+  }
+
+  private async applyPromptTagValidation(
+    entries: PromptFieldValidationEntry[],
+    mode: TagValidationMode,
+  ): Promise<{
+    normalizedByField: Map<string, string>;
+    summary?: {
+      mode: TagValidationMode;
+      aliasFixCount: number;
+      unknownCount: number;
+      aliasFixes?: Array<{
+        field: string;
+        from: string;
+        to: string;
+        reason: 'alias' | 'underscore';
+      }>;
+      unknownTags?: Array<{ field: string; token: string; suggestions: string[] }>;
+    };
+  }> {
+    const passthrough = new Map(entries.map((entry) => [entry.field, entry.value]));
+    if (mode === 'off' || entries.every((entry) => !entry.value.trim())) {
+      return { normalizedByField: passthrough };
+    }
+    const dict = await this.tagDictionary.get();
+    const report = dict.validatePromptFields(entries, {
+      autoFixAliases: true,
+      maxSuggestions: 5,
+    });
+    if (mode === 'strict' && report.unknownTags.length > 0) {
+      const preview = report.unknownTags.slice(0, 15).map((item) => {
+        const sugg = item.suggestions.length ? ` (추천: ${item.suggestions.join(', ')})` : '';
+        return `- [${item.field}] "${item.token}"${sugg}`;
+      });
+      const more =
+        report.unknownTags.length > 15 ? `\n… 외 ${report.unknownTags.length - 15}개` : '';
+      throw new Error(
+        `사전 태그 강제 모드: 내장 Danbooru 사전에 없는 태그 ${report.unknownTags.length}개가 있어 저장을 차단했습니다.\n${preview.join('\n')}${more}\nsearch_danbooru_tags 또는 validate_prompt_tags로 정식 태그로 수정한 뒤 다시 저장하십시오.`,
+      );
+    }
+    const summary =
+      report.aliasFixes.length > 0 || report.unknownTags.length > 0
+        ? {
+            mode,
+            aliasFixCount: report.aliasFixes.length,
+            unknownCount: report.unknownTags.length,
+            ...(report.aliasFixes.length ? { aliasFixes: report.aliasFixes.slice(0, 30) } : {}),
+            ...(report.unknownTags.length ? { unknownTags: report.unknownTags.slice(0, 30) } : {}),
+          }
+        : undefined;
+    return { normalizedByField: report.normalizedByField, summary };
+  }
+
+  private async createProject(
+    args: z.infer<typeof createProjectArgsSchema>,
+    tagValidation: TagValidationMode,
+  ) {
+    const validated = args.extraPrompt
+      ? await this.applyPromptTagValidation(
+          [{ field: 'extraPrompt', value: args.extraPrompt }],
+          tagValidation,
+        )
+      : undefined;
+    const extraPrompt = validated
+      ? (validated.normalizedByField.get('extraPrompt') ?? args.extraPrompt)
+      : args.extraPrompt;
+
     const before = structuredClone(await this.deps.library.readCurrent());
     const next = structuredClone(before);
     const preset =
@@ -1032,7 +1158,7 @@ export class AiTools {
     });
     project.characters = characterSlots;
     if (args.folder) project.folder = args.folder;
-    if (args.extraPrompt) project.extraPrompt = args.extraPrompt;
+    if (extraPrompt) project.extraPrompt = extraPrompt;
     next.projects.push(project);
     next.lastProjectId = project.id;
     await this.deps.library.save(next);
@@ -1048,12 +1174,27 @@ export class AiTools {
         presetId: preset.id,
         emotionSetId: emotionSet.id,
         characterIds: characterSlots.map((slot) => slot.characterId),
+        ...(validated?.summary ? { tagValidation: validated.summary } : {}),
       },
       summary: `작업 「${project.name}」을(를) 만들었습니다.`,
     };
   }
 
-  private async updateProject(args: z.infer<typeof updateProjectArgsSchema>) {
+  private async updateProject(
+    args: z.infer<typeof updateProjectArgsSchema>,
+    tagValidation: TagValidationMode,
+  ) {
+    const validated =
+      args.extraPrompt !== undefined
+        ? await this.applyPromptTagValidation(
+            [{ field: 'extraPrompt', value: args.extraPrompt }],
+            tagValidation,
+          )
+        : undefined;
+    const extraPrompt = validated
+      ? (validated.normalizedByField.get('extraPrompt') ?? args.extraPrompt)
+      : args.extraPrompt;
+
     const before = structuredClone(await this.deps.library.readCurrent());
     const next = structuredClone(before);
     const project = next.projects.find((item) => item.id === args.projectId);
@@ -1072,7 +1213,7 @@ export class AiTools {
       project.emotionSetId = args.emotionSetId;
     }
     if (args.referenceId !== undefined) project.referenceId = args.referenceId;
-    if (args.extraPrompt !== undefined) project.extraPrompt = args.extraPrompt;
+    if (extraPrompt !== undefined) project.extraPrompt = extraPrompt;
     if (args.excludedEmotionIds !== undefined) project.excludedEmotionIds = args.excludedEmotionIds;
     if (args.characterIds !== undefined) {
       project.characters = args.characterIds.map((id) => {
@@ -1089,22 +1230,51 @@ export class AiTools {
       projectName: project.name,
       beforeLibrary: before,
       afterLibrary: next,
-      data: { projectId: project.id, name: project.name, mode: project.mode },
+      data: {
+        projectId: project.id,
+        name: project.name,
+        mode: project.mode,
+        ...(validated?.summary ? { tagValidation: validated.summary } : {}),
+      },
       summary: `작업 「${project.name}」 설정을 수정했습니다.`,
     };
   }
 
-  private async upsertCharacter(args: z.infer<typeof upsertCharacterArgsSchema>) {
+  private async upsertCharacter(
+    args: z.infer<typeof upsertCharacterArgsSchema>,
+    tagValidation: TagValidationMode,
+  ) {
+    const promptEntries: PromptFieldValidationEntry[] = [];
+    args.promptSets?.forEach((item, index) => {
+      promptEntries.push({
+        field: `promptSets[${index}](${item.name}).positive`,
+        value: item.positive,
+      });
+      if (item.negative) {
+        promptEntries.push({
+          field: `promptSets[${index}](${item.name}).negative`,
+          value: item.negative,
+        });
+      }
+    });
+    const validated = promptEntries.length
+      ? await this.applyPromptTagValidation(promptEntries, tagValidation)
+      : undefined;
+
     const before = structuredClone(await this.deps.library.readCurrent());
     const next = structuredClone(before);
     const existing =
       (args.id && next.characters.find((item) => item.id === args.id)) ||
       next.characters.find((item) => item.name === args.name);
-    const incomingSets: CharacterPromptSet[] | undefined = args.promptSets?.map((item) =>
+    const incomingSets: CharacterPromptSet[] | undefined = args.promptSets?.map((item, index) =>
       createPromptSet(item.name, {
         ...(item.id ? { id: item.id } : {}),
-        positive: item.positive,
-        negative: item.negative,
+        positive:
+          validated?.normalizedByField.get(`promptSets[${index}](${item.name}).positive`) ??
+          item.positive,
+        negative:
+          validated?.normalizedByField.get(`promptSets[${index}](${item.name}).negative`) ??
+          item.negative,
       }),
     );
     if (!existing && !incomingSets?.length) {
@@ -1224,8 +1394,9 @@ export class AiTools {
         name: saved.name,
         promptSets: saved.promptSets.map((item) => ({ id: item.id, name: item.name })),
         ...(saved.profile ? { profile: saved.profile } : {}),
+        ...(validated?.summary ? { tagValidation: validated.summary } : {}),
       },
-      summary: `캐릭터 「${saved.name}」(프롬프트 세트 ${saved.promptSets.length}개${saved.profile ? ' · 시트 포함' : ''})을(를) ${actionLabel}.`,
+      summary: `캐릭터 「${saved.name}」(프롬프트 세트 ${saved.promptSets.length}개${saved.profile ? ' · 시트 포함' : ''}${validated?.summary?.unknownCount ? ` · 사전 미등록 ${validated.summary.unknownCount}개` : ''})을(를) ${actionLabel}.`,
     };
   }
 
@@ -1313,7 +1484,73 @@ export class AiTools {
     };
   }
 
-  private async upsertEmotionSet(args: z.infer<typeof upsertEmotionSetArgsSchema>) {
+  private async upsertEmotionSet(
+    args: z.infer<typeof upsertEmotionSetArgsSchema>,
+    tagValidation: TagValidationMode,
+  ) {
+    const promptEntries: PromptFieldValidationEntry[] = [];
+    args.emotions.forEach((em, eIdx) => {
+      const base = `emotions[${eIdx}](${em.name})`;
+      promptEntries.push({ field: `${base}.prompt`, value: em.prompt });
+      if (em.negative !== undefined) {
+        promptEntries.push({ field: `${base}.negative`, value: em.negative });
+      }
+      em.extraPrompts?.forEach((text, xIdx) => {
+        promptEntries.push({ field: `${base}.extraPrompts[${xIdx}]`, value: text });
+      });
+      em.slots?.forEach((slot, sIdx) => {
+        slot.forEach((opt, oIdx) => {
+          promptEntries.push({
+            field: `${base}.slots[${sIdx}][${oIdx}].prompt`,
+            value: opt.prompt,
+          });
+          opt.characterPrompts.forEach((cp, cIdx) => {
+            promptEntries.push({
+              field: `${base}.slots[${sIdx}][${oIdx}].characterPrompts[${cIdx}]`,
+              value: cp,
+            });
+          });
+        });
+      });
+    });
+    const validated = await this.applyPromptTagValidation(promptEntries, tagValidation);
+    const normalizedEmotions = args.emotions.map((em, eIdx) => {
+      const base = `emotions[${eIdx}](${em.name})`;
+      return {
+        ...em,
+        prompt: validated.normalizedByField.get(`${base}.prompt`) ?? em.prompt,
+        ...(em.negative !== undefined
+          ? { negative: validated.normalizedByField.get(`${base}.negative`) ?? em.negative }
+          : {}),
+        ...(em.extraPrompts
+          ? {
+              extraPrompts: em.extraPrompts.map(
+                (text, xIdx) =>
+                  validated.normalizedByField.get(`${base}.extraPrompts[${xIdx}]`) ?? text,
+              ),
+            }
+          : {}),
+        ...(em.slots
+          ? {
+              slots: em.slots.map((slot, sIdx) =>
+                slot.map((opt, oIdx) => ({
+                  ...opt,
+                  prompt:
+                    validated.normalizedByField.get(`${base}.slots[${sIdx}][${oIdx}].prompt`) ??
+                    opt.prompt,
+                  characterPrompts: opt.characterPrompts.map(
+                    (cp, cIdx) =>
+                      validated.normalizedByField.get(
+                        `${base}.slots[${sIdx}][${oIdx}].characterPrompts[${cIdx}]`,
+                      ) ?? cp,
+                  ),
+                })),
+              ),
+            }
+          : {}),
+      };
+    });
+
     const before = structuredClone(await this.deps.library.readCurrent());
     const next = structuredClone(before);
     const existing =
@@ -1327,7 +1564,7 @@ export class AiTools {
     if (!existing) {
       const created = createEmotionSet(args.name, []);
       if (args.folder) created.folder = args.folder;
-      created.emotions = args.emotions.map((item) => buildEmotionFromInput(item));
+      created.emotions = normalizedEmotions.map((item) => buildEmotionFromInput(item));
       next.emotionSets.push(created);
       targetId = created.id;
       countChange = `새 씬 모음에 씬 ${created.emotions.length}개를 추가했습니다`;
@@ -1335,16 +1572,16 @@ export class AiTools {
       existing.name = args.name;
       if (args.folder !== undefined) existing.folder = args.folder;
       if (args.mode === 'replace') {
-        existing.emotions = args.emotions.map((item) => buildEmotionFromInput(item));
+        existing.emotions = normalizedEmotions.map((item) => buildEmotionFromInput(item));
         countChange = `씬 ${existing.emotions.length}개로 교체했습니다`;
       } else if (args.mode === 'append') {
-        const added = args.emotions.map((item) => buildEmotionFromInput(item));
+        const added = normalizedEmotions.map((item) => buildEmotionFromInput(item));
         existing.emotions.push(...added);
         countChange = `씬 ${added.length}개를 추가했습니다`;
       } else {
         let updated = 0;
         let added = 0;
-        for (const item of args.emotions) {
+        for (const item of normalizedEmotions) {
           const match = existing.emotions.find(
             (emotion) => (item.id && emotion.id === item.id) || emotion.name === item.name,
           );
@@ -1383,19 +1620,33 @@ export class AiTools {
         name: saved.name,
         sceneCount: saved.emotions.length,
         emotions: saved.emotions.map((emotion) => ({ id: emotion.id, name: emotion.name })),
+        ...(validated.summary ? { tagValidation: validated.summary } : {}),
       },
-      summary: `씬 모음 「${saved.name}」: ${countChange}.`,
+      summary: `씬 모음 「${saved.name}」: ${countChange}${validated.summary?.unknownCount ? ` (사전 미등록 ${validated.summary.unknownCount}개)` : ''}.`,
     };
   }
 
-  private async upsertPieceSet(args: z.infer<typeof upsertPieceSetArgsSchema>) {
+  private async upsertPieceSet(
+    args: z.infer<typeof upsertPieceSetArgsSchema>,
+    tagValidation: TagValidationMode,
+  ) {
+    const promptEntries: PromptFieldValidationEntry[] = args.pieces.map((item, index) => ({
+      field: `pieces[${index}](${item.name}).prompt`,
+      value: item.prompt,
+    }));
+    const validated = await this.applyPromptTagValidation(promptEntries, tagValidation);
+
     const before = structuredClone(await this.deps.library.readCurrent());
     const next = structuredClone(before);
     const existing =
       (args.id && next.pieceSets.find((item) => item.id === args.id)) ||
       next.pieceSets.find((item) => item.name === args.name);
-    const incoming = args.pieces.map((item) => ({
-      ...createPiece(item.name, item.prompt, item.multi),
+    const incoming = args.pieces.map((item, index) => ({
+      ...createPiece(
+        item.name,
+        validated.normalizedByField.get(`pieces[${index}](${item.name}).prompt`) ?? item.prompt,
+        item.multi,
+      ),
       ...(item.id ? { id: item.id } : {}),
     }));
 
@@ -1436,8 +1687,9 @@ export class AiTools {
         pieceSetId: saved.id,
         name: saved.name,
         pieceCount: saved.pieces.length,
+        ...(validated.summary ? { tagValidation: validated.summary } : {}),
       },
-      summary: `프롬프트 조각 모음 「${saved.name}」(${saved.pieces.length}개)을(를) 저장했습니다.`,
+      summary: `프롬프트 조각 모음 「${saved.name}」(${saved.pieces.length}개${validated.summary?.unknownCount ? ` · 사전 미등록 ${validated.summary.unknownCount}개` : ''})을(를) 저장했습니다.`,
     };
   }
 

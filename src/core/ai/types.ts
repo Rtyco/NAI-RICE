@@ -4,6 +4,8 @@ export type VertexAuthMode = 'service-account' | 'api-key';
 
 export type AgentPromptStyle = 'tags-only' | 'tags-first' | 'balanced' | 'natural-heavy';
 
+export type TagValidationMode = 'off' | 'warn' | 'strict';
+
 export type AgentTrustLevel = 'local' | 'cloud-paid' | 'cloud-caution';
 
 export type AgentCustomPricing = {
@@ -540,6 +542,8 @@ export type ToolExecutionPolicy = {
   allowRisuCardRead: boolean;
   /** 개별 차단된 도구 이름 목록 (MCP 채널 전용) */
   disabledTools?: string[];
+  /** 프롬프트 저장 시 내장 Danbooru 태그 사전 검증 강도 */
+  tagValidation?: TagValidationMode;
   freeOnly: boolean;
   pauseOnEnqueue: boolean;
   maxBatchCount: number;
@@ -567,6 +571,8 @@ export type McpSettings = {
   allowRisuCardRead: boolean;
   /** 개별 차단된 MCP 도구 이름 목록 */
   disabledTools: string[];
+  /** 프롬프트 저장 시 내장 Danbooru 태그 사전 검증 강도 (MCP·내장 에이전트 공통) */
+  tagValidation: TagValidationMode;
   /** 켜면 MCP 모드 진입·서버 시작 시 학습·계정 제한 경고 창을 건너뛴다. */
   hideRiskWarning: boolean;
 };
@@ -583,6 +589,7 @@ export const DEFAULT_MCP_SETTINGS: McpSettings = {
   allowGenerate: true,
   allowRisuCardRead: false,
   disabledTools: [],
+  tagValidation: 'warn',
   hideRiskWarning: false,
 };
 

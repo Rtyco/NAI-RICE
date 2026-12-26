@@ -54,6 +54,11 @@ export function McpToolsPlayground() {
   const [testProjectId, setTestProjectId] = useState<string>(projects[0]?.id ?? '');
   const [testSection, setTestSection] = useState<string>('');
   const [testLimit, setTestLimit] = useState<number>(10);
+  const [testTagQueries, setTestTagQueries] = useState<string>('gray hair, twin tails, blush');
+  const [testTagCategory, setTestTagCategory] = useState<string>('');
+  const [testTagPrompt, setTestTagPrompt] = useState<string>(
+    '1girl, solo, long_hair, 1.2::smiling::, unknown custom tag',
+  );
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<McpToolTestResult>();
   const anchorRef = useRef<string>(undefined);
@@ -320,6 +325,27 @@ export function McpToolsPlayground() {
         args.projectId = testProjectId;
         args.limit = testLimit;
       }
+      if (activeTool.name === 'search_danbooru_tags') {
+        const queries = testTagQueries
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (!queries.length) {
+          setResult({
+            ok: false,
+            durationMs: 0,
+            data: null,
+            error: '검색할 키워드를 1개 이상 입력하십시오.',
+          });
+          return;
+        }
+        args.queries = queries;
+        if (testTagCategory) args.category = testTagCategory;
+        args.limit = Math.min(30, testLimit);
+      }
+      if (activeTool.name === 'validate_prompt_tags') {
+        args.prompt = testTagPrompt;
+      }
       setResult(await mcpApi().mcpTestTool(activeTool.name, args));
     } catch (error) {
       setResult({
@@ -571,6 +597,12 @@ export function McpToolsPlayground() {
             onTestSectionChange={setTestSection}
             testLimit={testLimit}
             onTestLimitChange={setTestLimit}
+            testTagQueries={testTagQueries}
+            onTestTagQueriesChange={setTestTagQueries}
+            testTagCategory={testTagCategory}
+            onTestTagCategoryChange={setTestTagCategory}
+            testTagPrompt={testTagPrompt}
+            onTestTagPromptChange={setTestTagPrompt}
             running={running}
             result={result}
             onRunTest={() => void runReadTest()}

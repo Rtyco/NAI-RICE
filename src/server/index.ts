@@ -15,6 +15,7 @@ import { GenerationQueue } from '../../electron/services/GenerationQueue';
 import { GenerationRequests } from '../../electron/services/GenerationRequests';
 import { Library } from '../../electron/services/Library';
 import type { FileDialogs } from '../../electron/services/ports';
+import { TagDictionaryService } from '../../electron/services/TagDictionary';
 import { TokenizerFiles } from '../../electron/services/TokenizerFiles';
 import { TokenVault } from '../../electron/services/TokenVault';
 import { UpdateChecker } from '../../electron/services/UpdateChecker';
@@ -151,6 +152,9 @@ export async function createWebServer(options: ServerBootOptions) {
     () => workspaceLock.notice,
   );
 
+  const tagDictionary = new TagDictionaryService({
+    searchDirs: [options.rendererDir, process.cwd()],
+  });
   const agent = options.webAgent
     ? new WebAgent({
         stateDir: options.stateDir,
@@ -163,6 +167,7 @@ export async function createWebServer(options: ServerBootOptions) {
           requests,
           account,
           risu: cards,
+          tagDictionary,
           cards: risu,
           transfers,
           onGenerationAdded: (record) => broadcast('generation:added', toGenerationSummary(record)),
@@ -215,6 +220,7 @@ export async function createWebServer(options: ServerBootOptions) {
     transfers,
     stop: async () => {
       agent?.stop();
+      tagDictionary.dispose();
       account.stopAutoRefresh();
       await httpServer.stop();
       await cards.flush();

@@ -48,6 +48,18 @@ export const getSceneResultsArgsSchema = z.object({
   includeThumbnails: z.boolean().default(false),
 });
 
+export const searchDanbooruTagsArgsSchema = z.object({
+  queries: z.array(z.string().trim().min(1).max(120)).min(1).max(20),
+  category: z.enum(['general', 'artist', 'copyright', 'character', 'meta', 'nai']).optional(),
+  limit: z.number().int().min(1).max(30).default(10),
+  minCount: z.number().int().min(0).max(10_000_000).default(0),
+});
+
+export const validatePromptTagsArgsSchema = z.object({
+  prompt: z.string().max(16_000),
+  autoFixAliases: z.boolean().default(true),
+});
+
 export const createProjectArgsSchema = z.object({
   name: z.string().trim().min(1),
   mode: z.enum(['txt2img', 'reference']).default('txt2img'),
@@ -369,6 +381,65 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'search_danbooru_tags',
+    description:
+      'NAI RICE에 내장된 Danbooru·NovelAI 태그 사전(약 22만 개)에서 정식 태그명·분류·게시물 수를 검색합니다. 한 번에 최대 20개 검색어를 묶어 조회할 수 있습니다.',
+    inputSchema: {
+      type: 'object',
+      required: ['queries'],
+      properties: {
+        queries: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 20,
+          items: { type: 'string' },
+          description:
+            '조회할 영어 키워드 또는 태그 목록 (예: ["silver hair", "twin tails", "blush"])',
+        },
+        category: {
+          type: 'string',
+          enum: ['general', 'artist', 'copyright', 'character', 'meta', 'nai'],
+          description: '특정 태그 분류만 필터링 (생략 시 전체)',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 30,
+          default: 10,
+          description: '검색어당 최대 반환 개수',
+        },
+        minCount: {
+          type: 'integer',
+          minimum: 0,
+          default: 0,
+          description: '최소 게시물 수 필터 (희귀 태그 제외용)',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: 'validate_prompt_tags',
+    description:
+      '프롬프트 문자열의 각 토큰이 내장 Danbooru·NovelAI 사전에 있는지 검사하고, 가중치·괄호·`<세트.조각>`·`##주석##`·`artist:`·`year`·`rating:`·`source#` 문법은 보존한 채 별칭·밑줄을 정식 태그로 정규화하며 미등록 토큰의 추천 태그를 반환합니다.',
+    inputSchema: {
+      type: 'object',
+      required: ['prompt'],
+      properties: {
+        prompt: { type: 'string', description: '검사할 영어 프롬프트 문자열' },
+        autoFixAliases: {
+          type: 'boolean',
+          default: true,
+          description:
+            'true면 별칭과 밑줄(`_`)을 NovelAI 정식 태그로 자동 치환한 normalizedPrompt를 반환',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   },
   {
     name: 'create_project',
@@ -836,7 +907,9 @@ export function toolKind(name: string): McpActivityKind {
     name === 'list_library' ||
     name === 'get_queue_status' ||
     name === 'get_scene_results' ||
-    name === 'get_open_risu_card'
+    name === 'get_open_risu_card' ||
+    name === 'search_danbooru_tags' ||
+    name === 'validate_prompt_tags'
   ) {
     return 'read';
   }

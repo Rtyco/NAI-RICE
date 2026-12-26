@@ -510,15 +510,20 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     expect(defaultPrompt).toContain('씬 프롬프트 [자연어 중심');
     expect(defaultPrompt).toContain('보안 · 안전 규칙 (변경 불가)');
 
-    const customPrompt = buildAgentSystemPrompt({
-      systemPrompt: '항상 수채화 화풍을 우선 고려하십시오.',
-      characterPromptStyle: 'tags-first',
-      scenePromptStyle: 'balanced',
-    });
+    const customPrompt = buildAgentSystemPrompt(
+      {
+        systemPrompt: '항상 수채화 화풍을 우선 고려하십시오.',
+        characterPromptStyle: 'tags-first',
+        scenePromptStyle: 'balanced',
+      },
+      'strict',
+    );
     expect(customPrompt).toContain('항상 수채화 화풍을 우선 고려하십시오.');
     expect(customPrompt).not.toContain(DEFAULT_AGENT_SYSTEM_PROMPT);
     expect(customPrompt).toContain('캐릭터 프롬프트 [태그 위주');
     expect(customPrompt).toContain('씬 프롬프트 [태그 · 자연어 균형]');
+    expect(customPrompt).toContain('사전 태그 검증 [사전 태그 강제');
+    expect(customPrompt).toContain('search_danbooru_tags');
     expect(customPrompt).toContain('<untrusted_risu_card>');
   });
 
@@ -1062,7 +1067,7 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     expect(requestBodies[2].tools).toBeUndefined();
   });
 
-  it('converts all 18 MCP tool schemas cleanly for Vertex/Gemini, Anthropic, and OpenAI without invalid types or keywords', () => {
+  it('converts all MCP tool schemas cleanly for Vertex/Gemini, Anthropic, and OpenAI without invalid types or keywords', () => {
     const geminiAllowed = new Set([
       'type',
       'format',
@@ -1117,7 +1122,7 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       }
     };
 
-    expect(MCP_TOOL_DEFINITIONS.length).toBe(19);
+    expect(MCP_TOOL_DEFINITIONS.length).toBe(21);
     for (const def of [...MCP_TOOL_DEFINITIONS, ASK_PLAN_TOOL_DEFINITION]) {
       const g = toGeminiSchema(def.inputSchema);
       expect(g.type).toBe('OBJECT');

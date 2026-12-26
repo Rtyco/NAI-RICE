@@ -10,7 +10,7 @@ import type { WebRisu } from './WebRisu';
 
 export type WebToolOptions = Pick<
   AiToolsDeps,
-  'queue' | 'account' | 'requests' | 'risu' | 'onGenerationAdded'
+  'queue' | 'account' | 'requests' | 'risu' | 'tagDictionary' | 'onGenerationAdded'
 > & {
   library: Library;
   librarySync: LibrarySync;
@@ -24,6 +24,8 @@ const allowed = new Set([
   'list_library',
   'get_queue_status',
   'get_scene_results',
+  'search_danbooru_tags',
+  'validate_prompt_tags',
   'create_project',
   'update_project',
   'upsert_character',

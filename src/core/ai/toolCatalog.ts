@@ -20,6 +20,8 @@ const MCP_TOOL_TITLE: Record<string, string> = {
   list_library: '라이브러리 조회',
   get_queue_status: '생성 큐 상태 조회',
   get_scene_results: '씬 생성 결과 조회',
+  search_danbooru_tags: 'Danbooru 태그 사전 검색',
+  validate_prompt_tags: '프롬프트 태그 사전 검증',
   create_project: '새 작업 만들기',
   update_project: '작업 구성 수정',
   upsert_character: '캐릭터 · 시트 저장',
