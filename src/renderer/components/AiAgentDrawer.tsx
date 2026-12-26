@@ -34,6 +34,7 @@ import { setAgentDrawerOpen, useLayout, workspaceModeOf } from '../layout';
 import { openMcpAgentSettings } from '../mcpStore';
 import { flushSaves, setSettingsOpen, useStore } from '../store';
 import { patchSettings } from '../views/settings/patchSettings';
+import { AgentSuggestions } from './agent/AgentSuggestions';
 import { AgentAutoApprovePopover } from './agent/AgentAutoApprovePopover';
 import { AgentMessageItem } from './agent/AgentMessageItem';
 import { RisuCardDetailModal } from './agent/AgentModals';
@@ -802,55 +803,20 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
             />
           )}
 
-          {slashMatches.length > 0 && (
-            <div className="ai-slash-menu" role="listbox" aria-label="슬래시 명령어">
-              {slashMatches.map((cmd, idx) => (
-                <button
-                  key={cmd.id}
-                  type="button"
-                  role="option"
-                  aria-selected={idx === clampedSlashIndex}
-                  className={`ai-slash-item ${idx === clampedSlashIndex ? 'active' : ''}`}
-                  onMouseMove={() => idx !== clampedSlashIndex && setSlashIndex(idx)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    applySlashCommand(cmd, true);
-                  }}
-                >
-                  <code>
-                    {cmd.name}
-                    {cmd.args ? ` ${cmd.args}` : ''}
-                  </code>
-                  <span>{cmd.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {mentionCandidates.length > 0 && (
-            <div className="ai-slash-menu" role="listbox" aria-label="항목 참조">
-              {mentionCandidates.map((cand, idx) => (
-                <button
-                  key={`${cand.kind}-${cand.id}`}
-                  type="button"
-                  role="option"
-                  aria-selected={idx === clampedMentionIndex}
-                  className={`ai-slash-item ${idx === clampedMentionIndex ? 'active' : ''}`}
-                  onMouseMove={() => idx !== clampedMentionIndex && setMentionIndex(idx)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    applyMentionCandidate(cand);
-                  }}
-                >
-                  <span className="ai-mention-row">
-                    <span className="pill">{cand.badge}</span>
-                    <b>{cand.label}</b>
-                  </span>
-                  {cand.sublabel && <span className="ai-mention-sub">{cand.sublabel}</span>}
-                </button>
-              ))}
-            </div>
-          )}
+          <AgentSuggestions
+            label="슬래시 명령어"
+            items={slashMatches}
+            active={clampedSlashIndex}
+            onHighlight={setSlashIndex}
+            onChoose={(cmd) => applySlashCommand(cmd, true)}
+          />
+          <AgentSuggestions
+            label="항목 참조"
+            items={mentionCandidates}
+            active={clampedMentionIndex}
+            onHighlight={setMentionIndex}
+            onChoose={applyMentionCandidate}
+          />
 
           {attachedMentions.length > 0 && (
             <div className="ai-mention-chips">

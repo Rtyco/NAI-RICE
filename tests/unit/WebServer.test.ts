@@ -375,14 +375,16 @@ describe('WebHttpServer security & RPC', () => {
     expect(okRpc.status).toBe(200);
   });
 
-  async function agentClient(baseUrl: string) {
-    const cookie = extractCookie(
-      await fetch(baseUrl + '/api/auth/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
-        body: JSON.stringify({ password: 'test-password' }),
-      }),
-    );
+  async function agentClient(baseUrl: string, existingCookie?: string) {
+    const cookie =
+      existingCookie ??
+      extractCookie(
+        await fetch(baseUrl + '/api/auth/setup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+          body: JSON.stringify({ password: 'test-password' }),
+        }),
+      );
     const headers = {
       Cookie: cookie,
       'X-NAI-RICE-Client': '1',
@@ -401,6 +403,45 @@ describe('WebHttpServer security & RPC', () => {
 
     return { rpc, headers };
   }
+
+  it('keeps cards and conversations across agent disable, restart and re-enable', async () => {
+    const first = await bootTestServer({
+      webAgent: true,
+      agentFetch: async () =>
+        Response.json({ choices: [{ message: { content: 'saved answer' } }] }),
+    });
+    const { rpc, headers } = await agentClient(first.baseUrl);
+    const { instanceId, revision } = await rpc('library:load');
+    const base = { tab: 'first-tab-00000000', args: [], version: { instanceId, revision } };
+    const { state } = await rpc('agent:state', base);
+    const input = { ...base, sessionId: state.sessionId };
+    await rpc('agent:save-key', { ...input, args: ['openai-compat', 'synthetic-key'] });
+    const card = await rpc('risu:card', { op: 'create', name: 'retained', clientId: 'test' });
+    await rpc('agent:send', { ...input, args: [{ text: 'test' }] });
+    await first.server.stop();
+    const second = await bootTestServer({}, first.root);
+    const off = await agentClient(second.baseUrl, headers.Cookie);
+    await off.rpc('agent:state', base, 404);
+    expect(
+      (await off.rpc('risu:card', { op: 'select', id: card.summary.sessionId, clientId: 'reopen' }))
+        .summary.fields.name,
+    ).toBe('retained');
+    await second.server.stop();
+    const third = await bootTestServer(
+      {
+        webAgent: true,
+        agentFetch: async () => {
+          throw Error('unexpected provider call');
+        },
+      },
+      first.root,
+    );
+    const on = await agentClient(third.baseUrl, headers.Cookie);
+    await on.rpc('library:load');
+    expect((await on.rpc('agent:key-status', base)).stored['openai-compat']).toBe(true);
+    expect(await on.rpc('agent:export-markdown', base)).toContain('saved answer');
+    await on.rpc('agent:send', { ...input, args: [{ text: 'stale' }] }, 400);
+  });
 
   it('runs approved web tools once, rejects stale writes and protects later edits from undo', async () => {
     let calls: { name: string; args: unknown }[] = [];
