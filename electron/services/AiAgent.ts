@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_AGENT_SETTINGS } from '../../src/core/ai/types';
+import { AgentRunLimits, stepLimit } from './ai/AgentRunLimits';
 import { sortTargetLinks } from '../../src/core/ai/agentLinks';
 import {
   calculateTurnCost,
@@ -99,7 +101,7 @@ export class AiAgentService {
     messages: [],
     running: false,
     stepCount: 0,
-    maxSteps: 10,
+    maxSteps: DEFAULT_AGENT_SETTINGS.maxSteps,
     totalUsage: { inputTokens: 0, outputTokens: 0 },
     conversationTurns: 0,
     estimatedChars: 0,
@@ -205,7 +207,7 @@ export class AiAgentService {
       messages: structuredClone(session.messages),
       running: false,
       stepCount: 0,
-      maxSteps: this.deps.getSettings().agent.maxSteps,
+      maxSteps: stepLimit(this.deps.getSettings().agent),
       totalUsage: structuredClone(session.totalUsage),
       conversationTurns: this.conversation.length,
       estimatedChars: this.measureConversationChars(),
@@ -604,7 +606,7 @@ export class AiAgentService {
       messages: [],
       running: false,
       stepCount: 0,
-      maxSteps: this.deps.getSettings().agent.maxSteps,
+      maxSteps: stepLimit(this.deps.getSettings().agent),
       totalUsage: { inputTokens: 0, outputTokens: 0 },
       conversationTurns: 0,
       estimatedChars: 0,
@@ -626,7 +628,7 @@ export class AiAgentService {
     return this.getState();
   }
 
-  private recordTurnUsage(raw: RawProviderUsage): AgentTokenUsage {
+  private recordTurnUsage(raw: RawProviderUsage, limits?: AgentRunLimits): AgentTokenUsage {
     const { agent } = this.deps.getSettings();
     const spec = resolveModelSpec({
       provider: agent.provider,
@@ -648,6 +650,7 @@ export class AiAgentService {
       raw.exactCostUsd,
     );
 
+    limits?.record(raw, cost);
     this.state.totalUsage = addTotalUsage(this.state.totalUsage, raw);
     this.totalCostUsd += cost.costUsd;
     this.totalCacheSavingsUsd += cost.cacheSavingsUsd;
@@ -712,6 +715,7 @@ export class AiAgentService {
     signal: AbortSignal,
     focus?: string,
     automatic = false,
+    limits?: AgentRunLimits,
   ): Promise<boolean> {
     const beforeTurns = this.conversation.length;
     const beforeChars = this.measureConversationChars();
@@ -757,7 +761,7 @@ export class AiAgentService {
         prev.compacted = true;
       }
       const afterChars = this.measureConversationChars();
-      const usage = this.recordTurnUsage(reply.usage);
+      const usage = this.recordTurnUsage(reply.usage, limits);
       // 압축 직후 컨텍스트 크기가 줄었으므로 다음 실측 전까지 새 추정치로 표시한다.
       this.lastPromptTokens = undefined;
       this.state.compactedCount = (this.state.compactedCount ?? 0) + 1;
@@ -1050,7 +1054,7 @@ export class AiAgentService {
       messages: forkedMessages,
       running: false,
       stepCount: 0,
-      maxSteps: this.deps.getSettings().agent.maxSteps,
+      maxSteps: stepLimit(this.deps.getSettings().agent),
       totalUsage: { inputTokens: 0, outputTokens: 0 },
       conversationTurns: forkedConversation.length,
       estimatedChars: this.measureConversationChars(),
@@ -1188,6 +1192,7 @@ export class AiAgentService {
     }
 
     // 자동 압축이 켜져 있고 임계치에 도달했으면 새 요청 전 컨텍스트를 먼저 압축한다.
+    const limits = new AgentRunLimits(agent);
     const preMetrics = this.computeMetrics();
     if (
       agent.autoCompact &&
@@ -1208,6 +1213,7 @@ export class AiAgentService {
           compactController.signal,
           undefined,
           true,
+          limits,
         );
       } finally {
         if (this.abortController === compactController) this.abortController = undefined;
@@ -1244,10 +1250,21 @@ export class AiAgentService {
       ...(input.refs?.length ? { refs: input.refs } : {}),
     });
 
-    return this.runAgentLoop();
+    return this.runAgentLoop(limits);
   }
 
-  private async runAgentLoop(): Promise<AgentSessionState> {
+  async continueRun(messageId: string): Promise<AgentSessionState> {
+    if (this.state.running) throw new Error('이전 에이전트 요청이 아직 실행 중입니다.');
+    const pause = this.state.messages.at(-1);
+    if (!pause?.canContinue || pause.id !== messageId || pause.compacted)
+      throw new Error('이어서 진행할 수 없는 요청입니다.');
+    return this.runAgentLoop(undefined, pause);
+  }
+
+  private async runAgentLoop(
+    limits = new AgentRunLimits(this.deps.getSettings().agent),
+    pause?: AgentMessage,
+  ): Promise<AgentSessionState> {
     const { agent } = this.deps.getSettings();
     const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
     if (!endpoint.ok) throw new Error(endpoint.error);
@@ -1257,9 +1274,14 @@ export class AiAgentService {
       throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
     }
 
+    if (pause) {
+      if (this.state.running || this.state.messages.at(-1) !== pause || !pause.canContinue)
+        throw new Error('이미 처리한 요청입니다.');
+      delete pause.canContinue;
+    }
     this.state.running = true;
     this.state.stepCount = 0;
-    this.state.maxSteps = agent.maxSteps;
+    this.state.maxSteps = stepLimit(agent);
     this.state.lastError = undefined;
     this.state.pendingApproval = undefined;
     this.state.pendingPlan = undefined;
@@ -1282,9 +1304,9 @@ export class AiAgentService {
     };
 
     try {
-      for (let step = 0; step < agent.maxSteps; step += 1) {
-        if (controller.signal.aborted) break;
-        this.state.stepCount = step + 1;
+      let pauseReason = limits.budgetReason();
+      while (!controller.signal.aborted && !pauseReason) {
+        this.state.stepCount += 1;
         this.emit();
 
         const reply = await this.callProvider(
@@ -1296,7 +1318,7 @@ export class AiAgentService {
         );
         if (controller.signal.aborted) break;
 
-        const messageUsage = this.recordTurnUsage(reply.usage);
+        const messageUsage = this.recordTurnUsage(reply.usage, limits);
 
         const steps: AgentToolStep[] = reply.toolCalls.map((call) => ({
           id: call.id,
@@ -1334,6 +1356,24 @@ export class AiAgentService {
           if (controller.signal.aborted) break;
           const call = reply.toolCalls[i];
           const uiStep = steps[i];
+
+          if (!pauseReason && limits.repeats(call)) {
+            pauseReason = '같은 도구 요청이 반복되어 일시 중지했습니다.';
+          }
+          if (pauseReason) {
+            // Every tool call in a provider batch needs a matching result for the next turn.
+            uiStep.status = 'rejected';
+            uiStep.summary = pauseReason;
+            this.conversation.push({
+              role: 'tool',
+              messageId: assistantMsg.id,
+              callId: call.id,
+              name: call.name,
+              isError: true,
+              content: JSON.stringify({ error: pauseReason, rejected: true }),
+            });
+            continue;
+          }
 
           if (call.name === 'ask_plan') {
             const parsed = parseAskPlanArgs(call.args);
@@ -1559,16 +1599,25 @@ export class AiAgentService {
           this.trimOldConversationImages();
         }
 
-        if (step === agent.maxSteps - 1 && !controller.signal.aborted) {
-          const overflowLinks = buildFinalLinks();
-          this.state.messages.push({
-            id: randomUUID(),
-            role: 'assistant',
-            text: `1회 최대 도구 호출 횟수(${agent.maxSteps}단계)에 도달해 중단했습니다. 계속 진행하려면 이어서 요청하십시오.`,
-            timestamp: new Date().toISOString(),
-            ...(overflowLinks ? { links: overflowLinks } : {}),
-          });
+        pauseReason ??= limits.budgetReason();
+        if (
+          !pauseReason &&
+          this.state.maxSteps > 0 &&
+          this.state.stepCount >= this.state.maxSteps
+        ) {
+          pauseReason = `이번 요청의 최대 실행 단계(${this.state.maxSteps}단계)에 도달했습니다.`;
         }
+      }
+      if (pauseReason && !controller.signal.aborted) {
+        const links = buildFinalLinks();
+        this.state.messages.push({
+          id: randomUUID(),
+          role: 'system',
+          text: pauseReason,
+          canContinue: true,
+          timestamp: new Date().toISOString(),
+          ...(links ? { links } : {}),
+        });
       }
     } catch (error) {
       if (!(error instanceof Error && error.name === 'AbortError')) {

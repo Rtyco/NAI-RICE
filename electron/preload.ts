@@ -177,6 +177,7 @@ const api: DesktopApi = {
   agentListModels: () => ipcRenderer.invoke('agent:list-models'),
   agentTestConnection: () => ipcRenderer.invoke('agent:test-connection'),
   agentState: () => ipcRenderer.invoke('agent:state'),
+  agentContinue: (id) => ipcRenderer.invoke('agent:continue', id),
   agentSend: (request) => ipcRenderer.invoke('agent:send', request),
   agentEditUser: (input) => ipcRenderer.invoke('agent:edit-user', input),
   agentEditAssistant: (input) => ipcRenderer.invoke('agent:edit-assistant', input),

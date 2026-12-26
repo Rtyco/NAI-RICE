@@ -81,12 +81,21 @@ export function AgentPermissionsCard({
           label="최대 실행 단계"
           value={agent.maxSteps}
           min={1}
-          max={25}
+          max={500}
+          disabled={agent.unlimitedSteps}
           integer
           suffix="단계"
           onChange={(maxSteps) => onPatch({ maxSteps })}
         />
+        <Toggle
+          label="단계 제한 없음"
+          checked={agent.unlimitedSteps}
+          onChange={(unlimitedSteps) => onPatch({ unlimitedSteps })}
+        />
       </div>
+      {agent.unlimitedSteps && (
+        <p className="hint">장시간 실행하면 API 비용이 계속 발생할 수 있습니다.</p>
+      )}
     </Card>
   );
 }

@@ -587,7 +587,7 @@ const agentCustomPricingSchema = z.object({
   cacheWritePerMillion: z.number().min(0).max(10_000).optional(),
 });
 
-export const agentSettingsSchema = z.object({
+const agentSettingsObjectSchema = z.object({
   provider: z
     .enum(['openai-compat', 'gemini', 'vertex', 'anthropic'])
     .catch(DEFAULT_AGENT_SETTINGS.provider)
@@ -662,9 +662,12 @@ export const agentSettingsSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(25)
+    .max(500)
     .catch(DEFAULT_AGENT_SETTINGS.maxSteps)
     .default(DEFAULT_AGENT_SETTINGS.maxSteps),
+  unlimitedSteps: z.boolean().optional().catch(false),
+  maxRunTokens: z.number().int().min(0).max(1_000_000_000).catch(0).default(0),
+  maxRunCostUsd: z.number().min(0).max(10_000).catch(0).default(0),
   includeContext: z
     .boolean()
     .catch(DEFAULT_AGENT_SETTINGS.includeContext)
@@ -699,6 +702,16 @@ export const agentSettingsSchema = z.object({
     .default(DEFAULT_AGENT_SETTINGS.costAlertUsd),
   customPricing: z.record(z.string(), agentCustomPricingSchema).optional().catch(undefined),
 });
+
+export const agentSettingsSchema = agentSettingsObjectSchema.transform((agent) => ({
+  ...agent,
+  // Older libraries stored the default 10 even when the user never opened settings.
+  maxSteps:
+    agent.unlimitedSteps === undefined && agent.maxSteps === 10
+      ? DEFAULT_AGENT_SETTINGS.maxSteps
+      : agent.maxSteps,
+  unlimitedSteps: agent.unlimitedSteps ?? false,
+}));
 
 const appSettingsObjectSchema = z.object({
   outputFilenameTemplate: z.string().min(1).default(DEFAULT_OUTPUT_FILENAME_TEMPLATE),

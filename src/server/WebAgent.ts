@@ -22,7 +22,13 @@ type Options = {
   fetchImpl?: typeof fetch;
 };
 
-const runActions = new Set(['agent:send', 'agent:edit-user', 'agent:regenerate', 'agent:compact']);
+const runActions = new Set([
+  'agent:send',
+  'agent:continue',
+  'agent:edit-user',
+  'agent:regenerate',
+  'agent:compact',
+]);
 const controlActions = new Set(['agent:approve', 'agent:resolve-plan', 'agent:stop']);
 const readOnly = new Set(['agent:key-status', 'agent:list-sessions', 'agent:export-markdown']);
 

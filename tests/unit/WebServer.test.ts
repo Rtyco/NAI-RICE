@@ -443,6 +443,68 @@ describe('WebHttpServer security & RPC', () => {
     await on.rpc('agent:send', { ...input, args: [{ text: 'stale' }] }, 400);
   });
 
+  it('restores a paused run across restart and consumes its continue button once', async () => {
+    const first = await bootTestServer({
+      webAgent: true,
+      agentFetch: async () =>
+        Response.json({
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [
+                  {
+                    id: 'read',
+                    type: 'function',
+                    function: { name: 'list_projects', arguments: '{}' },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+    });
+    const { rpc, headers } = await agentClient(first.baseUrl);
+    const { instanceId, revision, library } = await rpc('library:load');
+    library.settings.agent.maxSteps = 1;
+    const version = await rpc('library:save', { instanceId, baseRevision: revision, library });
+    const base = { tab: 'continue-000000001', args: [], version };
+    const { state } = await rpc('agent:state', base);
+    const input = { ...base, sessionId: state.sessionId };
+    const run = rpc('agent:send', { ...input, args: [{ text: 'test' }] });
+    try {
+      await vi.waitFor(async () => {
+        const current = await rpc('agent:state', base);
+        expect(current.state.pendingApproval?.stepId).toBe('read');
+      });
+      const { runId } = await rpc('agent:state', base);
+      await rpc('agent:approve', { ...input, runId, args: ['read', true] });
+      expect((await run).messages.at(-1).canContinue).toBe(true);
+    } finally {
+      const { runId } = await rpc('agent:state', base);
+      if (runId) await rpc('agent:stop', { ...input, runId });
+      await run;
+    }
+    await first.server.stop();
+    const provider = vi.fn(async () =>
+      Response.json({ choices: [{ message: { content: 'finished' } }] }),
+    );
+    const restarted = await bootTestServer({ webAgent: true, agentFetch: provider }, first.root);
+    const next = await agentClient(restarted.baseUrl, headers.Cookie);
+    const latest = await next.rpc('library:load');
+    const pause = (await next.rpc('agent:state', base)).state.messages.at(-1);
+    const resume = {
+      ...input,
+      version: { instanceId: latest.instanceId, revision: latest.revision },
+      args: [pause.id],
+    };
+    await next.rpc('agent:continue', { ...resume, version }, 400);
+    const final = await next.rpc('agent:continue', resume);
+    expect(final.messages.at(-1).text).toBe('finished');
+    await next.rpc('agent:continue', resume, 400);
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+
   it('runs approved web tools once, rejects stale writes and protects later edits from undo', async () => {
     let calls: { name: string; args: unknown }[] = [];
     const { baseUrl, server } = await bootTestServer({

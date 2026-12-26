@@ -60,6 +60,7 @@ export function createWebAgent(
     agentListModels: () => invoke('agent:list-models'),
     agentTestConnection: () => invoke('agent:test-connection'),
     agentState: state,
+    agentContinue: (id) => invoke('agent:continue', id),
     agentSend: (request) => invoke('agent:send', request),
     agentEditUser: (input) => invoke('agent:edit-user', input),
     agentEditAssistant: (input) => invoke('agent:edit-assistant', input),

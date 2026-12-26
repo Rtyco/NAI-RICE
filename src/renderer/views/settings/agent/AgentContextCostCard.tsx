@@ -98,6 +98,33 @@ export function AgentContextCostCard({
         ))}
       </div>
 
+      <div className="two-column-fields">
+        <NumberField
+          label="요청당 토큰 한도 (0=꺼짐)"
+          value={agent.maxRunTokens}
+          min={0}
+          max={1_000_000_000}
+          step={1000}
+          integer
+          suffix="tok"
+          onChange={(maxRunTokens) => onPatch({ maxRunTokens })}
+        />
+        <NumberField
+          label="요청당 비용 한도 (0=꺼짐)"
+          value={agent.maxRunCostUsd}
+          min={0}
+          max={10_000}
+          step={0.01}
+          suffix="USD"
+          onChange={(maxRunCostUsd) => onPatch({ maxRunCostUsd })}
+        />
+      </div>
+      {(agent.maxRunCostUsd > 0 || agent.maxRunTokens > 0) && (
+        <p className="hint">
+          응답을 받은 뒤 한도를 확인하므로 실제 사용량과 비용이 한도를 넘을 수 있습니다. 계속
+          진행하면 한도가 새로 적용됩니다.
+        </p>
+      )}
       <Toggle
         label="프롬프트 캐싱 사용"
         checked={agent.enablePromptCaching}

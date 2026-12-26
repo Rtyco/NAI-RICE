@@ -127,6 +127,7 @@ export function registerAgentHandlers(
   handle('agent:list-models', () => aiAgent.listModels());
   handle('agent:test-connection', () => aiAgent.testConnection());
   handle('agent:state', () => aiAgent.getState());
+  handle('agent:continue', (id: unknown) => aiAgent.continueRun(z.string().uuid().parse(id)));
   handle('agent:send', (request: unknown) => aiAgent.sendMessage(agentSendSchema.parse(request)));
   handle('agent:edit-user', (input: unknown) =>
     aiAgent.editUserMessage(agentEditUserSchema.parse(input)),

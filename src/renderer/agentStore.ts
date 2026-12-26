@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_SETTINGS } from '../core/ai/types';
 import { create } from 'zustand';
 import {
   formatContextReport,
@@ -41,7 +42,7 @@ const INITIAL_SESSION: AgentSessionState = {
   messages: [],
   running: false,
   stepCount: 0,
-  maxSteps: 10,
+  maxSteps: DEFAULT_AGENT_SETTINGS.maxSteps,
   totalUsage: { inputTokens: 0, outputTokens: 0 },
   conversationTurns: 0,
   estimatedChars: 0,
@@ -419,6 +420,17 @@ export async function runAgentSlashCommand(
 
   pushLocalMessage('', `알 수 없는 명령어입니다: ${parsed.command} (/help로 목록을 확인하십시오.)`);
   return true;
+}
+
+export async function continueAgentRun(id: string): Promise<void> {
+  if (get().session.running || !(await flushSaves())) return;
+  try {
+    const session = await agentApi().agentContinue(id);
+    set({ session });
+    void refreshAgentSessions();
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
 }
 
 export async function sendAgentMessage(

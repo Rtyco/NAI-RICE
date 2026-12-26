@@ -56,8 +56,13 @@ export type AgentSettings = {
   allowExport: boolean;
   /** 이미지 썸네일(Vision) 외부 전송 허용 (기본 꺼짐) */
   allowImageTransfer: boolean;
-  /** 1회 요청당 최대 도구 호출 횟수 (1~25) */
+  /** 요청당 모델 응답 횟수 (1~500) */
   maxSteps: number;
+  unlimitedSteps: boolean;
+  /** 요청당 입력·출력 합계, 0이면 꺼짐 */
+  maxRunTokens: number;
+  /** 요청당 비용 (USD), 0이면 꺼짐 */
+  maxRunCostUsd: number;
   /** 현재 보고 있는 작업·씬 컨텍스트 자동 첨부 */
   includeContext: boolean;
   /** 사용자 지정 최대 컨텍스트 토큰 상한 (0이면 모델 기본 한도 사용) */
@@ -94,7 +99,10 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   allowGenerate: true,
   allowExport: true,
   allowImageTransfer: false,
-  maxSteps: 10,
+  maxSteps: 100,
+  unlimitedSteps: false,
+  maxRunTokens: 0,
+  maxRunCostUsd: 0,
   includeContext: true,
   maxContextTokens: 0,
   enablePromptCaching: true,
@@ -452,6 +460,7 @@ export type AgentMessage = {
   edited?: boolean;
   /** 이전 압축으로 모델 컨텍스트에서 제외된 메시지 */
   compacted?: boolean;
+  canContinue?: boolean;
   steps?: AgentToolStep[];
   /** 에이전트 실행으로 생성·수정·조회한 앱 항목 바로 가기 링크 */
   links?: AgentTargetLink[];
@@ -519,6 +528,7 @@ export type AgentSessionState = {
   messages: AgentMessage[];
   running: boolean;
   stepCount: number;
+  /** 0이면 단계 제한 없음 */
   maxSteps: number;
   pendingApproval?: AgentPendingApproval;
   pendingPlan?: AgentPendingPlan;

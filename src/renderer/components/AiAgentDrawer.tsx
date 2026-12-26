@@ -31,6 +31,7 @@ import {
   addAttachedMention,
   addAttachedPortraitAsReference,
   attachRisuCardFile,
+  continueAgentRun,
   createAgentSession,
   detachRisuCard,
   refreshAgentSessions,
@@ -84,7 +85,10 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const narrowOverlay = open && (widthClass === 'narrow' || widthClass === 'phone');
   const drawer = useAgentViewport(narrowOverlay);
   const feedRef = useRef<HTMLDivElement>(null);
-  const waiting = narrowOverlay && Boolean(session.pendingApproval || session.pendingPlan);
+  const lastMessage = session.messages.at(-1);
+  const resumable = !session.running && lastMessage?.canContinue ? lastMessage.id : undefined;
+  const waiting =
+    narrowOverlay && Boolean(session.pendingApproval || session.pendingPlan || resumable);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
@@ -809,6 +813,18 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
               })
             )}
 
+            {resumable && (
+              <div className="agent-step-actions">
+                <button
+                  type="button"
+                  className="accent"
+                  disabled={!ready}
+                  onClick={() => void continueAgentRun(resumable)}
+                >
+                  계속 진행
+                </button>
+              </div>
+            )}
             {session.pendingPlan && (
               <AgentPlanCard key={session.pendingPlan.planId} plan={session.pendingPlan} />
             )}
@@ -817,7 +833,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
               <div className="ai-running-indicator">
                 <span className="mcp-dot running" />
                 <span>
-                  응답 중… ({session.stepCount}/{session.maxSteps})
+                  응답 중… ({session.stepCount}/{session.maxSteps || '무제한'})
                   {session.activePlan ? ` · ${session.activePlan.stageLabel}` : ''}
                 </span>
               </div>

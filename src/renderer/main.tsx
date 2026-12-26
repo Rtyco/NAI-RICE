@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { buildMcpConfigSnippet, mcpEndpointUrl } from '../core/ai/mcpConfig';
-import { DEFAULT_MCP_PORT, type McpServerStatus } from '../core/ai/types';
+import { DEFAULT_AGENT_SETTINGS, DEFAULT_MCP_PORT, type McpServerStatus } from '../core/ai/types';
 import type { Library } from '../core/domain/types';
 import { createDefaultLibrary } from '../core/model/defaults';
 import { DESKTOP_CAPABILITIES, type DesktopApi } from '../shared/ipc';
@@ -193,9 +193,10 @@ function createPreviewApi(): DesktopApi {
       messages: [],
       running: false,
       stepCount: 0,
-      maxSteps: 10,
+      maxSteps: DEFAULT_AGENT_SETTINGS.maxSteps,
       totalUsage: { inputTokens: 0, outputTokens: 0 },
     }),
+    agentContinue: unsupported,
     agentSend: unsupported,
     agentEditUser: unsupported,
     agentEditAssistant: unsupported,
@@ -217,7 +218,7 @@ function createPreviewApi(): DesktopApi {
       messages: [],
       running: false,
       stepCount: 0,
-      maxSteps: 10,
+      maxSteps: DEFAULT_AGENT_SETTINGS.maxSteps,
       totalUsage: { inputTokens: 0, outputTokens: 0 },
     }),
     onAgentState: none,

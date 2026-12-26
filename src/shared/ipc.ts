@@ -592,6 +592,7 @@ export type AgentApi = {
   agentListModels: () => Promise<AgentModelListResult>;
   agentTestConnection: () => Promise<{ ok: boolean; message: string }>;
   agentState: () => Promise<AgentSessionState>;
+  agentContinue: (messageId: string) => Promise<AgentSessionState>;
   agentSend: (request: AgentSendRequest) => Promise<AgentSessionState>;
   agentEditUser: (input: {
     messageId: string;
