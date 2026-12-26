@@ -677,7 +677,7 @@ async function resetAgent(): Promise<void> {
 }
 
 export async function undoAgentStep(activityId: string): Promise<void> {
-  await undoMcpActivity(activityId);
+  if (await flushSaves()) await undoMcpActivity(activityId);
 }
 
 export async function resumeQueueFromAgent(): Promise<void> {

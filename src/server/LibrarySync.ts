@@ -30,7 +30,7 @@ export class LibrarySync {
     return { instanceId: this.instanceId, revision: this.revision };
   }
 
-  matches(value: unknown) {
+  matches(value: unknown): value is LibraryVersion {
     return (
       typeof value === 'object' &&
       value !== null &&
@@ -63,6 +63,25 @@ export class LibrarySync {
     }));
   }
 
+  withVersion<T>(
+    expected: LibraryVersion,
+    action: (save: (data: LibraryData) => Promise<LibraryVersion>) => Promise<T>,
+  ): Promise<T> {
+    return this.serialize(async () => {
+      if (!this.matches(expected))
+        throw new Error('라이브러리가 변경되었습니다. 최신 내용을 확인하십시오.');
+      return action((data) => this.commit(data));
+    });
+  }
+
+  private async commit(data: LibraryData, clientId?: string) {
+    await this.library.save(data);
+    const saved = await this.library.readCurrent();
+    this.revision += 1;
+    this.onChanged({ ...this.version, clientId, library: saved });
+    return this.version;
+  }
+
   save(
     data: LibraryData,
     baseRevision?: number,
@@ -76,11 +95,7 @@ export class LibrarySync {
           library: await this.library.readCurrent(),
         });
       }
-      await this.library.save(data);
-      const saved = await this.library.readCurrent();
-      this.revision += 1;
-      this.onChanged({ ...this.version, clientId, library: saved });
-      return this.version;
+      return this.commit(data, clientId);
     });
   }
 }

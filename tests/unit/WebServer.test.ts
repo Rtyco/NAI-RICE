@@ -2,7 +2,13 @@ import type { CardResult } from '../../src/shared/webRisu';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { AccountService } from '../../electron/services/AccountService';
+import { GenerationRequests } from '../../electron/services/GenerationRequests';
+import { createProject } from '../../src/core/model/defaults';
+import { toQueueView } from '../../src/core/jobs/QueueView';
+import type { AgentSessionState } from '../../src/core/ai/types';
+import sharp from 'sharp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeProxyUserHeader } from '../../src/server/AuthManager';
 import { isPrivateOrLoopbackAddress } from '../../src/server/HttpServer';
 import { createWebServer } from '../../src/server/index';
@@ -369,6 +375,158 @@ describe('WebHttpServer security & RPC', () => {
     expect(okRpc.status).toBe(200);
   });
 
+  async function agentClient(baseUrl: string) {
+    const cookie = extractCookie(
+      await fetch(baseUrl + '/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+        body: JSON.stringify({ password: 'test-password' }),
+      }),
+    );
+    const headers = {
+      Cookie: cookie,
+      'X-NAI-RICE-Client': '1',
+      'Content-Type': 'application/json',
+    };
+    const rpc = async (method: string, body: Record<string, unknown> = {}, status = 200) => {
+      const res = await fetch(baseUrl + '/api/rpc/' + encodeURIComponent(method), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      expect(res.status, data.error).toBe(status);
+      return data.result;
+    };
+
+    return { rpc, headers };
+  }
+
+  it('runs approved web tools once, rejects stale writes and protects later edits from undo', async () => {
+    let calls: { name: string; args: unknown }[] = [];
+    const { baseUrl, server } = await bootTestServer({
+      webAgent: true,
+      agentFetch: async () => {
+        const tools = calls.splice(0);
+        return Response.json({
+          choices: [
+            {
+              message: tools.length
+                ? {
+                    content: '',
+                    tool_calls: tools.map(({ name, args }, i) => ({
+                      id: 'step-' + i,
+                      type: 'function',
+                      function: { name, arguments: JSON.stringify(args) },
+                    })),
+                  }
+                : { content: 'finished' },
+            },
+          ],
+        });
+      },
+    });
+    const { rpc, headers } = await agentClient(baseUrl);
+    const { library, instanceId, revision } = await rpc('library:load');
+    const project = createProject('test-project', {
+      presetId: library.presets[0].id,
+      emotionSetId: library.emotionSets[0].id,
+      referenceId: '',
+      mode: 'txt2img',
+    });
+    const projectId = project.id;
+    const emotionId = library.emotionSets[0].emotions[0].id;
+    library.projects.push(project);
+    library.settings.agent.autoApproveWrite = true;
+    library.settings.mcp.pauseOnEnqueue = false;
+    const version = await rpc('library:save', { library, instanceId, baseRevision: revision });
+    const a = await rpc('risu:card', { op: 'create', name: 'card', clientId: 'test' });
+    const card = { id: a.summary.sessionId, revision: a.cards[0].updatedAt };
+    const base = { tab: 'first-tab-00000000', args: [], version, card };
+    const { state } = await rpc('agent:state', base);
+    const input = { ...base, sessionId: state.sessionId };
+    await rpc('agent:save-key', { ...input, args: ['openai-compat', 'test-key'] });
+    const imageBase64 = (
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: 'red' } })
+        .png()
+        .toBuffer()
+    ).toString('base64');
+    const change = {
+      name: 'upsert_character',
+      args: { name: 'test', promptSets: [{ name: 'test', positive: 'test' }] },
+    };
+    calls = [
+      change,
+      { name: 'enqueue_scenes', args: { projectId, emotionIds: [emotionId] } },
+      { name: 'import_scene_result', args: { projectId, emotionId, imageBase64 } },
+      { name: 'add_risu_asset', args: { assetName: 'sample', imageBase64 } },
+      { name: 'export_project', args: { projectId, target: 'latest', format: 'png' } },
+    ];
+    const pending = async () => {
+      for (let i = 0; i < 150; i++) {
+        const value = await rpc('agent:state', base);
+        if (value.state.pendingApproval)
+          return { ...input, runId: value.runId, args: [value.state.pendingApproval.stepId, true] };
+        if (i > 3 && !value.state.running) throw Error(value.state.lastError ?? 'stopped');
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      throw Error('approval timeout');
+    };
+    vi.spyOn(AccountService.prototype, 'latest', 'get').mockReturnValue({
+      stored: true,
+      secureStorageAvailable: true,
+      tier: 3,
+      anlas: 1000,
+    });
+    const enqueue = vi
+      .spyOn(GenerationRequests.prototype, 'enqueue')
+      .mockImplementation(async () => ({ snapshot: toQueueView(server.queue.getSnapshot()) }));
+    const send = () => rpc('agent:send', { ...input, args: [{ text: 'test' }] });
+    let run = send();
+    try {
+      for (let i = 0; i < 5; i++) {
+        const approval = await pending();
+        if (i === 3)
+          await rpc('agent:approve', { ...approval, card: { ...card, id: 'other' } }, 400);
+        await rpc('agent:approve', approval);
+        await rpc('agent:approve', approval, 400);
+      }
+      const result: AgentSessionState = await run;
+      const steps = result.messages.flatMap((m) => m.steps ?? []);
+      expect(steps.filter((s) => s.error)).toEqual([]);
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(server.queue.getSnapshot().paused).toBe(true);
+      const url = baseUrl + '/api/download/' + steps.at(-1)?.exportPath;
+      const zip = await fetch(url, { headers });
+      expect(
+        Buffer.from(await zip.arrayBuffer())
+          .subarray(0, 2)
+          .toString(),
+      ).toBe('PK');
+      expect((await fetch(url, { headers })).status).toBe(404);
+      const latest = await rpc('library:load');
+      expect(latest.revision).toBe(version.revision + 1);
+      input.version = { instanceId, revision: latest.revision };
+      calls = [change];
+      run = send();
+      const approval = await pending();
+      input.version = await rpc('library:save', {
+        library: latest.library,
+        instanceId,
+        baseRevision: latest.revision,
+      });
+      await rpc('agent:approve', approval);
+      expect((await run).lastError).toContain('변경');
+      await rpc('agent:undo', { ...input, args: [steps[0].activityId] }, 400);
+      expect((await rpc('library:load')).revision).toBe(latest.revision + 1);
+    } finally {
+      vi.restoreAllMocks();
+      const current = await rpc('agent:state', base);
+      if (current.runId) await rpc('agent:stop', { ...input, runId: current.runId });
+      await run;
+    }
+  });
+
   it('limits pending plans to the requesting browser and binds web keys to the chosen endpoint', async () => {
     let calls = 0;
     const { baseUrl, stateDir } = await bootTestServer({
@@ -405,28 +563,7 @@ describe('WebHttpServer security & RPC', () => {
         });
       },
     });
-    const cookie = extractCookie(
-      await fetch(baseUrl + '/api/auth/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
-        body: JSON.stringify({ password: 'test-password' }),
-      }),
-    );
-    const headers = {
-      Cookie: cookie,
-      'X-NAI-RICE-Client': '1',
-      'Content-Type': 'application/json',
-    };
-    const rpc = async (method: string, body: Record<string, unknown> = {}, status = 200) => {
-      const res = await fetch(baseUrl + '/api/rpc/' + encodeURIComponent(method), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      expect(res.status, data.error).toBe(status);
-      return data.result;
-    };
+    const { rpc } = await agentClient(baseUrl);
     const { library, instanceId, revision } = await rpc('library:load');
     const base = { tab: 'first-tab-00000000', args: [], version: { instanceId, revision } };
     const { state } = await rpc('agent:state', base);

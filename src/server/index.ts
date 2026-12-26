@@ -157,6 +157,16 @@ export async function createWebServer(options: ServerBootOptions) {
         cipher,
         settings,
         librarySync,
+        tools: {
+          library,
+          queue,
+          requests,
+          account,
+          risu: cards,
+          cards: risu,
+          transfers,
+          onGenerationAdded: (record) => broadcast('generation:added', toGenerationSummary(record)),
+        },
         fetchImpl: options.agentFetch,
         notify: (sid) => serverRef.current?.broadcast('agent:changed', {}, sid),
       })

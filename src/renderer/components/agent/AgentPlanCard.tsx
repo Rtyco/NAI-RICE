@@ -1,3 +1,4 @@
+import { appCapabilities } from '../../desktop';
 import { useState } from 'react';
 import type { AgentAutoScope, AgentPendingPlan } from '../../../core/ai/types';
 import { resolveAgentPlan } from '../../agentStore';
@@ -36,6 +37,7 @@ export function AgentPlanCard({ plan }: { plan: AgentPendingPlan }) {
     });
   };
 
+  const web = appCapabilities().runtime === 'web';
   const submitPlan = (autoRun: boolean) => {
     void resolveAgentPlan({
       planId: plan.planId,
@@ -120,16 +122,22 @@ export function AgentPlanCard({ plan }: { plan: AgentPendingPlan }) {
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            submitPlan(true);
+            submitPlan(!web);
           }
         }}
       />
 
       <div className="agent-step-actions">
-        <button type="button" className="accent with-icon" onClick={() => submitPlan(true)}>
-          <Icon name="check-square" size={13} /> 이 단계까지 자동 실행
-        </button>
-        <button type="button" onClick={() => submitPlan(false)}>
+        {!web && (
+          <button type="button" className="accent with-icon" onClick={() => submitPlan(true)}>
+            <Icon name="check-square" size={13} /> 이 단계까지 자동 실행
+          </button>
+        )}
+        <button
+          type="button"
+          className={web ? 'accent' : undefined}
+          onClick={() => submitPlan(false)}
+        >
           단계마다 확인
         </button>
         <button

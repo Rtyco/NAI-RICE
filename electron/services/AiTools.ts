@@ -193,6 +193,11 @@ export type AiToolsDeps = {
   risu?: AiToolsRisuPort;
   onLibraryChanged?: (change: McpExternalLibraryChange) => void;
   onGenerationAdded?: (record: GenerationRecord) => void;
+  downloadZip?: (
+    name: string,
+    files: string[],
+    convert: (index: number) => Promise<Buffer>,
+  ) => Promise<string>;
   onActivity?: (entry: McpActivityEntry) => void;
 };
 
@@ -1665,9 +1670,25 @@ export class AiTools {
       }),
     );
     const fileNames = exportFileNames(stems, format);
+    const convert = async (index: number) => {
+      const source = await fs.readFile(
+        await this.deps.library.resolveProjectReal(project.id, picks[index].record.file),
+      );
+      return exportImage(source, format, quality, defaults.processing);
+    };
+    const baseName = sanitizeFilenameStem(args.subfolder ?? `${project.name}_${dateStamp()}`);
+    if (this.deps.downloadZip) {
+      const exportPath = await this.deps.downloadZip(baseName, fileNames, convert);
+      return {
+        projectId: project.id,
+        projectName: project.name,
+        exportPath,
+        data: { count: fileNames.length, format, files: fileNames },
+        summary: `작업 「${project.name}」 이미지 ${fileNames.length}장을 ZIP 파일로 내보냈습니다.`,
+      };
+    }
     const exportsRoot = path.resolve(this.deps.library.root, 'exports');
     await fs.mkdir(exportsRoot, { recursive: true });
-    const baseName = sanitizeFilenameStem(args.subfolder ?? `${project.name}_${dateStamp()}`);
     let targetDir = path.resolve(exportsRoot, baseName);
     for (let suffix = 2; await exists(targetDir); suffix += 1) {
       targetDir = path.resolve(exportsRoot, `${baseName}_${suffix}`);
@@ -1678,10 +1699,7 @@ export class AiTools {
     await fs.mkdir(targetDir, { recursive: true });
 
     for (let index = 0; index < picks.length; index += 1) {
-      const source = await fs.readFile(
-        await this.deps.library.resolveProjectReal(project.id, picks[index].record.file),
-      );
-      const converted = await exportImage(source, format, quality, defaults.processing);
+      const converted = await convert(index);
       await atomicWrite(path.join(targetDir, fileNames[index]), converted);
     }
 

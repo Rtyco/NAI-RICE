@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
-import { AiAgentService, type AiAgentDeps } from '../../electron/services/AiAgent';
+import { WebAgentTools, type WebToolOptions } from './WebAgentTools';
+import { targetSchema } from './WebRisu';
+import { RISU_CARD_TOOL_NAMES } from '../core/ai/toolCatalog';
+import { AiAgentService } from '../../electron/services/AiAgent';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
 import { registerAgentHandlers, type AgentHandler } from '../../electron/services/ai/agentHandlers';
 import type { TokenCipher } from '../../electron/services/TokenVault';
@@ -13,6 +16,7 @@ type Options = {
   stateDir: string;
   cipher: TokenCipher;
   settings: () => AppSettings;
+  tools: Omit<WebToolOptions, 'librarySync'>;
   librarySync: LibrarySync;
   notify: (sid?: string) => void;
   fetchImpl?: typeof fetch;
@@ -26,6 +30,7 @@ export class WebAgent {
   private readonly handlers = new Map<string, AgentHandler>();
   private readonly service: AiAgentService;
   private running?: { sid: string; tab: string; id: string };
+  private readonly tools: WebAgentTools;
   private busy = false;
   private frozen?: AppSettings;
 
@@ -36,17 +41,10 @@ export class WebAgent {
       if (!endpoint.ok) throw new Error(endpoint.error);
       return endpoint.url;
     });
-    const unavailable = async (): Promise<never> => {
-      throw new Error('웹에서 사용할 수 없는 도구입니다.');
-    };
-    const tools: AiAgentDeps['tools'] = {
-      definitions: () => [],
-      callTool: unavailable,
-      undoActivity: unavailable,
-    };
+    this.tools = new WebAgentTools({ ...options.tools, librarySync: options.librarySync });
     this.service = new AiAgentService({
       vault,
-      tools,
+      tools: this.tools,
       sessionsDir: path.join(options.stateDir, 'agent-sessions'),
       fetchImpl: options.fetchImpl,
       getSettings: () => {
@@ -54,6 +52,7 @@ export class WebAgent {
         return {
           agent: {
             ...agent,
+            autoApproveRead: false,
             autoApproveWrite: false,
             autoApproveGenerate: false,
             autoApproveExport: false,
@@ -64,6 +63,12 @@ export class WebAgent {
       },
       onStateChanged: () => options.notify(this.running?.sid),
     });
+    this.handlers.set('agent:undo', async (value) => {
+      const id = z.string().uuid().parse(value);
+      const result = await this.tools.undoActivity(id);
+      this.service.markActivityUndone(id);
+      return { message: result.message, activities: [] };
+    });
     registerAgentHandlers(this.service, vault, (name, handler) => this.handlers.set(name, handler));
   }
 
@@ -71,7 +76,10 @@ export class WebAgent {
     return this.service.initialize();
   }
   stop(sid?: string) {
-    if (this.running && (!sid || this.running.sid === sid)) this.service.stop();
+    if (this.running && (!sid || this.running.sid === sid)) {
+      this.tools.stop();
+      this.service.stop();
+    }
   }
   checkOwner(valid: (sid: string) => boolean) {
     if (this.running && !valid(this.running.sid)) this.stop();
@@ -104,6 +112,14 @@ export class WebAgent {
         (!state.pendingApproval || state.pendingApproval.stepId !== args[0])
       )
         throw new Error('이미 처리한 요청입니다.');
+      if (name === 'agent:stop') this.tools.stop();
+      if (
+        name === 'agent:approve' &&
+        args[1] === true &&
+        state.pendingApproval &&
+        RISU_CARD_TOOL_NAMES.has(state.pendingApproval.tool)
+      )
+        this.tools.checkCard(targetSchema.optional().parse(body.card));
       if (name === 'agent:resolve-plan') {
         const plan = z.object({ planId: z.string() }).passthrough().parse(args[0]);
         if (plan.planId !== state.pendingPlan?.planId) throw new Error('이미 처리한 계획입니다.');
@@ -119,9 +135,11 @@ export class WebAgent {
     this.busy = true;
     this.frozen = structuredClone(this.options.settings());
     try {
+      this.tools.begin(body.version, targetSchema.optional().parse(body.card));
       if (runActions.has(name)) this.running = { sid, tab, id: randomUUID() };
       return await handler(...args);
     } finally {
+      this.tools.stop();
       this.frozen = undefined;
       this.busy = false;
       this.running = undefined;

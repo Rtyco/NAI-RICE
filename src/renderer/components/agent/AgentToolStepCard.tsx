@@ -1,3 +1,4 @@
+import { appCapabilities } from '../../desktop';
 import { useEffect, useState } from 'react';
 import { TARGET_KIND_LABEL } from '../../../core/ai/agentLinks';
 import { MCP_ACTIVITY_KIND_LABEL } from '../../../core/ai/toolCatalog';
@@ -57,8 +58,9 @@ export function AgentToolStepCard({
 }) {
   const [expanded, setExpanded] = useState(isPending);
   const paused = useStore((state) => state.queue.paused);
+  const web = appCapabilities().runtime === 'web';
   const autoMeta =
-    step.tool === 'get_open_risu_card' ? undefined : AUTO_APPROVE_KEY_BY_KIND[step.kind];
+    web || step.tool === 'get_open_risu_card' ? undefined : AUTO_APPROVE_KEY_BY_KIND[step.kind];
 
   useEffect(() => {
     if (isPending) setExpanded(true);
@@ -183,7 +185,13 @@ export function AgentToolStepCard({
               className="link-button with-icon"
               onClick={() => void openExportFromAgent(step.exportPath!)}
             >
-              <Icon name="folder" size={12} /> 폴더에서 보기
+              {web ? (
+                'ZIP 다운로드'
+              ) : (
+                <>
+                  <Icon name="folder" size={12} /> 폴더에서 보기
+                </>
+              )}
             </button>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { appCapabilities } from '../desktop';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import {
   AGENT_SLASH_COMMANDS,
@@ -904,16 +905,18 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
             >
               <Icon name="card" size={13} /> Risu 카드
             </button>
-            <button
-              type="button"
-              className={`ai-auto-trigger with-icon ${shownPopover === 'auto' ? 'active' : ''} ${autoApproveElevated ? 'has-elevated' : ''}`}
-              aria-expanded={shownPopover === 'auto'}
-              title="자동 승인 설정"
-              onClick={() => togglePopover('auto')}
-            >
-              <Icon name="shield" size={12} />
-              <span>{autoApproveSummary}</span>
-            </button>
+            {appCapabilities().runtime !== 'web' && (
+              <button
+                type="button"
+                className={`ai-auto-trigger with-icon ${shownPopover === 'auto' ? 'active' : ''} ${autoApproveElevated ? 'has-elevated' : ''}`}
+                aria-expanded={shownPopover === 'auto'}
+                title="자동 승인 설정"
+                onClick={() => togglePopover('auto')}
+              >
+                <Icon name="shield" size={12} />
+                <span>{autoApproveSummary}</span>
+              </button>
+            )}
             <button
               type="button"
               className={`ai-plan-toggle ${agent.planMode ? 'active' : ''}`}

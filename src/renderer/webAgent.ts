@@ -1,3 +1,4 @@
+import type { CardTarget } from '../shared/webRisu';
 import type { AgentSessionState } from '../core/ai/types';
 import type { AgentApi, LibraryVersion } from '../shared/ipc';
 
@@ -17,6 +18,7 @@ function sessionTab() {
 export function createWebAgent(
   rpc: <T>(method: string, body: Record<string, unknown>) => Promise<T>,
   version: () => LibraryVersion | undefined,
+  card: () => CardTarget | undefined,
 ) {
   let tab: string | undefined;
   let sessionId: string | undefined;
@@ -27,6 +29,7 @@ export function createWebAgent(
     rpc<T>(name, {
       args: args.map((x) => x ?? null),
       version: version(),
+      card: card(),
       sessionId,
       runId,
       tab: (tab ??= sessionTab()),
@@ -81,5 +84,9 @@ export function createWebAgent(
       return () => listeners.delete(listener);
     },
   };
-  return { api, notify };
+  return {
+    api,
+    notify,
+    undo: (id: string) => invoke<{ message: string; activities: [] }>('agent:undo', id),
+  };
 }

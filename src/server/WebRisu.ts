@@ -15,7 +15,7 @@ import type { TransferStore } from './TransferStore';
 
 const text = z.string().min(1);
 const ids = z.array(text).min(1);
-const targetSchema = z.object({ id: text, revision: text });
+export const targetSchema = z.object({ id: text, revision: text });
 const MAX_BYTES = 128 * 1024 * 1024;
 
 // Asset IDs are regenerated when an evicted CHARX is reopened.
@@ -50,12 +50,21 @@ export class WebRisu {
     return this.list().some((item) => item.id === target.id && item.updatedAt === target.revision);
   }
 
-  async run<T>(target: CardTarget, write: boolean, action: (card: RisuWorkspace) => Promise<T>) {
+  async run<T>(target: CardTarget | undefined, write: boolean, action: () => Promise<T>) {
     return this.mutex.run('cards', async () => {
-      if (!this.matches(target)) throw new Error('카드가 변경되었습니다. 다시 확인하십시오.');
-      await this.workspace.selectCard(target.id);
-      const result = await action(this.workspace);
-      if (write) await this.publish(target.id);
+      if (target) {
+        if (!this.matches(target)) throw new Error('카드가 변경되었습니다. 다시 확인하십시오.');
+        await this.workspace.selectCard(target.id);
+      }
+      const result = await action();
+      if (write) {
+        const id = this.workspace.getSummary()?.sessionId;
+        const revision = this.list().find((card) => card.id === id)?.updatedAt;
+        if (id && revision && (!target || revision !== target.revision)) {
+          await this.publish(id);
+          if (target) target.revision = revision;
+        }
+      }
       return result;
     });
   }

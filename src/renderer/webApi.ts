@@ -337,7 +337,6 @@ export function createWebApi(
 
   const noopUnsub = () => () => undefined;
 
-  const agent = createWebAgent(rpc, () => version);
   const risu = createWebRisu({
     rpc,
     clientId,
@@ -364,6 +363,7 @@ export function createWebApi(
     },
   });
 
+  const agent = createWebAgent(rpc, () => version, risu.target);
   return {
     loadLibrary: async () => {
       const snapshot = await rpc<LibrarySnapshot & LibraryVersion>('library:load');
@@ -661,9 +661,9 @@ export function createWebApi(
     mcpActivities: async () => [],
     mcpTools: async () => [],
     mcpTestTool: () => unsupported('MCP 서버'),
-    mcpUndoActivity: () => unsupported('MCP 서버'),
+    mcpUndoActivity: agent.undo,
     mcpClearActivities: async () => undefined,
-    mcpOpenExportFolder: () => unsupported('폴더 열기'),
+    mcpOpenExportFolder: async (id) => triggerServerDownload(id, 'images.zip'),
     onMcpStatus: noopUnsub,
     onMcpActivity: noopUnsub,
     onMcpLibraryChanged: noopUnsub,
