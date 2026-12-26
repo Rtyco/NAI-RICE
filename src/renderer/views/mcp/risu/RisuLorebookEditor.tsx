@@ -32,6 +32,7 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
   const [dragging, setDragging] = useState<string[]>([]);
   const [dropTargetUid, setDropTargetUid] = useState<string | undefined>(undefined);
   const loreShown = useLayout(risuLoreShownOf);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const checkAnchorRef = useRef<string | undefined>(undefined);
   const renameDoneRef = useRef(false);
@@ -453,6 +454,7 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
                     if (isRenaming) return;
                     if (!selection.clickItem(event, entry.uid)) {
                       setSelectedUid(entry.uid);
+                      if (isPhone && loreShown) toggleRisuLore();
                     }
                   }}
                   onDoubleClick={() => startRename(entry.uid)}
@@ -598,12 +600,13 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
           {!loreShown && (
             <button
               type="button"
-              className="icon-button"
+              className={isPhone ? 'with-icon' : 'icon-button'}
               title="로어북 목록 펼치기"
               aria-label="로어북 목록 펼치기"
               onClick={toggleRisuLore}
             >
-              <Icon name="chevron" size={15} />
+              <Icon name={isPhone ? 'chevron-left' : 'chevron'} size={15} />
+              {isPhone && <span>목록 ({entries.length})</span>}
             </button>
           )}
           <label className="field">

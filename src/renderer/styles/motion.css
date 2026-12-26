@@ -9,7 +9,7 @@
 }
 .detail-body > .detail-side,
 .canvas-view > .canvas-settings {
-  animation: fade-in 220ms ease 120ms both;
+  animation: fade-in 220ms ease 120ms backwards;
 }
 .library-list {
   overflow: hidden;
@@ -33,14 +33,15 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  animation: view-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  /* backwards를 써야 애니메이션 종료 후 스태킹 컨텍스트가 남아 오버레이 패널을 가두지 않는다. */
+  animation: view-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .view-transition > * {
   flex: 1;
   min-height: 0;
 }
 .animate-in {
-  animation: view-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: view-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .modal-backdrop {
   animation: fade-in 160ms ease both;

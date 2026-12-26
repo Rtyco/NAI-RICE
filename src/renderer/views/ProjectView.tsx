@@ -105,13 +105,23 @@ function ModeSwitch({ project }: { project: Project }) {
 }
 
 /** 접으면(`compact`) 같은 칩들을 화면 머리줄 안에 작게 둔다. */
-function ChainBar({ resolved, compact }: { resolved: ResolvedProject; compact?: boolean }) {
+function ChainBar({
+  resolved,
+  compact,
+  mobileStrip,
+  onCollapseMobile,
+}: {
+  resolved: ResolvedProject;
+  compact?: boolean;
+  mobileStrip?: boolean;
+  onCollapseMobile?: () => void;
+}) {
   const presets = useStore((state) => state.library!.presets);
   const references = useStore((state) => state.library!.references);
   const emotionSets = useStore((state) => state.library!.emotionSets);
   const { project } = resolved;
   const bar = useRef<HTMLDivElement>(null);
-  const className = useChainBarFit(bar, Boolean(compact));
+  const className = useChainBarFit(bar, Boolean(compact), Boolean(mobileStrip));
   const patch = (value: Partial<Project>) =>
     updateProject(project.id, (current) => ({ ...current, ...value }));
   const thumb = resolved.reference?.image
@@ -185,7 +195,19 @@ function ChainBar({ resolved, compact }: { resolved: ResolvedProject; compact?: 
         editSection="emotionSets"
       />
       <PostProcessChip target={projectRefineTarget(resolved)} project={project} />
-      <TopBarToggle collapsed={Boolean(compact)} />
+      {mobileStrip ? (
+        <button
+          type="button"
+          className="icon-button top-bar-toggle"
+          title="구성 줄 접기"
+          aria-label="구성 줄 접기"
+          onClick={onCollapseMobile}
+        >
+          <Icon name="chevron" size={14} className="rotate-up" />
+        </button>
+      ) : (
+        <TopBarToggle collapsed={Boolean(compact)} />
+      )}
     </div>
   );
 }
@@ -348,6 +370,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const lineFixSettings = useStore((state) => state.library!.settings.lineFix);
   const queueShown = useLayout(queueBarShownOf);
   const topShown = useLayout(topBarShownOf);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
+  const [mobileGalleryChips, setMobileGalleryChips] = useState(true);
+  const [mobileDetailChips, setMobileDetailChips] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   useHeaderFit(headerRef);
   const aidSources = useStore(
@@ -378,6 +403,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
     lineFixSettings,
   );
   const detail = emotionSet?.emotions.find((emotion) => emotion.id === detailEmotionId);
+  const mobileChipsShown = detail ? mobileDetailChips : mobileGalleryChips;
+  const setMobileChipsShown = detail ? setMobileDetailChips : setMobileGalleryChips;
   const canGenerate = Boolean(count) && !busy && !resolved.missing.length;
   const generateTitle = resolved.missing.length
     ? `필요: ${resolved.missing.join(', ')}`
@@ -394,22 +421,37 @@ export function ProjectView({ projectId }: { projectId: string }) {
   return (
     <section className="project-view">
       <header ref={headerRef} className="project-header">
-        <PromptPanelToggle />
-        <input
-          className="project-name-input"
-          value={project.name}
-          aria-label="작업 이름"
-          onChange={(event) =>
-            updateProject(project.id, (current) => ({ ...current, name: event.target.value }))
-          }
-        />
-        <ModeSwitch project={project} />
-        {!topShown && <ChainBar resolved={resolved} compact />}
-        {!topShown && detail && emotionSet && (
+        {(!isPhone || !detail) && <PromptPanelToggle />}
+        {(!isPhone || !detail) && (
+          <input
+            className="project-name-input"
+            value={project.name}
+            aria-label="작업 이름"
+            onChange={(event) =>
+              updateProject(project.id, (current) => ({ ...current, name: event.target.value }))
+            }
+          />
+        )}
+        {(!isPhone || !detail) && <ModeSwitch project={project} />}
+        {!isPhone && !topShown && <ChainBar resolved={resolved} compact />}
+        {((!isPhone && !topShown) || isPhone) && detail && emotionSet && (
           <SceneNav emotions={emotionSet.emotions} projectId={project.id} current={detail.id} />
         )}
         <div className="header-spacer" />
-        <AccountMeter />
+        {isPhone && !mobileChipsShown && (
+          <button
+            type="button"
+            className={`mobile-config-trigger ${resolved.missing.length > 0 ? 'missing' : ''}`}
+            aria-expanded={false}
+            title="작업 구성 펼치기"
+            onClick={() => setMobileChipsShown(true)}
+          >
+            <Icon name="preset" size={14} />
+            <span>구성</span>
+            <Icon name="chevron" size={12} className="rotate-down" />
+          </button>
+        )}
+        {!isPhone && <AccountMeter />}
         <Menu
           label="⋯"
           items={[
@@ -429,10 +471,18 @@ export function ProjectView({ projectId }: { projectId: string }) {
             { label: '작업 삭제', danger: true, onSelect: () => void deleteProject(project) },
           ]}
         />
-        {detail && <SidePanelToggle />}
-        <HistoryToggle />
+        {!isPhone && detail && <SidePanelToggle />}
+        {(!isPhone || !detail) && <HistoryToggle />}
       </header>
-      {topShown && <ChainBar resolved={resolved} />}
+      {isPhone
+        ? mobileChipsShown && (
+            <ChainBar
+              resolved={resolved}
+              mobileStrip
+              onCollapseMobile={() => setMobileChipsShown(false)}
+            />
+          )
+        : topShown && <ChainBar resolved={resolved} />}
       {(bannerMissing.length > 0 || inpaintModel) && (
         <div className="missing-banner">
           ⚠

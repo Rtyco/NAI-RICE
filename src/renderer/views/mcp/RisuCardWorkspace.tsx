@@ -244,11 +244,13 @@ export function RisuCardWorkspace() {
                 </button>
               </div>
 
-              <div className="risu-main-pane">
+              <div className={`risu-main-pane ${subTab === 'assets' ? 'assets-stage' : ''}`}>
                 {subTab === 'basic' && <RisuBasicEditor summary={summary} />}
                 {subTab === 'advanced' && <RisuAdvancedEditor summary={summary} />}
                 {subTab === 'lorebook' && <RisuLorebookEditor summary={summary} />}
-                {subTab === 'assets' && <RisuAssetsEditor summary={summary} />}
+                {subTab === 'assets' && (
+                  <RisuAssetsEditor key={summary.sessionId} summary={summary} />
+                )}
               </div>
             </>
           )}

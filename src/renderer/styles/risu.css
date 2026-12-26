@@ -198,6 +198,12 @@
   overflow-y: auto;
   padding: 14px 16px 28px;
 }
+.risu-main-pane.assets-stage {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
 
 /* ── 기본 정보 편집 + 상단 초상화 ── */
 .risu-basic-editor {
@@ -518,102 +524,89 @@
   resize: vertical;
 }
 
-/* ── 에셋 · 씬 패킹 ── */
-.risu-assets-view {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* ── 에셋 · 모아 보기 / 한 장씩 보기 / 비교 보기 (씬 상세 · 자유 생성 UX 통일) ── */
+.risu-assets-stage {
+  flex: 1;
+  min-height: 0;
 }
-.risu-assets-toolbar {
-  display: flex;
-  align-items: center;
+.risu-assets-topbar {
+  flex: none;
   gap: 8px;
-  flex-wrap: wrap;
+  background: var(--bg-1);
 }
-.risu-assets-count {
-  color: var(--muted);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
+.risu-assets-left-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+}
+.risu-assets-left-tools > button {
+  flex: none;
   white-space: nowrap;
 }
-.risu-assets-selection {
-  margin: 0;
-}
 .risu-asset-search {
-  width: min(190px, 100%);
+  flex: 0 1 180px;
+  min-width: 110px;
+  max-width: 220px;
 }
-.risu-asset-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-  gap: 10px;
-  padding-bottom: 24px;
-}
-.risu-asset-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--bg-2);
-  transition:
-    border-color 120ms ease,
-    background 120ms ease;
-}
-.risu-asset-card.portrait {
-  border-color: var(--green-line);
-}
-.risu-asset-card.picked {
-  border-color: var(--accent);
-  background: var(--accent-a12);
-  box-shadow: 0 0 0 2px var(--accent-a33);
-}
-.risu-asset-preview {
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--bg-0);
-  display: grid;
-  place-items: center;
-}
-.risu-asset-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.risu-asset-placeholder {
+.risu-tile-placeholder {
   font-size: 12px;
   font-weight: 700;
   color: var(--faint);
 }
-.risu-asset-badges {
+.risu-tile-badges {
   position: absolute;
   top: 5px;
   left: 5px;
   display: flex;
   gap: 4px;
+  pointer-events: none;
 }
-.risu-asset-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.risu-tile-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 14px 7px 5px;
+  background: linear-gradient(transparent, #000c);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
-.risu-asset-meta input {
-  width: 100%;
-  height: 26px;
-  padding: 0 7px;
+.risu-asset-bar {
+  gap: 5px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.risu-asset-bar::-webkit-scrollbar {
+  display: none;
+}
+.risu-asset-name-input {
+  width: clamp(110px, 24vw, 220px);
+  height: 28px;
+  padding: 0 8px;
   font-size: 12px;
+  font-weight: 600;
 }
-.risu-asset-meta small {
+.risu-asset-bar-meta {
+  color: var(--muted);
   font-size: 11px;
-  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.risu-asset-actions {
-  display: flex;
+.risu-assets-stage .filmstrip-bar {
   flex-wrap: wrap;
-  gap: 4px 6px;
-  font-size: 11px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-1);
+  padding: 5px 12px;
 }
 
 @media (max-width: 960px) {
@@ -647,6 +640,11 @@
 }
 
 @media (max-width: 639px) {
+  .risu-subtabs .mcp-subtab {
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
   .risu-meta-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -666,6 +664,59 @@
     flex: 1;
   }
   .risu-main-pane {
-    padding: 12px;
+    padding: 10px 12px 24px;
+  }
+  .risu-main-pane.assets-stage {
+    padding: 0;
+  }
+  .risu-assets-topbar {
+    flex-wrap: wrap;
+    overflow: visible;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .risu-assets-topbar > .header-spacer {
+    display: none;
+  }
+  .risu-assets-left-tools {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .risu-asset-search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .risu-assets-topbar .result-grid-controls {
+    margin-left: auto;
+  }
+  .risu-asset-bar .result-label {
+    display: none;
+  }
+  .risu-asset-name-input {
+    width: 120px;
+  }
+  /* 휴대폰에서는 목록·편집을 한 화면씩 전환해 프롬프트 입력 공간을 확보한다. */
+  .risu-lore-split {
+    min-height: 0;
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .risu-lore-split:not(.lore-hidden) .risu-lore-detail-pane {
+    display: none;
+  }
+  .risu-lore-split.lore-hidden {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .risu-lore-split.lore-hidden .risu-lore-list-pane {
+    display: none;
+  }
+  .risu-lore-split.lore-hidden .risu-lore-detail-pane {
+    grid-row: 1;
+  }
+  .risu-lore-list-pane {
+    border-bottom: none;
+  }
+  .risu-lore-detail-pane {
+    padding: 10px 12px;
   }
 }

@@ -890,9 +890,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 32px;
+  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-0);
@@ -1265,6 +1266,14 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+}
+.mcp-param-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 .mcp-param-table {
   width: 100%;
@@ -1277,6 +1286,12 @@
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+}
+.mcp-param-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.mcp-param-table td code {
+  word-break: break-word;
 }
 .mcp-param-table th {
   color: var(--muted);
@@ -1410,5 +1425,124 @@
   }
   .mcp-tool-workbench {
     padding: 14px 14px 24px;
+  }
+}
+
+@media (max-width: 639px) {
+  /* 휴대폰 폭: 3구역 전환(1줄) + 현재 구역 액션(2줄)로 나눠 우측 버튼 잘림을 막는다. */
+  .ai-studio-header {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .ai-studio-header > .header-spacer {
+    display: none;
+  }
+  .ai-studio-sections {
+    width: 100%;
+  }
+  .ai-studio-sections button {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .ai-studio-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .ai-studio-actions::-webkit-scrollbar {
+    display: none;
+  }
+  .ai-studio-actions .ai-bar-extra {
+    display: none;
+  }
+  .ai-studio-actions .mcp-endpoint-pill {
+    flex: 1 1 80px;
+    min-width: 0;
+  }
+  .ai-studio-actions > .menu:last-child,
+  .ai-studio-actions > .icon-button:last-child {
+    margin-left: auto;
+  }
+  .mcp-subtabs {
+    padding: 0 8px;
+  }
+  .mcp-subtab {
+    padding: 0 9px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .mcp-approval-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .mcp-approval-info b,
+  .mcp-approval-info small {
+    white-space: normal;
+  }
+  .mcp-approval-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .mcp-console-toolbar {
+    flex-wrap: wrap;
+    overflow: visible;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .mcp-console-toolbar > .header-spacer {
+    display: none;
+  }
+  .mcp-console-toolbar .mcp-log-search {
+    order: 3;
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+  }
+  .mcp-console-toolbar > .link-button:last-child {
+    margin-left: auto;
+  }
+  .mcp-timeline-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 6px 8px;
+    padding: 8px 10px;
+  }
+  .mcp-timeline-row > .mcp-kind-badge {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .mcp-timeline-right {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    gap: 8px;
+  }
+  .mcp-timeline-meta {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .mcp-timeline-main {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .mcp-timeline-head {
+    flex-wrap: wrap;
+  }
+  .mcp-connect-grid {
+    padding: 10px 10px 24px;
+  }
+  .mcp-tool-workbench {
+    padding: 12px 10px 24px;
   }
 }

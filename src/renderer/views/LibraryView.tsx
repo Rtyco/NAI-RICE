@@ -536,7 +536,6 @@ export function LibraryView({ section, itemId }: { section: LibraryViewSection; 
                       },
                     ]}
                   />
-                  {section === 'references' && <SidePanelToggle />}
                 </>
               ) : (
                 <>

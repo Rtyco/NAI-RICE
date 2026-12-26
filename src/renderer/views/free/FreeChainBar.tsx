@@ -5,6 +5,7 @@ import { AidChip } from '../../components/AidChip';
 import { ChecklistChip, SizeChip } from '../../components/ChainChip';
 import { CharacterChip } from '../../components/CharacterChip';
 import { PositionChip } from '../../components/CharacterPositions';
+import { Icon } from '../../components/Icon';
 import { RefineChip } from '../../components/RefineChip';
 import { TopBarToggle } from '../../components/TopBarToggle';
 import { useChainBarFit } from '../../components/useHeaderFit';
@@ -17,10 +18,12 @@ export function FreeChainBar(props: {
   preset?: Preset;
   presets: Preset[];
   compact: boolean;
+  mobileStrip?: boolean;
+  onCollapseMobile?: () => void;
 }) {
   const { free, preset } = props;
   const bar = useRef<HTMLDivElement>(null);
-  const className = useChainBarFit(bar, props.compact);
+  const className = useChainBarFit(bar, props.compact, Boolean(props.mobileStrip));
   return (
     <div ref={bar} className={className}>
       <ChecklistChip
@@ -48,7 +51,19 @@ export function FreeChainBar(props: {
         inpaint={free.mode === 'img2img' && free.inpaint}
       />
       {free.mode !== 'augment' && <RefineChip target={freeRefineTarget(free, preset)} />}
-      <TopBarToggle collapsed={props.compact} />
+      {props.mobileStrip ? (
+        <button
+          type="button"
+          className="icon-button top-bar-toggle"
+          title="구성 줄 접기"
+          aria-label="구성 줄 접기"
+          onClick={props.onCollapseMobile}
+        >
+          <Icon name="chevron" size={14} className="rotate-up" />
+        </button>
+      ) : (
+        <TopBarToggle collapsed={props.compact} />
+      )}
     </div>
   );
 }

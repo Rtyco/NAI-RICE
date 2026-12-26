@@ -75,6 +75,8 @@ export function FreeView() {
   const token = useStore((state) => state.token);
   const busy = useStore((state) => state.busy);
   const topShown = useLayout(topBarShownOf);
+  const isPhone = useLayout((state) => state.widthClass === 'phone');
+  const [mobileChipsOpen, setMobileChipsOpen] = useState(false);
   const records = useMemo(
     () => [...allRecords].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [allRecords],
@@ -378,18 +380,38 @@ export function FreeView() {
   );
 
   const chainBar = (
-    <FreeChainBar free={free} preset={preset} presets={library.presets} compact={!topShown} />
+    <FreeChainBar
+      free={free}
+      preset={preset}
+      presets={library.presets}
+      compact={!isPhone && !topShown}
+      mobileStrip={isPhone}
+      onCollapseMobile={isPhone ? () => setMobileChipsOpen(false) : undefined}
+    />
   );
 
   return (
     <section className="project-view">
       <header ref={headerRef} className="project-header">
-        <PromptPanelToggle />
-        <h1 className="free-title">자유 생성</h1>
+        {!isPhone && <PromptPanelToggle />}
+        {!isPhone && <h1 className="free-title">자유 생성</h1>}
         <FreeModeSwitch mode={free.mode} />
-        {!director && !topShown && chainBar}
+        {!isPhone && !director && !topShown && chainBar}
         <div className="header-spacer" />
-        <AccountMeter />
+        {isPhone && !director && !mobileChipsOpen && (
+          <button
+            type="button"
+            className={`mobile-config-trigger ${!preset ? 'missing' : ''}`}
+            aria-expanded={false}
+            title="작업 구성 펼치기"
+            onClick={() => setMobileChipsOpen(true)}
+          >
+            <Icon name="preset" size={14} />
+            <span>구성</span>
+            <Icon name="chevron" size={12} className="rotate-down" />
+          </button>
+        )}
+        {!isPhone && <AccountMeter />}
         <button
           className="with-icon"
           title="자유 생성 이미지 내보내기"
@@ -417,10 +439,10 @@ export function FreeView() {
             <Icon name="folder" size={14} /> <span className="header-label">폴더</span>
           </button>
         )}
-        <SidePanelToggle />
-        <HistoryToggle />
+        {!isPhone && <SidePanelToggle />}
+        {!isPhone && <HistoryToggle />}
       </header>
-      {!director && topShown && chainBar}
+      {!director && (isPhone ? mobileChipsOpen && chainBar : topShown && chainBar)}
       {inpaintModelMissing && <InpaintModelBanner model={preset.generation.model} />}
 
       <div className="project-body animate-in">

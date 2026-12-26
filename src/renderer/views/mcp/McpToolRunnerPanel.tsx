@@ -202,30 +202,32 @@ export function McpToolRunnerPanel({
       <div className="mcp-param-section">
         <b>파라미터</b>
         {params.length ? (
-          <table className="mcp-param-table">
-            <thead>
-              <tr>
-                <th>이름</th>
-                <th>형식</th>
-                <th>필수</th>
-                <th>설명</th>
-              </tr>
-            </thead>
-            <tbody>
-              {params.map((param) => (
-                <tr key={param.name}>
-                  <td>
-                    <code>{param.name}</code>
-                  </td>
-                  <td>
-                    <code>{param.type}</code>
-                  </td>
-                  <td>{param.required ? '필수' : '선택'}</td>
-                  <td>{param.description || '—'}</td>
+          <div className="mcp-param-table-wrap">
+            <table className="mcp-param-table">
+              <thead>
+                <tr>
+                  <th>이름</th>
+                  <th>형식</th>
+                  <th>필수</th>
+                  <th>설명</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {params.map((param) => (
+                  <tr key={param.name}>
+                    <td>
+                      <code>{param.name}</code>
+                    </td>
+                    <td>
+                      <code>{param.type}</code>
+                    </td>
+                    <td>{param.required ? '필수' : '선택'}</td>
+                    <td>{param.description || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <p className="hint">파라미터 없음</p>
         )}

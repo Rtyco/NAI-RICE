@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { GenerationSummary } from '../../core/domain/types';
 import { isActive } from '../../core/jobs/JobLifecycle';
 import { deleteResults, openResultsExportDialog } from '../generationOps';
-import { historyShownOf, toggleHistory, useLayout } from '../layout';
+import { historyShownOf, setPeek, toggleHistory, useLayout } from '../layout';
 import { appCapabilities } from '../desktop';
 import { copyResultImage, revealResult } from '../resultActions';
 import { projectMedia, showResult, useStore } from '../store';
@@ -190,6 +190,11 @@ export function HistoryPanel({ projectId }: { projectId: string }) {
             onClick={(event) => {
               if (picking.clickItem(event, record.id)) return;
               showResult(record);
+              if (
+                useLayout.getState().widthClass === 'phone' &&
+                useLayout.getState().peek === 'right'
+              )
+                setPeek();
             }}
             onContextMenu={(event) => menu(event, record)}
           >

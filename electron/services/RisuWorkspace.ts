@@ -663,8 +663,8 @@ export class RisuWorkspace {
     if (!bytes) return null;
     try {
       const thumb = await sharp(Buffer.from(bytes))
-        .resize({ width: 240, height: 240, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 75 })
+        .resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 80 })
         .toBuffer();
       const dataUrl = `data:image/webp;base64,${thumb.toString('base64')}`;
       if (session.thumbCache.size >= MAX_THUMB_CACHE) {

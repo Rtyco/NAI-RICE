@@ -94,6 +94,19 @@
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }
 }
+@media (max-width: 639px) {
+  .app-shell > .ai-agent-drawer {
+    top: calc(var(--titlebar-height) + env(safe-area-inset-top));
+    width: 100vw;
+    max-width: 100vw;
+    z-index: 52;
+    border-left: none;
+    box-shadow: none;
+  }
+  .ai-drawer-backdrop {
+    display: none;
+  }
+}
 .ai-drawer-backdrop {
   position: fixed;
   top: var(--titlebar-height);
@@ -629,6 +642,17 @@
   display: flex;
   gap: 16px;
   align-items: flex-start;
+}
+@media (max-width: 639px) {
+  .risu-card-modal {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .risu-card-modal-img {
+    width: 120px;
+    max-height: 160px;
+    align-self: center;
+  }
 }
 .risu-card-modal-img {
   width: 180px;

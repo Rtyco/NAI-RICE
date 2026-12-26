@@ -59,7 +59,6 @@ export function EdgePeek() {
   const kind = useStore((state) => state.view.kind);
   const sidePanel = useStore(hasSidePanel);
   const mcpTab = useMcpStore((state) => state.activeTab);
-  const widthClass = useLayout((state) => state.widthClass);
   const { left, right } = useLayout(useShallow((state) => edges(kind, sidePanel, state, mcpTab)));
   const peek = useLayout((state) => state.peek);
   const pinned = useLayout((state) => Boolean(state.peekPinned));
@@ -105,12 +104,7 @@ export function EdgePeek() {
     };
   }, [peek, pinned]);
 
-  const backdrop =
-    widthClass === 'phone' && peek && pinned ? (
-      <div className="mobile-drawer-backdrop" aria-hidden="true" onClick={() => setPeek()} />
-    ) : null;
-
-  if (!enabled) return backdrop;
+  if (!enabled) return null;
   const strip = (side: Side, offset: string) => (
     <div
       className={`edge-peek ${side}`}
@@ -124,7 +118,6 @@ export function EdgePeek() {
   );
   return (
     <>
-      {backdrop}
       {left && strip('left', left)}
       {right && strip('right', right)}
     </>
