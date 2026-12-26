@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type MouseEvent,
-  type RefObject,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { buildRisuCbsSnippet } from '../../../../core/risu/RisuCardDocument';
 import type { RisuAssetInfo, RisuCardSummary } from '../../../../core/risu/types';
 import { CompareStage, type CompareSide } from '../../../components/CompareStage';
@@ -14,16 +6,12 @@ import { showContextMenu } from '../../../components/contextMenuStore';
 import { confirmDialog, openDialog } from '../../../components/dialogStack';
 import { Icon } from '../../../components/Icon';
 import { ImageStage } from '../../../components/ImageStage';
-import { Menu } from '../../../components/ui';
 import { useBoxSelection } from '../../../components/useBoxSelection';
 import { toggleFilmstrip, useLayout } from '../../../layout';
-import { formatBytes } from '../../../lib/bytes';
 import {
   addRisuAssetsFromDialog,
   deleteRisuAssets,
   ensureRisuFullImage,
-  ensureRisuThumb,
-  renameRisuAsset,
   saveRisuLorebook,
   sendRisuAssetsToAid,
   sendRisuAssetToAid,
@@ -31,110 +19,20 @@ import {
   setRisuAssetAsPortrait,
   useRisuStore,
 } from '../../../risuStore';
-import {
-  currentProject,
-  readUiState,
-  RESULT_GRID_COLUMN_CHOICES,
-  saveUiState,
-  toast,
-} from '../../../store';
+import { currentProject, RESULT_GRID_COLUMN_CHOICES, toast } from '../../../store';
 import { isTypingTarget, useShortcut } from '../../../useShortcut';
 import { RisuPackScenesDialog } from '../RisuPackScenesDialog';
-
-type AssetViewMode = 'grid' | 'single' | 'compare';
-type AssetGridColumns = (typeof RESULT_GRID_COLUMN_CHOICES)[number];
-
-const COLUMNS_KEY = 'risu-asset-grid-columns';
-const PHONE_COLUMNS: readonly AssetGridColumns[] = [2, 3];
-
-function readAssetColumns(): AssetGridColumns {
-  return readUiState<AssetGridColumns>(
-    COLUMNS_KEY,
-    (raw) => {
-      const n = Number(raw);
-      return (RESULT_GRID_COLUMN_CHOICES as readonly number[]).includes(n)
-        ? (n as AssetGridColumns)
-        : 4;
-    },
-    4,
-  );
-}
-
-function assetMetaLabel(asset: RisuAssetInfo): string {
-  return `${asset.ext.toUpperCase()}${asset.byteSize > 0 ? ` · ${formatBytes(asset.byteSize)}` : ''}`;
-}
-
-function RisuAssetThumbImage({
-  asset,
-  onNaturalAspect,
-}: {
-  asset: RisuAssetInfo;
-  onNaturalAspect?: (ratio: number) => void;
-}) {
-  const thumb = useRisuStore((state) => state.thumbs[asset.id]);
-  useEffect(() => {
-    if (asset.isImage) void ensureRisuThumb(asset.id);
-  }, [asset.id, asset.isImage]);
-
-  if (!thumb) {
-    return <span className="risu-tile-placeholder">{asset.ext.toUpperCase()}</span>;
-  }
-  return (
-    <img
-      src={thumb}
-      alt={asset.name}
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      onLoad={(event) => {
-        if (!onNaturalAspect) return;
-        const { naturalWidth, naturalHeight } = event.currentTarget;
-        if (naturalWidth > 0 && naturalHeight > 0) {
-          onNaturalAspect(naturalWidth / naturalHeight);
-        }
-      }}
-    />
-  );
-}
-
-function AssetNameField({
-  asset,
-  inputRef,
-}: {
-  asset: RisuAssetInfo;
-  inputRef: RefObject<HTMLInputElement | null>;
-}) {
-  const [value, setValue] = useState(asset.name);
-
-  const commit = () => {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      setValue(asset.name);
-      return;
-    }
-    if (trimmed !== asset.name) void renameRisuAsset(asset.id, trimmed);
-  };
-
-  return (
-    <input
-      ref={inputRef}
-      type="text"
-      className="risu-asset-name-input"
-      value={value}
-      aria-label="선택한 에셋 이름"
-      title="에셋 이름 바꾸기 (F2)"
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur();
-        if (event.key === 'Escape') {
-          setValue(asset.name);
-          event.currentTarget.blur();
-        }
-      }}
-    />
-  );
-}
+import { RisuAssetGrid } from './RisuAssetGrid';
+import {
+  assetMetaLabel,
+  PHONE_COLUMNS,
+  readAssetColumns,
+  saveAssetColumns,
+  type AssetGridColumns,
+  type AssetViewMode,
+} from './risuAssetHelpers';
+import { RisuAssetBottomBars } from './RisuAssetResultBar';
+import { RisuAssetToolbar } from './RisuAssetToolbar';
 
 export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
   const isPhone = useLayout((state) => state.widthClass === 'phone');
@@ -153,6 +51,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const filmstripRef = useRef<HTMLDivElement>(null);
+  const aspectMeasured = useRef(false);
 
   const imageAssets = useMemo(
     () => summary.assets.filter((item) => item.isImage),
@@ -177,8 +76,13 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
 
   const setColumns = (next: AssetGridColumns) => {
     setColumnsState(next);
-    saveUiState(COLUMNS_KEY, String(next));
+    saveAssetColumns(next);
   };
+
+  const openPackScenes = () =>
+    void openDialog((close) => (
+      <RisuPackScenesDialog hasPortrait={Boolean(summary.portraitAssetId)} close={close} />
+    ));
 
   const confirmSetPortrait = async (asset: RisuAssetInfo) => {
     if (asset.id === summary.portraitAssetId) return;
@@ -291,7 +195,6 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
     void ensureRisuFullImage(comparePartner.id);
   }, [comparePartner, effectiveMode]);
 
-  // 선택된 항목이 모아 보기·필름스트립에서 가려지지 않게 따라간다.
   const gridRef = selection.containerProps.ref;
   useEffect(() => {
     if (!activeId) return;
@@ -632,7 +535,6 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
     ]);
   };
 
-  const aspectMeasured = useRef(false);
   const handleFirstAspect = (ratio: number) => {
     if (aspectMeasured.current) return;
     aspectMeasured.current = true;
@@ -667,111 +569,25 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
       : undefined;
 
   const selectedFullSrc = selected ? (fullImages[selected.id] ?? thumbs[selected.id]) : undefined;
-  const selectedIsPortrait = Boolean(selected && selected.id === summary.portraitAssetId);
 
   return (
     <section className="detail-stage risu-assets-stage" aria-label="추가 에셋">
-      <div className="result-grid-bar risu-assets-topbar">
-        <div className="risu-assets-left-tools">
-          <button
-            type="button"
-            className="accent with-icon"
-            onClick={() =>
-              void openDialog((close) => (
-                <RisuPackScenesDialog
-                  hasPortrait={Boolean(summary.portraitAssetId)}
-                  close={close}
-                />
-              ))
-            }
-          >
-            <Icon name="images" size={14} /> 씬 이미지 담기
-          </button>
-          <button
-            type="button"
-            className="with-icon"
-            onClick={() => void addRisuAssetsFromDialog()}
-          >
-            <Icon name="plus" size={13} /> 파일 추가
-          </button>
-          <Menu
-            label="CBS ▾"
-            align="left"
-            items={[
-              {
-                label: 'CBS 에셋 목록 복사',
-                onSelect: copyCbs,
-              },
-              {
-                label: '로어북에 「에셋 목록」 반영',
-                onSelect: () => void addCbsLoreEntry(),
-              },
-            ]}
-          />
-          <label className="scene-search risu-asset-search">
-            <Icon name="search" size={13} />
-            <input
-              type="search"
-              value={query}
-              placeholder="에셋 검색…"
-              aria-label="추가 에셋 검색"
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && query) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setQuery('');
-                }
-              }}
-            />
-          </label>
-        </div>
-
-        <div className="header-spacer" />
-
-        {filtered.length > 0 && (
-          <div className="result-grid-controls">
-            {effectiveMode === 'grid' && (
-              <span className="segmented" role="group" aria-label="한 줄에 보일 이미지 수">
-                {columnChoices.map((choice) => (
-                  <button
-                    key={choice}
-                    type="button"
-                    className={choice === effectiveColumns ? 'active' : ''}
-                    aria-pressed={choice === effectiveColumns}
-                    title={`한 줄에 ${choice}장`}
-                    onClick={() => setColumns(choice)}
-                  >
-                    {choice}
-                  </button>
-                ))}
-              </span>
-            )}
-            {canCompare && (
-              <button
-                type="button"
-                className={`icon-button ${effectiveMode === 'compare' ? 'active' : ''}`}
-                title="비교 보기 (C)"
-                aria-label="비교 보기"
-                aria-pressed={effectiveMode === 'compare'}
-                onClick={() => setMode((cur) => (cur === 'compare' ? 'single' : 'compare'))}
-              >
-                <Icon name="compare" size={16} />
-              </button>
-            )}
-            <button
-              type="button"
-              className={`icon-button ${effectiveMode === 'grid' ? 'active' : ''}`}
-              title={effectiveMode === 'grid' ? '한 장씩 보기 (G)' : '모아 보기 (G)'}
-              aria-label={effectiveMode === 'grid' ? '한 장씩 보기' : '모아 보기'}
-              aria-pressed={effectiveMode === 'grid'}
-              onClick={() => setMode((cur) => (cur === 'grid' ? 'single' : 'grid'))}
-            >
-              <Icon name="grid" size={16} />
-            </button>
-          </div>
-        )}
-      </div>
+      <RisuAssetToolbar
+        query={query}
+        onQueryChange={setQuery}
+        hasFiltered={filtered.length > 0}
+        effectiveMode={effectiveMode}
+        canCompare={canCompare}
+        effectiveColumns={effectiveColumns}
+        columnChoices={columnChoices}
+        onSetColumns={setColumns}
+        onToggleCompare={() => setMode((cur) => (cur === 'compare' ? 'single' : 'compare'))}
+        onToggleGrid={() => setMode((cur) => (cur === 'grid' ? 'single' : 'grid'))}
+        onOpenPackScenes={openPackScenes}
+        onAddAssets={() => void addRisuAssetsFromDialog()}
+        onCopyCbs={copyCbs}
+        onAddCbsLore={() => void addCbsLoreEntry()}
+      />
 
       {filtered.length === 0 ? (
         <div className="stage-image">
@@ -787,18 +603,7 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
               <>
                 <p>이미지 에셋이 없습니다.</p>
                 <div className="stage-empty-actions">
-                  <button
-                    type="button"
-                    className="accent with-icon"
-                    onClick={() =>
-                      void openDialog((close) => (
-                        <RisuPackScenesDialog
-                          hasPortrait={Boolean(summary.portraitAssetId)}
-                          close={close}
-                        />
-                      ))
-                    }
-                  >
+                  <button type="button" className="accent with-icon" onClick={openPackScenes}>
                     <Icon name="images" size={14} /> 씬 이미지 담기
                   </button>
                   <button
@@ -844,63 +649,24 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
           filmstrip={filtered.length > 0}
         />
       ) : effectiveMode === 'grid' ? (
-        <div
-          className="result-grid risu-asset-result-grid selectable"
-          role="listbox"
-          aria-label="추가 에셋"
-          aria-multiselectable
-          style={
-            {
-              '--result-columns': effectiveColumns,
-              '--result-aspect': aspectRatio,
-            } as CSSProperties
-          }
-          {...selection.containerProps}
-        >
-          {filtered.map((asset, index) => {
-            const isSelected = asset.id === activeId;
-            const isPicked = selection.isSelected(asset.id);
-            const isPortrait = asset.id === summary.portraitAssetId;
-            return (
-              <button
-                key={asset.id}
-                type="button"
-                role="option"
-                data-select-id={asset.id}
-                aria-selected={isSelected}
-                className={`${isSelected ? 'selected' : ''} ${isPicked ? 'picked' : ''}`}
-                title={`${asset.name} · ${assetMetaLabel(asset)}`}
-                onClick={(event) => {
-                  if (selection.clickItem(event, asset.id)) return;
-                  setSelectedId(asset.id);
-                }}
-                onDoubleClick={() => {
-                  setSelectedId(asset.id);
-                  setMode('single');
-                }}
-                onContextMenu={(event) => onAssetContextMenu(event, asset)}
-              >
-                <RisuAssetThumbImage
-                  asset={asset}
-                  onNaturalAspect={index === 0 ? handleFirstAspect : undefined}
-                />
-                {(asset.source === 'added' || asset.source === 'replaced') && (
-                  <span className="risu-tile-badges">
-                    {asset.source === 'added' && <span className="pill">추가</span>}
-                    {asset.source === 'replaced' && <span className="pill warn">교체</span>}
-                  </span>
-                )}
-                {isPortrait && (
-                  <span className="card-favorite" title="캐릭터 아이콘">
-                    ★
-                  </span>
-                )}
-                <span className="risu-tile-caption">{asset.name}</span>
-              </button>
-            );
-          })}
-          {selection.boxElement}
-        </div>
+        <RisuAssetGrid
+          assets={filtered}
+          activeId={activeId}
+          portraitAssetId={summary.portraitAssetId}
+          columns={effectiveColumns}
+          aspectRatio={aspectRatio}
+          isPicked={selection.isSelected}
+          onClickItem={selection.clickItem}
+          onSelect={setSelectedId}
+          onOpenSingle={(id) => {
+            setSelectedId(id);
+            setMode('single');
+          }}
+          onContextMenu={onAssetContextMenu}
+          onFirstAspect={handleFirstAspect}
+          containerProps={selection.containerProps}
+          boxElement={selection.boxElement}
+        />
       ) : (
         <ImageStage
           src={selectedFullSrc}
@@ -912,137 +678,30 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
         />
       )}
 
-      {selected && (
-        <div className="result-bar risu-asset-bar" role="toolbar" aria-label="선택한 에셋">
-          <AssetNameField
-            key={`${selected.id}:${selected.name}`}
-            asset={selected}
-            inputRef={nameInputRef}
-          />
-          <small className="risu-asset-bar-meta">{assetMetaLabel(selected)}</small>
-          <span className="zone-divider" />
-          <button
-            type="button"
-            className={`with-icon ${selectedIsPortrait ? 'active' : ''}`}
-            disabled={selectedIsPortrait}
-            title={selectedIsPortrait ? '현재 캐릭터 아이콘' : '캐릭터 아이콘으로 지정 (F)'}
-            onClick={() => void confirmSetPortrait(selected)}
-          >
-            <Icon name="star" size={14} className={selectedIsPortrait ? 'filled' : ''} />
-            <span className="result-label">아이콘</span>
-          </button>
-          <button
-            type="button"
-            className="with-icon"
-            title="레퍼런스 · 인페인트 · 바이브로 보내기"
-            aria-haspopup="menu"
-            onClick={(event) => openSendMenu(event, [selected.id])}
-          >
-            <Icon name="i2i" size={14} />
-            <span className="result-label">보내기 ▾</span>
-          </button>
-          <span className="header-spacer" />
-          <button
-            type="button"
-            className="with-icon danger-quiet"
-            title="에셋 삭제 (Delete)"
-            onClick={() => void confirmDeleteMany([selected.id])}
-          >
-            <Icon name="trash" size={14} />
-            <span className="result-label">삭제</span>
-          </button>
-        </div>
-      )}
-
-      {filtered.length > 0 && effectiveMode !== 'grid' && !filmstripCollapsed && (
-        <div
-          ref={filmstripRef}
-          className="filmstrip selectable"
-          role="listbox"
-          aria-label="추가 에셋 필름스트립"
-          aria-multiselectable
-        >
-          {filtered.map((asset) => {
-            const isSelected = asset.id === activeId;
-            const isPicked = selection.isSelected(asset.id);
-            const isPortrait = asset.id === summary.portraitAssetId;
-            return (
-              <button
-                key={asset.id}
-                type="button"
-                role="option"
-                data-select-id={asset.id}
-                aria-selected={isSelected}
-                className={`${isSelected ? 'selected' : ''} ${isPicked ? 'picked' : ''}`}
-                title={`${asset.name} · ${assetMetaLabel(asset)}`}
-                onClick={(event) => {
-                  if (selection.clickItem(event, asset.id)) return;
-                  setSelectedId(asset.id);
-                }}
-                onContextMenu={(event) => onAssetContextMenu(event, asset)}
-              >
-                <RisuAssetThumbImage asset={asset} />
-                {isPortrait && (
-                  <span className="card-favorite" title="캐릭터 아이콘">
-                    ★
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {filtered.length > 0 && (
-        <div className="filmstrip-bar">
-          {selection.selected.size > 0 ? (
-            <>
-              <span>{selection.selected.size}개 선택</span>
-              <button
-                type="button"
-                className="with-icon"
-                title="선택한 에셋을 레퍼런스 · 바이브로 보내기"
-                aria-haspopup="menu"
-                onClick={(event) => openSendMenu(event, [...selection.selected])}
-              >
-                <Icon name="i2i" size={14} /> 보내기 ▾
-              </button>
-              <button
-                type="button"
-                className="with-icon danger-quiet"
-                title="선택한 에셋 삭제"
-                onClick={() => void confirmDeleteMany([...selection.selected], true)}
-              >
-                <Icon name="trash" size={14} /> 삭제
-              </button>
-              <button
-                type="button"
-                className="link-button"
-                title="선택 반전 (Ctrl+Shift+I)"
-                onClick={() =>
-                  selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
-                }
-              >
-                선택 반전
-              </button>
-              <button
-                type="button"
-                className="link-button"
-                title="선택 해제 (Esc)"
-                onClick={selection.clear}
-              >
-                선택 해제
-              </button>
-            </>
-          ) : (
-            <span className="hint">
-              {filtering
-                ? `표시 ${filtered.length}/${imageAssets.length}개`
-                : `추가 에셋 ${imageAssets.length}개`}
-            </span>
-          )}
-        </div>
-      )}
+      <RisuAssetBottomBars
+        filtered={filtered}
+        totalCount={imageAssets.length}
+        filtering={filtering}
+        selected={selected}
+        activeId={activeId}
+        portraitAssetId={summary.portraitAssetId}
+        effectiveMode={effectiveMode}
+        filmstripCollapsed={filmstripCollapsed}
+        nameInputRef={nameInputRef}
+        filmstripRef={filmstripRef}
+        pickedIds={[...selection.selected]}
+        isPicked={selection.isSelected}
+        onClickItem={selection.clickItem}
+        onSelect={setSelectedId}
+        onContextMenu={onAssetContextMenu}
+        onSetPortrait={(asset) => void confirmSetPortrait(asset)}
+        onOpenSendMenu={openSendMenu}
+        onDeleteIds={(ids, clearAfter) => void confirmDeleteMany(ids, clearAfter)}
+        onInvertSelection={() =>
+          selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
+        }
+        onClearSelection={selection.clear}
+      />
     </section>
   );
 }
