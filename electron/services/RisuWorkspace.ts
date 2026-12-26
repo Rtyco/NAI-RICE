@@ -717,7 +717,7 @@ export class RisuWorkspace {
   }
 
   async addAssetsFromDialog(): Promise<RisuCardSummary | null> {
-    const session = this.requireSession();
+    this.requireSession();
     const picked = await this.dialog.showOpenDialog({
       title: '카드 에셋 이미지 추가',
       properties: ['openFile', 'multiSelections'],
@@ -725,9 +725,16 @@ export class RisuWorkspace {
     });
     if (picked.canceled || !picked.filePaths.length) return null;
 
+    const files = [];
+    for (const filePath of picked.filePaths)
+      files.push({ name: path.basename(filePath), bytes: await fs.readFile(filePath) });
+    return this.addAssetFiles(files);
+  }
+
+  addAssetFiles(files: Array<{ name: string; bytes: Uint8Array }>): RisuCardSummary {
+    const session = this.requireSession();
     const taken = this.takenZipPaths(session);
-    for (const filePath of picked.filePaths) {
-      const bytes = new Uint8Array(await fs.readFile(filePath));
+    for (const { name: filePath, bytes } of files) {
       const ext = extFromPath(filePath);
       if (!isImageExt(ext)) continue;
       const stem = path.basename(filePath, path.extname(filePath));
@@ -853,7 +860,7 @@ export class RisuWorkspace {
     return this.setPortraitBytes(bytes, ext);
   }
 
-  private setPortraitBytes(bytes: Uint8Array, ext: string): RisuCardSummary {
+  setPortraitBytes(bytes: Uint8Array, ext: string): RisuCardSummary {
     const session = this.requireSession();
     const existing = session.portraitAssetId
       ? session.assets.find((item) => item.id === session.portraitAssetId)
@@ -1022,6 +1029,19 @@ export class RisuWorkspace {
     };
   }
 
+  async buildCardBytes(targetFormat: 'charx' | 'png' | 'json') {
+    const session = this.requireSession();
+    if (targetFormat === 'png') return buildRisuPngBytes(session);
+    if (targetFormat === 'json')
+      return Buffer.from(JSON.stringify(buildPatchedRisuCardJson(session), null, 2) + '\n');
+    return buildRisuCharxBytes(session);
+  }
+
+  markExported() {
+    this.requireSession().dirty = false;
+    this.emit();
+  }
+
   async exportCard(targetFormat: 'charx' | 'png' | 'json'): Promise<string | null> {
     const session = this.requireSession();
     const exportsDir = path.join(this.library.root, 'exports');
@@ -1040,24 +1060,8 @@ export class RisuWorkspace {
     });
     if (picked.canceled || !picked.filePath) return null;
 
-    if (targetFormat === 'json') {
-      const patchedJson = buildPatchedRisuCardJson(session);
-      await atomicWrite(picked.filePath, `${JSON.stringify(patchedJson, null, 2)}\n`);
-      session.dirty = false;
-      this.emit();
-      return picked.filePath;
-    }
-
-    if (targetFormat === 'png') {
-      await atomicWrite(picked.filePath, await buildRisuPngBytes(session));
-      session.dirty = false;
-      this.emit();
-      return picked.filePath;
-    }
-
-    await atomicWrite(picked.filePath, buildRisuCharxBytes(session));
-    session.dirty = false;
-    this.emit();
+    await atomicWrite(picked.filePath, await this.buildCardBytes(targetFormat));
+    this.markExported();
     return picked.filePath;
   }
 }

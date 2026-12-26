@@ -1,3 +1,4 @@
+import type { CardResult } from '../../src/shared/webRisu';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -260,7 +261,7 @@ describe('WebHttpServer security & RPC', () => {
       initialized: true,
       authenticated: true,
       agentAvailable: false,
-      risuAvailable: false,
+      risuAvailable: true,
       tailscaleUser: 'OWNER@example.com',
     });
     const rpcOk = await fetch(`${baseUrl}/api/rpc/app:version`, {
@@ -353,7 +354,7 @@ describe('WebHttpServer security & RPC', () => {
       initialized: true,
       authenticated: true,
       agentAvailable: false,
-      risuAvailable: false,
+      risuAvailable: true,
       proxyUser: 'ADMIN@example.com',
     });
     const okRpc = await fetch(`${baseUrl}/api/rpc/app:version`, {
@@ -366,6 +367,59 @@ describe('WebHttpServer security & RPC', () => {
       body: '{}',
     });
     expect(okRpc.status).toBe(200);
+  });
+
+  it('keeps card targets separate, rejects stale changes and round trips exports', async () => {
+    const { baseUrl } = await bootTestServer();
+    const cookie = extractCookie(
+      await fetch(baseUrl + '/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+        body: JSON.stringify({ password: 'test-password' }),
+      }),
+    );
+    const headers = { Cookie: cookie, 'X-NAI-RICE-Client': '1' };
+    const card = async (body: Record<string, unknown>) => {
+      const res = await fetch(baseUrl + '/api/rpc/risu%3Acard', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: 'test', ...body }),
+      });
+      const data = (await res.json()) as { result: CardResult; error?: string };
+      expect(res.status, data.error).toBe(200);
+      return data.result;
+    };
+    const a = await card({ op: 'create', name: 'A' });
+    const b = await card({ op: 'create', name: 'B' });
+    const active = a.summary!.sessionId;
+    const target = { id: active, revision: a.cards[0].updatedAt };
+    const edited = await card({
+      op: 'fields',
+      active,
+      target,
+      fields: { ...a.summary!.fields, name: 'A1' },
+    });
+    expect(edited.summary!.fields.name).toBe('A1');
+    const stale = await card({ op: 'fields', target, active, fields: a.summary!.fields });
+    expect(stale.conflict).toBe(true);
+    expect(stale.summary!.fields.name).toBe('A1');
+    expect((await card({ op: 'select', id: b.summary!.sessionId })).summary!.fields.name).toBe('B');
+    const updated = {
+      id: active,
+      revision: edited.cards.find((item) => item.id === active)!.updatedAt,
+    };
+    const result = await card({ op: 'export', format: 'charx', active, target: updated });
+    const url = baseUrl + '/api/download/' + result.download!.downloadId;
+    const response = await fetch(url, { headers });
+    expect(response.status).toBe(200);
+    const upload = await fetch(baseUrl + '/api/upload/risu', {
+      method: 'POST',
+      headers: { ...headers, 'X-Upload-Filename': 'card.charx' },
+      body: await response.arrayBuffer(),
+    });
+    const { uploadToken } = (await upload.json()) as { uploadToken: string };
+    expect((await card({ op: 'open', token: uploadToken })).summary!.fields.name).toBe('A1');
+    expect((await fetch(url, { headers })).status).toBe(404);
   });
 
   it('supports revision conflict detection, blocks raw import paths, and serves one-time downloads', async () => {

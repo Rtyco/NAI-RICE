@@ -67,6 +67,7 @@ function gatherAfter<T extends { id: string }>(list: T[], anchorId: string, rest
 export class RisuCardStore {
   private index: StoredRisuIndex = { schemaVersion: 1, cards: [] };
   private persistChain: Promise<void> = Promise.resolve();
+  private writeFailure?: Error;
   private persistTimer?: ReturnType<typeof setTimeout>;
   private dirtyPersistSessionId?: string;
 
@@ -173,7 +174,10 @@ export class RisuCardStore {
             await fs.rm(stalePath, { force: true }).catch(() => undefined);
           }
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          this.writeFailure =
+            error instanceof Error ? error : new Error('카드를 저장하지 못했습니다.');
+        });
       return;
     }
     this.persistChain = this.persistChain
@@ -183,7 +187,10 @@ export class RisuCardStore {
           await fs.rm(stalePath, { force: true }).catch(() => undefined);
         }
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        this.writeFailure =
+          error instanceof Error ? error : new Error('카드를 저장하지 못했습니다.');
+      });
   }
 
   async flush(activeSession?: ActiveRisuSession): Promise<void> {
@@ -193,11 +200,14 @@ export class RisuCardStore {
     } else {
       this.dirtyPersistSessionId = undefined;
     }
-    await this.persistChain;
+    await this.waitChain();
   }
 
   async waitChain(): Promise<void> {
     await this.persistChain;
+    const failure = this.writeFailure;
+    this.writeFailure = undefined;
+    if (failure) throw failure;
   }
 
   recordAndSchedule(
@@ -214,7 +224,10 @@ export class RisuCardStore {
       return [];
     }
 
-    session.updatedAt = new Date().toISOString();
+    const previous = Date.parse(session.updatedAt);
+    session.updatedAt = new Date(
+      Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0),
+    ).toISOString();
     const existingIndex = this.index.cards.findIndex((item) => item.id === session.sessionId);
     const existingFolder =
       existingIndex >= 0 ? this.index.cards[existingIndex].folder : insertOptions?.folder;

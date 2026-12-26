@@ -1,3 +1,4 @@
+import { appCapabilities } from '../../../desktop';
 import { useEffect, useRef, useState } from 'react';
 import type { RisuCardSummary, RisuEditableFields } from '../../../../core/risu/types';
 import { saveRisuFields } from '../../../risuStore';
@@ -15,6 +16,7 @@ export function RisuAdvancedEditor({ summary }: { summary: RisuCardSummary }) {
   const patch = (partial: Partial<RisuEditableFields>) => {
     const next = { ...fields, ...partial };
     setFields(next);
+    if (appCapabilities().runtime === 'web') return void saveRisuFields(next);
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => void saveRisuFields(next), 220);
   };

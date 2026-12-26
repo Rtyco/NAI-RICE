@@ -152,6 +152,19 @@ export class TransferStore {
     return { uploadToken: token, name: safeName };
   }
 
+  async consumeUpload(token: string, maxBytes: number) {
+    const filePath = this.resolveUpload(token);
+    const entry = this.uploads.get(token)!;
+    this.uploads.delete(token);
+    try {
+      if ((await fs.stat(filePath)).size > maxBytes)
+        throw new Error('파일 크기가 허용 한도를 초과했습니다.');
+      return { name: path.win32.basename(entry.name), bytes: await fs.readFile(filePath) };
+    } finally {
+      await this.removeFile(filePath);
+    }
+  }
+
   resolveUpload(token: string): string {
     if (!token.startsWith('upload:')) {
       throw new Error('웹 모드에서는 업로드된 파일만 읽을 수 있습니다.');

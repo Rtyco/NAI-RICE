@@ -239,6 +239,22 @@ export function toast(message: string, kind: Toast['kind'] = 'info', action?: To
   if (kind === 'info') setTimeout(() => dismissToast(id), action ? 6_000 : 4_000);
 }
 
+export function draftNotice(message: string, download: () => void) {
+  const id = ++toastSeed;
+  set((state) => ({
+    toasts: [
+      ...state.toasts,
+      {
+        id,
+        kind: 'info',
+        persistent: true,
+        message,
+        action: { label: '편집본 저장', onClick: download },
+      },
+    ],
+  }));
+}
+
 export function dismissToast(id: number): void {
   set((state) => ({ toasts: state.toasts.filter((item) => item.id !== id) }));
 }
@@ -368,20 +384,10 @@ export function subscribeToMain(): () => void {
             const download = libraryApi().downloadDraft;
             const displaced = applyExternalLibrary(change.library);
             if (displaced && draft && download) {
-              const id = ++toastSeed;
-              set((state) => ({
-                toasts: [
-                  ...state.toasts,
-                  {
-                    id,
-                    kind: 'info',
-                    persistent: true,
-                    message:
-                      '다른 기기의 변경 사항을 불러왔습니다. 이 기기의 변경 사항은 저장되지 않았습니다.',
-                    action: { label: '편집본 저장', onClick: () => download(draft) },
-                  },
-                ],
-              }));
+              draftNotice(
+                '다른 기기의 변경 사항을 불러왔습니다. 이 기기의 변경 사항은 저장되지 않았습니다.',
+                () => download(draft),
+              );
             }
             if (change.message) toast(change.message);
           }),

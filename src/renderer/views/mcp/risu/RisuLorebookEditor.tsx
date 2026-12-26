@@ -44,6 +44,7 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
   const commit = (nextName: string, nextEntries: RisuEditableLoreEntry[]) => {
     setBookName(nextName);
     setEntries(nextEntries);
+    if (appCapabilities().runtime === 'web') return void saveRisuLorebook(nextName, nextEntries);
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => void saveRisuLorebook(nextName, nextEntries), 220);
   };

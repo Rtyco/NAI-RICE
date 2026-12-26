@@ -5,6 +5,8 @@ import { toGenerationSummary } from '../core/model/generationSummary';
 import { buildFollowUpJobs } from '../core/model/lineFix';
 import { estimateJobAnlas } from '../core/providers/NaiCost';
 import { NovelAIProvider } from '../core/providers/NovelAIProvider';
+import { WebRisu } from './WebRisu';
+import { RisuWorkspace } from '../../electron/services/RisuWorkspace';
 import { AccountService } from '../../electron/services/AccountService';
 import { Exporter } from '../../electron/services/Exporter';
 import { removeStaleTemporaryFiles } from '../../electron/services/fsUtils';
@@ -135,6 +137,11 @@ export async function createWebServer(options: ServerBootOptions) {
     allowedUser: options.allowedUser,
   });
   const transfers = new TransferStore();
+  const cards = new RisuWorkspace(library, UNSUPPORTED_DIALOGS, undefined, {
+    cardsDir: path.join(options.stateDir, 'risu-cards'),
+  });
+  await cards.initialize();
+  const risu = new WebRisu(cards, transfers, (event) => broadcast('risu:changed', event));
   const librarySync = new LibrarySync(
     library,
     (event) => broadcast('library:changed', event),
@@ -161,6 +168,7 @@ export async function createWebServer(options: ServerBootOptions) {
       updates,
       auth,
       transfers,
+      risu,
       queueFile,
     },
   });
@@ -183,6 +191,7 @@ export async function createWebServer(options: ServerBootOptions) {
     stop: async () => {
       account.stopAutoRefresh();
       await httpServer.stop();
+      await cards.flush();
       await transfers.dispose();
       await workspaceLock.release();
     },

@@ -1,3 +1,4 @@
+import { appCapabilities } from '../../../desktop';
 import { useEffect, useRef, useState } from 'react';
 import type { RisuCardSummary, RisuEditableFields } from '../../../../core/risu/types';
 import { Icon } from '../../../components/Icon';
@@ -18,13 +19,22 @@ export function RisuBasicEditor({ summary }: { summary: RisuCardSummary }) {
 
   useEffect(() => {
     setFields(summary.fields);
-    setTagsText(summary.fields.tags.join(', '));
+    setTagsText((current) =>
+      current
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .join(', ') === summary.fields.tags.join(', ')
+        ? current
+        : summary.fields.tags.join(', '),
+    );
   }, [summary.sessionId, summary.fields]);
 
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
   const commit = (next: RisuEditableFields) => {
     setFields(next);
+    if (appCapabilities().runtime === 'web') return void saveRisuFields(next);
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => void saveRisuFields(next), 220);
   };

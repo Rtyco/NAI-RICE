@@ -17,12 +17,14 @@ import type { RisuCardLayoutEntry, RisuPackScenesRequest } from '../shared/ipc';
 import { useAgentStore } from './agentStore';
 import { addAidFromImage, type AidSection } from './aidImport';
 import { confirmDialog } from './components/dialogStack';
-import { risuApi } from './desktop';
+import { appCapabilities, risuApi } from './desktop';
+import { CardDraftError } from './webRisu';
 import { setAgentDrawerOpen, setWorkspaceMode } from './layout';
 import { setMcpTab } from './mcpStore';
 import { confirmRisuCardAiWarning, confirmRisuWorkspaceOpen } from './risuWarning';
 import {
   currentProject,
+  draftNotice,
   errorMessage,
   openLibrary,
   run,
@@ -74,7 +76,9 @@ export async function initializeRisu(): Promise<void> {
 export function subscribeRisu(): () => void {
   const unsubSummary = risuApi().onRisuChanged((summary) => {
     set((state) => {
-      const sameSession = Boolean(summary && state.summary?.sessionId === summary.sessionId);
+      const sameSession =
+        appCapabilities().runtime !== 'web' &&
+        Boolean(summary && state.summary?.sessionId === summary.sessionId);
       return {
         summary,
         thumbs: sameSession ? state.thumbs : {},
@@ -391,25 +395,35 @@ export async function closeRisuCard(): Promise<void> {
   set({ summary: null, thumbs: {}, fullImages: {} });
 }
 
-export async function saveRisuFields(fields: RisuEditableFields): Promise<void> {
+let editSequence = 0;
+const draftErrors = new WeakSet<CardDraftError>();
+async function saveCardEdit(
+  edit: Partial<Pick<RisuCardSummary, 'fields' | 'lorebookName' | 'loreEntries'>>,
+  save: () => Promise<RisuCardSummary>,
+) {
+  const previous = get().summary;
+  if (!previous) return;
+  const seq = ++editSequence;
+  if (appCapabilities().runtime === 'web') set({ summary: { ...previous, ...edit, dirty: true } });
   try {
-    const summary = await risuApi().risuUpdateFields(fields);
-    set({ summary });
+    const summary = await save();
+    if (seq === editSequence && get().summary?.sessionId === summary.sessionId) set({ summary });
   } catch (error) {
-    toast(errorMessage(error), 'error');
+    if (error instanceof CardDraftError) {
+      if (!draftErrors.has(error)) draftNotice(error.message, error.download);
+      draftErrors.add(error);
+    } else toast(errorMessage(error), 'error');
   }
 }
 
-export async function saveRisuLorebook(
-  lorebookName: string,
-  loreEntries: RisuEditableLoreEntry[],
-): Promise<void> {
-  try {
-    const summary = await risuApi().risuUpdateLorebook(lorebookName, loreEntries);
-    set({ summary });
-  } catch (error) {
-    toast(errorMessage(error), 'error');
-  }
+export function saveRisuFields(fields: RisuEditableFields) {
+  return saveCardEdit({ fields }, () => risuApi().risuUpdateFields(fields));
+}
+
+export function saveRisuLorebook(lorebookName: string, loreEntries: RisuEditableLoreEntry[]) {
+  return saveCardEdit({ lorebookName, loreEntries }, () =>
+    risuApi().risuUpdateLorebook(lorebookName, loreEntries),
+  );
 }
 
 const pendingThumbs = new Set<string>();

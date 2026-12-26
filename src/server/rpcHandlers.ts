@@ -54,6 +54,9 @@ export function buildWebRpcHandlers(
   } = services;
 
   return {
+    'risu:list-cards': async (body) =>
+      services.risu.list(typeof body.active === 'string' ? body.active : undefined),
+    'risu:card': (body) => services.risu.handle(body),
     'library:load': () => librarySync.load(),
     'library:current': () => librarySync.current(),
     'library:save': (body) =>

@@ -1,3 +1,4 @@
+import { createWebRisu } from './webRisu';
 import { z } from 'zod';
 import { exportLibrary } from '../core/backup/Backups';
 import { librarySchema } from '../core/validation/schemas';
@@ -112,14 +113,18 @@ function triggerServerDownload(downloadId: string, filename: string): void {
   link.remove();
 }
 
-function pickLocalFile(accept: string): Promise<File | null> {
+async function pickLocalFile(accept: string) {
+  return (await pickFiles(accept, false))[0] ?? null;
+}
+function pickFiles(accept: string, multiple: boolean): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
+    input.multiple = multiple;
     input.style.display = 'none';
     let settled = false;
-    const finish = (file: File | null) => {
+    const finish = (file: File[]) => {
       if (settled) return;
       settled = true;
       window.removeEventListener('focus', onFocus);
@@ -129,11 +134,11 @@ function pickLocalFile(accept: string): Promise<File | null> {
     const onFocus = () => {
       // Safari/older browsers do not always fire `cancel`; settle shortly after focus returns.
       setTimeout(() => {
-        if (!settled && !input.files?.length) finish(null);
+        if (!settled && !input.files?.length) finish([]);
       }, 400);
     };
-    input.addEventListener('change', () => finish(input.files?.[0] ?? null));
-    input.addEventListener('cancel', () => finish(null));
+    input.addEventListener('change', () => finish(Array.from(input.files ?? [])));
+    input.addEventListener('cancel', () => finish([]));
     window.addEventListener('focus', onFocus, { once: true });
     document.body.append(input);
     input.click();
@@ -231,7 +236,12 @@ export function createWebApi(
       const change = changeSchema.safeParse(JSON.parse((event as MessageEvent<string>).data));
       if (change.success) receiveLibrary(change.data);
     });
+    source.addEventListener('risu:changed', (event) => {
+      if (eventSource === source)
+        risu.notify(JSON.parse((event as MessageEvent<string>).data).clientId);
+    });
     source.addEventListener('open', () => {
+      if (eventSource === source && capabilities.risuAvailable) risu.notify();
       if (!version || eventSource !== source) return;
       void rpc<unknown>('library:current')
         .then((data) => {
@@ -321,6 +331,32 @@ export function createWebApi(
   };
 
   const noopUnsub = () => () => undefined;
+
+  const risu = createWebRisu({
+    rpc,
+    clientId,
+    pick: pickFiles,
+    download: triggerServerDownload,
+    downloadJson: triggerBlobDownload,
+    upload: async (file) => {
+      if (file.size > 128 * 1024 * 1024) throw new Error('파일 크기는 128MB까지입니다.');
+      const response = await fetch('/api/upload/risu', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-NAI-RICE-Client': '1',
+          'X-Upload-Filename': encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      if (response.status === 401) options.onUnauthorized?.();
+      const result = (await response.json()) as { uploadToken?: string; error?: string };
+      if (!response.ok || !result.uploadToken)
+        throw new Error(result.error ?? '파일을 업로드하지 못했습니다.');
+      return result.uploadToken;
+    },
+  });
 
   return {
     loadLibrary: async () => {
@@ -663,38 +699,7 @@ export function createWebApi(
     agentReset: () => unsupported('AI 에이전트'),
     onAgentState: noopUnsub,
 
-    risuGetSummary: async () => null,
-    risuListCards: async () => [],
-    risuSelectCard: () => unsupported('Risu 카드 편집기'),
-    risuDeleteCard: () => unsupported('Risu 카드 편집기'),
-    risuRenameCard: () => unsupported('Risu 카드 편집기'),
-    risuDuplicateCard: () => unsupported('Risu 카드 편집기'),
-    risuReorderCards: () => unsupported('Risu 카드 편집기'),
-    risuSetCardsFolder: () => unsupported('Risu 카드 편집기'),
-    risuGroupCardsIntoFolder: () => unsupported('Risu 카드 편집기'),
-    risuMoveCardsIntoFolder: () => unsupported('Risu 카드 편집기'),
-    risuRenameCardFolder: () => unsupported('Risu 카드 편집기'),
-    risuUngroupCardFolder: () => unsupported('Risu 카드 편집기'),
-    risuRestoreCardLayout: () => unsupported('Risu 카드 편집기'),
-    risuOpenDialog: () => unsupported('Risu 카드 편집기'),
-    risuOpenPath: () => unsupported('Risu 카드 편집기'),
-    risuOpenBytes: () => unsupported('Risu 카드 편집기'),
-    risuCreateNew: () => unsupported('Risu 카드 편집기'),
-    risuCreateFromDraft: () => unsupported('Risu 카드 편집기'),
-    risuClose: async () => undefined,
-    risuUpdateFields: () => unsupported('Risu 카드 편집기'),
-    risuUpdateLorebook: () => unsupported('Risu 카드 편집기'),
-    risuAssetThumb: async () => null,
-    risuAssetFull: async () => null,
-    risuAddAssetsDialog: () => unsupported('Risu 카드 편집기'),
-    risuReplacePortraitDialog: () => unsupported('Risu 카드 편집기'),
-    risuSetAssetPortrait: () => unsupported('Risu 카드 편집기'),
-    risuRenameAsset: () => unsupported('Risu 카드 편집기'),
-    risuDeleteAssets: () => unsupported('Risu 카드 편집기'),
-    risuPackScenes: () => unsupported('Risu 카드 편집기'),
-    risuExport: () => unsupported('Risu 카드 편집기'),
-    onRisuChanged: noopUnsub,
-    onRisuListChanged: noopUnsub,
+    ...risu.api,
 
     dockerStatus: () => unsupported('Docker 관리'),
     dockerSaveConfig: () => unsupported('Docker 관리'),

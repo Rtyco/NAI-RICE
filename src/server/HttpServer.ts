@@ -17,6 +17,7 @@ import type { AuthManager } from './AuthManager';
 import { LibraryConflictError, type LibrarySync } from './LibrarySync';
 import { buildWebRpcHandlers } from './rpcHandlers';
 import type { ServerShell } from './ServerShell';
+import type { WebRisu } from './WebRisu';
 import type { TransferStore } from './TransferStore';
 
 const MAX_JSON_BYTES = 50 * 1024 * 1024;
@@ -64,6 +65,7 @@ export type WebServerServices = {
   updates: UpdateChecker;
   auth: AuthManager;
   transfers: TransferStore;
+  risu: WebRisu;
   queueFile: string;
 };
 
@@ -567,7 +569,10 @@ export class WebHttpServer {
       return;
     }
 
-    if (pathname === '/api/upload/package' && method === 'POST') {
+    if (
+      (pathname === '/api/upload/package' || pathname === '/api/upload/risu') &&
+      method === 'POST'
+    ) {
       const rawName = firstHeaderValue(req.headers['x-upload-filename']);
       let name = 'package.tar';
       if (rawName) {
@@ -577,7 +582,11 @@ export class WebHttpServer {
           name = rawName;
         }
       }
-      const saved = await transfers.saveUploadStream(req, name);
+      const saved = await transfers.saveUploadStream(
+        req,
+        name,
+        pathname === '/api/upload/risu' ? 128 * 1024 * 1024 : undefined,
+      );
       sendJson(res, 200, saved);
       return;
     }
