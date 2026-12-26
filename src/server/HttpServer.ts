@@ -358,7 +358,7 @@ export class WebHttpServer {
       if (error instanceof LibraryConflictError) {
         sendJson(res, 409, {
           error: error.message,
-          conflict: { revision: error.revision, library: error.library },
+          conflict: error.conflict,
         });
         return;
       }

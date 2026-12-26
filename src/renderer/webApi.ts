@@ -1,6 +1,9 @@
+import { z } from 'zod';
+import { exportLibrary } from '../core/backup/Backups';
+import { librarySchema } from '../core/validation/schemas';
 import type { McpServerStatus } from '../core/ai/types';
 import { DEFAULT_MCP_PORT } from '../core/ai/types';
-import type { GenerationRecord, GenerationSummary, Library, QueueView } from '../core/domain/types';
+import type { GenerationRecord, GenerationSummary, QueueView } from '../core/domain/types';
 import type {
   AppCapabilities,
   DesktopApi,
@@ -13,6 +16,7 @@ import type {
   ImportedVibe,
   ImportFilePick,
   LibrarySnapshot,
+  LibraryVersion,
   MediaOwner,
   OpenImageResult,
   OpenTextFileResult,
@@ -57,8 +61,22 @@ type DownloadResponse = { downloadId: string; filename: string; count?: number }
 
 type ApiErrorPayload = {
   error?: string;
-  conflict?: { revision: number; library: Library };
+  conflict?: unknown;
 };
+
+const versionSchema = z.object({
+  revision: z.number().int().positive(),
+  instanceId: z.string().min(1),
+});
+const changeSchema = versionSchema.extend({
+  library: librarySchema,
+  clientId: z.string().optional(),
+});
+class SaveConflict extends Error {
+  constructor(readonly change: z.infer<typeof changeSchema>) {
+    super('라이브러리 변경 사항이 충돌했습니다.');
+  }
+}
 
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -155,7 +173,8 @@ export function createWebApi(
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-  let libraryRevision: number | undefined;
+  let version: LibraryVersion | undefined;
+  const retiredServers = new Set<string>();
   let eventSource: EventSource | undefined;
 
   const queueListeners = new Set<(snapshot: QueueView) => void>();
@@ -164,8 +183,19 @@ export function createWebApi(
   const tokenListeners = new Set<(status: TokenStatus) => void>();
   const libraryListeners = new Set<(change: ExternalLibraryChange) => void>();
 
-  const notifyLibrary = (change: ExternalLibraryChange) => {
-    for (const listener of libraryListeners) listener(change);
+  const advanceVersion = (next: LibraryVersion) => {
+    if (retiredServers.has(next.instanceId)) return false;
+    if (version) {
+      if (next.instanceId === version.instanceId && next.revision <= version.revision) return false;
+      if (next.instanceId !== version.instanceId) retiredServers.add(version.instanceId);
+    }
+    version = { instanceId: next.instanceId, revision: next.revision };
+    return true;
+  };
+
+  const receiveLibrary = (change: z.infer<typeof changeSchema>) => {
+    if (!advanceVersion(change) || change.clientId === clientId) return;
+    for (const listener of libraryListeners) listener({ library: change.library });
   };
 
   const ensureEvents = () => {
@@ -188,14 +218,20 @@ export function createWebApi(
       for (const listener of tokenListeners) listener(payload);
     });
     source.addEventListener('library:changed', (event) => {
-      const payload = JSON.parse((event as MessageEvent<string>).data) as {
-        revision: number;
-        clientId?: string;
-        library: Library;
-      };
-      if (typeof payload.revision === 'number') libraryRevision = payload.revision;
-      if (payload.clientId === clientId) return;
-      notifyLibrary({ library: payload.library });
+      if (eventSource !== source) return;
+      const change = changeSchema.safeParse(JSON.parse((event as MessageEvent<string>).data));
+      if (change.success) receiveLibrary(change.data);
+    });
+    source.addEventListener('open', () => {
+      if (!version || eventSource !== source) return;
+      void rpc<unknown>('library:current')
+        .then((data) => {
+          if (eventSource === source) receiveLibrary(changeSchema.parse(data));
+        })
+        .catch(() => {
+          if (eventSource === source)
+            for (const listener of libraryListeners) listener({ syncFailed: true });
+        });
     });
     eventSource = source;
   };
@@ -247,13 +283,9 @@ export function createWebApi(
       throw new Error('세션이 만료되었습니다. 다시 로그인하십시오.');
     }
     const parsed = (await response.json().catch(() => ({}))) as { result?: T } & ApiErrorPayload;
-    if (response.status === 409 && parsed.conflict) {
-      libraryRevision = parsed.conflict.revision;
-      notifyLibrary({
-        library: parsed.conflict.library,
-        message: '다른 기기에서 변경되어 최신 상태로 불러왔습니다.',
-      });
-      throw new Error(parsed.error ?? '다른 기기에서 라이브러리가 변경되었습니다.');
+    if (method === 'library:save' && response.status === 409) {
+      const result = changeSchema.safeParse(parsed.conflict);
+      if (result.success) throw new SaveConflict(result.data);
     }
     if (!response.ok) {
       throw new Error(parsed.error ?? `서버 요청 실패 (${response.status})`);
@@ -283,17 +315,32 @@ export function createWebApi(
 
   return {
     loadLibrary: async () => {
-      const snapshot = await rpc<LibrarySnapshot & { revision?: number }>('library:load');
-      if (typeof snapshot.revision === 'number') libraryRevision = snapshot.revision;
+      const snapshot = await rpc<LibrarySnapshot & LibraryVersion>('library:load');
+      advanceVersion(versionSchema.parse(snapshot));
       return { root: snapshot.root, library: snapshot.library, notices: snapshot.notices };
     },
+    downloadDraft: (library) =>
+      triggerBlobDownload(
+        'NAI-RICE-draft.json',
+        JSON.stringify(exportLibrary(library, {}), null, 2),
+        'application/json',
+      ),
     saveLibrary: async (library) => {
-      const saved = await rpc<{ revision: number }>('library:save', {
-        library,
-        baseRevision: libraryRevision,
-        clientId,
-      });
-      if (typeof saved?.revision === 'number') libraryRevision = saved.revision;
+      if (!version) throw new Error('라이브러리를 다시 불러오십시오.');
+      try {
+        const saved = await rpc<LibraryVersion>('library:save', {
+          library,
+          baseRevision: version.revision,
+          instanceId: version.instanceId,
+          clientId,
+        });
+        advanceVersion(versionSchema.parse(saved));
+        return;
+      } catch (error) {
+        if (!(error instanceof SaveConflict)) throw error;
+        receiveLibrary(error.change);
+        return 'conflict';
+      }
     },
     saveReferenceImages: (request) => rpc('reference:save-images', { request }),
     readReferenceImages: (reference) =>

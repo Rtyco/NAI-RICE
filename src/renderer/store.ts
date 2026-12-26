@@ -21,6 +21,7 @@ import {
 } from '../core/model/defaults';
 import type { GenerationPreview, TokenStatus } from '../shared/ipc';
 import { accountApi, appApi, libraryApi, queueApi } from './desktop';
+import { SaveQueue } from './saveQueue';
 import type { SceneFilter } from './sceneSearch';
 
 export type { LibrarySection };
@@ -39,6 +40,7 @@ export type Toast = {
   kind: 'info' | 'error';
   message: string;
   action?: ToastAction;
+  persistent?: boolean;
 };
 
 export type PendingReference = { referenceId: string; dataUrl: string; name: string };
@@ -228,7 +230,12 @@ let toastSeed = 0;
 export function toast(message: string, kind: Toast['kind'] = 'info', action?: ToastAction): void {
   if (action && get().library?.settings.notifyUndo === false) return;
   const id = (toastSeed += 1);
-  set((state) => ({ toasts: [...state.toasts.slice(-4), { id, kind, message, action }] }));
+  set((state) => ({
+    toasts: [
+      ...state.toasts.filter((item, index) => item.persistent || index >= state.toasts.length - 4),
+      { id, kind, message, action },
+    ],
+  }));
   if (kind === 'info') setTimeout(() => dismissToast(id), action ? 6_000 : 4_000);
 }
 
@@ -255,37 +262,17 @@ export async function run<T>(label: string, task: () => Promise<T>): Promise<T |
   }
 }
 
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
-const tasks = new Map<string, () => Promise<void>>();
+const saves = new SaveQueue(
+  (saveState) => set({ saveState }),
+  (error) => toast(`자동 저장 실패: ${errorMessage(error)}`, 'error'),
+);
 
-async function runSave(key: string): Promise<void> {
-  const task = tasks.get(key);
-  clearTimeout(timers.get(key));
-  timers.delete(key);
-  tasks.delete(key);
-  if (!task) return;
-  set({ saveState: 'saving' });
-  try {
-    await task();
-    if (!tasks.size) set({ saveState: 'saved' });
-  } catch (error) {
-    set({ saveState: 'error' });
-    toast(`자동 저장 실패: ${errorMessage(error)}`, 'error');
-  }
+export function scheduleSave(key: string, task: () => Promise<void>, delay = 400) {
+  saves.schedule(key, task, delay);
 }
 
-export function scheduleSave(key: string, task: () => Promise<void>, delay = 400): void {
-  clearTimeout(timers.get(key));
-  tasks.set(key, task);
-  set({ saveState: 'saving' });
-  timers.set(
-    key,
-    setTimeout(() => void runSave(key), delay),
-  );
-}
-
-export async function flushSaves(): Promise<void> {
-  await Promise.all([...tasks.keys()].map((key) => runSave(key)));
+export function flushSaves(retry = false): Promise<boolean> {
+  return saves.flush(retry);
 }
 
 window.addEventListener('beforeunload', () => {
@@ -302,10 +289,8 @@ export function initialize(): Promise<void> {
 
 export function resetWorkspaceSession(): void {
   initializing = undefined;
-  for (const timer of timers.values()) clearTimeout(timer);
-  timers.clear();
-  tasks.clear();
-  set({ ready: false, library: null, generations: {}, previews: {}, busy: '' });
+  saves.reset();
+  set({ ready: false, library: null, toasts: [], generations: {}, previews: {}, busy: '' });
 }
 
 async function openWorkspace(): Promise<void> {
@@ -316,7 +301,7 @@ async function openWorkspace(): Promise<void> {
       queueApi().queueSnapshot(),
       appApi().appVersion(),
     ]);
-    const library = snapshot.library;
+    const library = get().library ?? snapshot.library;
     const projectId =
       library.projects.find((item) => item.id === library.lastProjectId)?.id ??
       library.projects[0]?.id;
@@ -375,7 +360,29 @@ export function subscribeToMain(): () => void {
     ...(libraryApi().onLibraryChanged
       ? [
           libraryApi().onLibraryChanged!((change) => {
-            applyExternalLibrary(change.library);
+            if ('syncFailed' in change) {
+              toast('라이브러리를 동기화하지 못했습니다. 다시 연결하십시오.', 'error');
+              return;
+            }
+            const draft = get().library;
+            const download = libraryApi().downloadDraft;
+            const displaced = applyExternalLibrary(change.library);
+            if (displaced && draft && download) {
+              const id = ++toastSeed;
+              set((state) => ({
+                toasts: [
+                  ...state.toasts,
+                  {
+                    id,
+                    kind: 'info',
+                    persistent: true,
+                    message:
+                      '다른 기기의 변경 사항을 불러왔습니다. 이 기기의 변경 사항은 저장되지 않았습니다.',
+                    action: { label: '편집본 저장', onClick: () => download(draft) },
+                  },
+                ],
+              }));
+            }
             if (change.message) toast(change.message);
           }),
         ]
@@ -387,16 +394,15 @@ export function subscribeToMain(): () => void {
 export function updateLibrary(recipe: (library: Library) => Library): void {
   const current = get().library;
   if (!current) return;
-  set({ library: recipe(current) });
-  scheduleSave('library', () => libraryApi().saveLibrary(get().library!));
+  const library = recipe(current);
+  set({ library });
+  saves.schedule('library', () => libraryApi().saveLibrary(library));
 }
 
-/** MCP 등 메인 프로세스가 저장한 라이브러리를 반영한다. 지연 저장이 덮어쓰지 않게 예약만 취소한다. */
-export function applyExternalLibrary(library: Library): void {
-  clearTimeout(timers.get('library'));
-  timers.delete('library');
-  tasks.delete('library');
-  set({ library, saveState: 'saved' });
+export function applyExternalLibrary(library: Library): boolean {
+  const displaced = saves.discard('library');
+  set({ library });
+  return displaced;
 }
 
 /** 한 글자만 고쳐도 바뀐다. 자주 그려지는 곳에서는 selector로 필요한 부분만 고른다. */

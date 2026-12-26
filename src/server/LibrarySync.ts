@@ -1,24 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import type { Library as LibraryData } from '../core/domain/types';
 import type { Library } from '../../electron/services/Library';
-import type { LibrarySnapshot } from '../shared/ipc';
+import type { LibrarySnapshot, LibraryVersion } from '../shared/ipc';
+
+export type LibraryBroadcast = LibraryVersion & {
+  clientId?: string;
+  library: LibraryData;
+};
 
 export class LibraryConflictError extends Error {
-  constructor(
-    readonly revision: number,
-    readonly library: LibraryData,
-  ) {
+  constructor(readonly conflict: LibraryBroadcast) {
     super('다른 기기에서 라이브러리가 변경되었습니다. 최신 상태로 새로 고칩니다.');
     this.name = 'LibraryConflictError';
   }
 }
 
-export type LibraryBroadcast = {
-  revision: number;
-  clientId?: string;
-  library: LibraryData;
-};
-
 export class LibrarySync {
+  private readonly instanceId = randomUUID();
   private revision = 1;
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -28,30 +26,50 @@ export class LibrarySync {
     private readonly lockNotice?: () => string | undefined,
   ) {}
 
-  get currentRevision(): number {
-    return this.revision;
+  private get version(): LibraryVersion {
+    return { instanceId: this.instanceId, revision: this.revision };
   }
 
-  async load(): Promise<LibrarySnapshot & { revision: number }> {
-    const snapshot = await this.library.load();
-    const lockNotice = this.lockNotice?.();
-    const notices = lockNotice ? [...snapshot.notices, lockNotice] : snapshot.notices;
-    return { ...snapshot, notices, revision: this.revision };
+  private serialize<T>(action: () => Promise<T>): Promise<T> {
+    const task = this.chain.then(action);
+    this.chain = task.catch(() => undefined);
+    return task;
   }
 
-  save(data: LibraryData, baseRevision?: number, clientId?: string): Promise<{ revision: number }> {
-    const task = this.chain.then(async () => {
-      if (baseRevision !== undefined && baseRevision !== this.revision) {
-        const latest = await this.library.readCurrent();
-        throw new LibraryConflictError(this.revision, latest);
+  load(): Promise<LibrarySnapshot & LibraryVersion> {
+    return this.serialize(async () => {
+      const snapshot = await this.library.load();
+      const lockNotice = this.lockNotice?.();
+      const notices = lockNotice ? [...snapshot.notices, lockNotice] : snapshot.notices;
+      return { ...snapshot, notices, ...this.version };
+    });
+  }
+
+  current(): Promise<LibraryBroadcast> {
+    return this.serialize(async () => ({
+      ...this.version,
+      library: await this.library.readCurrent(),
+    }));
+  }
+
+  save(
+    data: LibraryData,
+    baseRevision?: number,
+    clientId?: string,
+    instanceId?: string,
+  ): Promise<LibraryVersion> {
+    return this.serialize(async () => {
+      if (baseRevision !== this.revision || instanceId !== this.instanceId) {
+        throw new LibraryConflictError({
+          ...this.version,
+          library: await this.library.readCurrent(),
+        });
       }
       await this.library.save(data);
       const saved = await this.library.readCurrent();
       this.revision += 1;
-      this.onChanged({ revision: this.revision, clientId, library: saved });
-      return { revision: this.revision };
+      this.onChanged({ ...this.version, clientId, library: saved });
+      return this.version;
     });
-    this.chain = task.catch(() => undefined);
-    return task;
   }
 }

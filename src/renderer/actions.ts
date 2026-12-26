@@ -152,7 +152,7 @@ async function projectJobInput(
   options: GenerateOptions,
   img2img: boolean,
 ) {
-  await flushSaves();
+  if (!(await flushSaves())) return;
   const state = useStore.getState();
   const library = state.library;
   const project = library?.projects.find((item) => item.id === projectId);
@@ -223,7 +223,9 @@ export function generateEmotions(
   options: GenerateOptions = {},
 ): Promise<void> {
   return run('생성 작업을 준비하는 중', async () => {
-    const { resolved, common } = await projectJobInput(projectId, emotionIds, options, false);
+    const input = await projectJobInput(projectId, emotionIds, options, false);
+    if (!input) return;
+    const { resolved, common } = input;
     const reference = resolved.reference!;
     const jobs =
       common.project.mode === 'txt2img'
@@ -240,7 +242,7 @@ export function generateEmotions(
 /** 여러 작업의 체크된 씬을 한꺼번에 큐에 등록한다. 예상 Anlas는 합산해 한 번만 확인한다. */
 export function generateProjects(projectIds: string[]): Promise<void> {
   return run('여러 작업의 생성을 준비하는 중', async () => {
-    await flushSaves();
+    if (!(await flushSaves())) return;
     const state = useStore.getState();
     const library = state.library;
     if (!library) return;
@@ -328,7 +330,9 @@ export function generateSceneImg2Img(
   return run('생성 작업을 준비하는 중', async () => {
     await applyPendingDrawing();
     await saveMask();
-    const { resolved, common } = await projectJobInput(projectId, [emotionId], options, true);
+    const input = await projectJobInput(projectId, [emotionId], options, true);
+    if (!input) return;
+    const { resolved, common } = input;
     const scene = common.project.sceneImg2Img?.[emotionId];
     const image = await prepareImageInput(
       projectId,
@@ -380,7 +384,7 @@ export function generateFree(
   return run('생성 작업을 준비하는 중', async () => {
     await applyPendingDrawing();
     await saveMask();
-    await flushSaves();
+    if (!(await flushSaves())) return;
     const state = useStore.getState();
     const library = state.library;
     if (!library) throw new Error('라이브러리를 읽지 못했습니다.');
@@ -426,7 +430,7 @@ export function sendResultsToImg2Img(
   options: RefineSettings,
 ): Promise<void> {
   return run('다듬기 작업을 준비하는 중', async () => {
-    await flushSaves();
+    if (!(await flushSaves())) return;
     const state = useStore.getState();
     const library = state.library;
     if (!library) throw new Error('라이브러리를 읽지 못했습니다.');
@@ -460,7 +464,7 @@ export function fixBorderLines(
   settings: LineFixSettings,
 ): Promise<void> {
   return run('구분선 지우기를 준비하는 중', async () => {
-    await flushSaves();
+    if (!(await flushSaves())) return;
     const state = useStore.getState();
     const library = state.library;
     if (!library) throw new Error('라이브러리를 읽지 못했습니다.');
@@ -505,7 +509,7 @@ export function runDirectorTool(
   options: DirectorToolOptions,
 ): Promise<void> {
   return run('디렉터 툴 작업을 준비하는 중', async () => {
-    await flushSaves();
+    if (!(await flushSaves())) return;
     const state = useStore.getState();
     const library = state.library;
     if (!library) throw new Error('라이브러리를 읽지 못했습니다.');
@@ -548,7 +552,7 @@ export function runDirectorTool(
 /** 여백을 뺀 원래 영역에 적용한다. */
 export function runFreeDirectorTool(shrink: boolean): Promise<void> {
   return run('디렉터 툴 작업을 준비하는 중', async () => {
-    await flushSaves();
+    if (!(await flushSaves())) return;
     const state = useStore.getState();
     const library = state.library;
     if (!library) throw new Error('라이브러리를 읽지 못했습니다.');

@@ -394,7 +394,9 @@ describe('WebHttpServer security & RPC', () => {
     // Load initial library.
     const loadRes = await rpc(cookie1, 'library:load');
     expect(loadRes.status).toBe(200);
-    const loaded = (await loadRes.json()) as { result: { library: any; revision: number } };
+    const loaded = (await loadRes.json()) as {
+      result: { library: any; revision: number; instanceId: string };
+    };
     expect(loaded.result.revision).toBe(1);
 
     // Save with matching revision succeeds and increments revision.
@@ -402,6 +404,7 @@ describe('WebHttpServer security & RPC', () => {
       library: loaded.result.library,
       baseRevision: loaded.result.revision,
       clientId: 'client-a',
+      instanceId: loaded.result.instanceId,
     });
     expect(save1.status).toBe(200);
     const saved1 = (await save1.json()) as { result: { revision: number } };
@@ -412,10 +415,24 @@ describe('WebHttpServer security & RPC', () => {
       library: loaded.result.library,
       baseRevision: 1,
       clientId: 'client-b',
+      instanceId: loaded.result.instanceId,
     });
     expect(stale.status).toBe(409);
     const conflictBody = (await stale.json()) as { conflict?: { revision: number } };
     expect(conflictBody.conflict?.revision).toBe(2);
+    const previousServer = await rpc(cookie2, 'library:save', {
+      library: loaded.result.library,
+      baseRevision: 2,
+      instanceId: 'previous-server',
+    });
+    expect(previousServer.status).toBe(409);
+    expect(await previousServer.json()).toMatchObject({
+      conflict: { revision: 2, instanceId: loaded.result.instanceId },
+    });
+    const latest = await rpc(cookie2, 'library:current');
+    expect(await latest.json()).toMatchObject({
+      result: { revision: 2, instanceId: loaded.result.instanceId },
+    });
 
     // Raw server filesystem path on package import is rejected.
     const rawPathRes = await rpc(cookie1, 'file:read-package', { path: '/etc/passwd' });

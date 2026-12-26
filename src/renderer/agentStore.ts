@@ -347,7 +347,7 @@ export async function runAgentSlashCommand(
       ...current,
       agent: { ...current.agent, planMode: nextPlanMode },
     }));
-    await flushSaves();
+    if (!(await flushSaves())) return true;
     pushLocalMessage(
       nextPlanMode
         ? '단계 선택 계획 모드(/plan)를 켰습니다. 넓은 요청 시 목표 단계를 먼저 선택합니다.'
@@ -421,6 +421,7 @@ export async function sendAgentMessage(
   text: string,
   options?: { planMode?: boolean },
 ): Promise<boolean> {
+  if (!(await flushSaves())) return false;
   const card = get().attachedCard;
   const mentions = get().attachedMentions;
   const library = useStore.getState().library;
@@ -430,8 +431,6 @@ export async function sendAgentMessage(
   if (card) set({ attachedCard: undefined });
   if (mentions.length) set({ attachedMentions: [] });
   try {
-    // 서랍에서 방금 바꾼 자동 승인·권한·스타일 설정이 메인 프로세스에 반영된 뒤 요청을 보낸다.
-    await flushSaves();
     const session = await agentApi().agentSend({
       text,
       context,

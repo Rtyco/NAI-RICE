@@ -70,7 +70,7 @@ export function AgentToolStepCard({
       ...current,
       agent: { ...current.agent, [autoMeta.key]: true },
     }));
-    await flushSaves();
+    if (!(await flushSaves())) return;
     await approveAgentStep(step.id, true);
   };
 

@@ -172,8 +172,8 @@ export function useGlobalShortcuts(): void {
       // 저장은 창이 열려 있어도 한다.
       if (ctrl && !event.shiftKey && key.toLowerCase() === 's')
         action = () =>
-          void flushSaves().then(() => {
-            if (useStore.getState().saveState !== 'error') toast('저장했습니다.');
+          void flushSaves(true).then((saved) => {
+            if (saved) toast('저장했습니다.');
           });
 
       if (!action) return;

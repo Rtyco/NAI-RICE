@@ -79,6 +79,8 @@ export type OpenImageResult = {
   dataUrl: string;
 };
 
+export type LibraryVersion = { revision: number; instanceId: string };
+
 export type LibrarySnapshot = {
   root: string;
   library: Library;
@@ -280,7 +282,8 @@ export type MediaOwner =
 
 export type LibraryApi = {
   loadLibrary: () => Promise<LibrarySnapshot>;
-  saveLibrary: (library: Library) => Promise<void>;
+  saveLibrary: (library: Library) => Promise<void | 'conflict'>;
+  downloadDraft?: (library: Library) => void;
   saveReferenceImages: (request: ReferenceImageSave) => Promise<{ originalFile?: string }>;
   readReferenceImages: (reference: Reference) => Promise<ReferenceImages | null>;
   copyReferenceFiles: (fromId: string, toId: string) => Promise<void>;
@@ -490,10 +493,12 @@ export const DESKTOP_CAPABILITIES: AppCapabilities = {
   hasAuth: false,
 };
 
-export type ExternalLibraryChange = {
-  library: Library;
-  message?: string;
-};
+export type ExternalLibraryChange =
+  | { syncFailed: true }
+  | {
+      library: Library;
+      message?: string;
+    };
 
 export type AppApi = {
   capabilities: () => AppCapabilities;

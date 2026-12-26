@@ -38,7 +38,7 @@ export async function moveWorkspaceTo(folder: string): Promise<void> {
         },
   );
   if (!ok) return;
-  await flushSaves();
+  if (!(await flushSaves())) return;
   let closeProgress: (() => void) | undefined;
   void openDialog((close) => {
     closeProgress = close;

@@ -55,11 +55,13 @@ export function buildWebRpcHandlers(
 
   return {
     'library:load': () => librarySync.load(),
+    'library:current': () => librarySync.current(),
     'library:save': (body) =>
       librarySync.save(
         body.library as LibraryData,
         typeof body.baseRevision === 'number' ? body.baseRevision : undefined,
         typeof body.clientId === 'string' ? body.clientId : undefined,
+        typeof body.instanceId === 'string' ? body.instanceId : undefined,
       ),
     'reference:save-images': (body) => {
       const request = body.request as ReferenceImageSave;

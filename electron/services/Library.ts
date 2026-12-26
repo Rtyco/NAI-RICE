@@ -104,10 +104,10 @@ export class Library
 
   async save(library: LibraryData): Promise<void> {
     const validated = librarySchema.parse(library);
-    this.latest = validated;
-    await this.mutex.run('library', () =>
-      atomicWrite(this.libraryFile, `${JSON.stringify(validated, null, 2)}\n`),
-    );
+    await this.mutex.run('library', async () => {
+      await atomicWrite(this.libraryFile, `${JSON.stringify(validated, null, 2)}\n`);
+      this.latest = validated;
+    });
   }
 
   /** 앱을 열 때마다 남기고 최근 것만 보관한다. */
