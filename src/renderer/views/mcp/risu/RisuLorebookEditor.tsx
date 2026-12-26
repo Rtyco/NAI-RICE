@@ -2,22 +2,15 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { moveNextToTarget, uniqueName } from '../../../../core/model/mutations';
 import type { RisuCardSummary, RisuEditableLoreEntry } from '../../../../core/risu/types';
 import { showContextMenu } from '../../../components/contextMenuStore';
-import { focusAndSelect } from '../../../components/focusAndSelect';
-import { Icon } from '../../../components/Icon';
-import {
-  dragPayload,
-  readDragPayload,
-  writeDragPayload,
-  type DragPayload,
-} from '../../../components/listDrag';
+import type { DragPayload } from '../../../components/listDrag';
 import { PanelResizer } from '../../../components/PanelResizer';
 import { rangeBetween, useBoxSelection } from '../../../components/useBoxSelection';
 import { appCapabilities } from '../../../desktop';
 import { risuLoreShownOf, toggleRisuLore, useLayout } from '../../../layout';
 import { saveRisuLorebook } from '../../../risuStore';
 import { useShortcut } from '../../../useShortcut';
-
-const DRAG_TYPE = 'application/x-risu-lore';
+import { RisuLorebookDetail } from './RisuLorebookDetail';
+import { RisuLorebookList } from './RisuLorebookList';
 
 function renumberOrder(list: RisuEditableLoreEntry[]): RisuEditableLoreEntry[] {
   return list.map((entry, idx) => ({ ...entry, insertionOrder: (idx + 1) * 10 }));
@@ -102,9 +95,8 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
       useRegex: false,
       insertionOrder: 100,
     };
-    const nextList = [...entries, next];
     setSelectedUid(uid);
-    commit(bookName, nextList);
+    commit(bookName, [...entries, next]);
   };
 
   const duplicateEntry = (uid: string) => {
@@ -342,442 +334,64 @@ export function RisuLorebookEditor({ summary }: { summary: RisuCardSummary }) {
 
   return (
     <div className={`risu-lore-split ${loreShown ? '' : 'lore-hidden'}`}>
-      <aside
-        className={`risu-lore-list-pane ${loreShown ? '' : 'stage-hidden'}`}
-        aria-label="로어북 항목 목록"
-        aria-hidden={!loreShown}
-        inert={!loreShown ? true : undefined}
-      >
-        <div className="risu-lore-top">
-          <div className="risu-lore-head">
-            <button
-              type="button"
-              className="icon-button"
-              title="로어북 목록 접기"
-              aria-label="로어북 목록 접기"
-              onClick={toggleRisuLore}
-            >
-              <Icon name="chevron-left" size={16} />
-            </button>
-            <b>로어북</b>
-            <small>
-              {filtering
-                ? `표시 ${visibleEnabledCount}/${filtered.length}`
-                : `활성 ${enabledCount}/${entries.length}`}
-            </small>
-            <button type="button" className="accent with-icon" onClick={addEntry}>
-              <Icon name="plus" size={12} /> 추가
-            </button>
-          </div>
-
-          <div className="risu-lore-batch">
-            <button
-              type="button"
-              className="link-button"
-              disabled={visibleIds.length === 0 || visibleEnabledCount === visibleIds.length}
-              onClick={() => setEntriesEnabled(visibleIds, true)}
-            >
-              모두 켜기
-            </button>
-            <button
-              type="button"
-              className="link-button"
-              disabled={visibleEnabledCount === 0}
-              onClick={() => setEntriesEnabled(visibleIds, false)}
-            >
-              모두 끄기
-            </button>
-            <button
-              type="button"
-              className="link-button"
-              disabled={visibleIds.length === 0}
-              onClick={invertVisibleEnabled}
-            >
-              반전
-            </button>
-          </div>
-
-          <div className="risu-list-search">
-            <Icon name="search" size={12} />
-            <input
-              type="search"
-              value={query}
-              placeholder="로어 검색…"
-              aria-label="로어북 검색"
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && query) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setQuery('');
-                }
-              }}
-            />
-          </div>
-        </div>
-
-        <div
-          className="risu-lore-items selectable"
-          role="listbox"
-          aria-label="로어북 항목"
-          tabIndex={0}
-          {...selection.containerProps}
-          onKeyDown={onListKeyDown}
-        >
-          {filtered.length === 0 ? (
-            <p className="hint pad">
-              {filtering ? (
-                <>
-                  「{query.trim()}」 검색 결과가 없습니다.{' '}
-                  <button type="button" className="link-button" onClick={() => setQuery('')}>
-                    검색 지우기
-                  </button>
-                </>
-              ) : (
-                '로어북 항목이 없습니다.'
-              )}
-            </p>
-          ) : (
-            filtered.map((entry) => {
-              const isSelected = active?.uid === entry.uid;
-              const isPicked = selection.isSelected(entry.uid);
-              const isRenaming = renamingUid === entry.uid;
-              return (
-                <div
-                  key={entry.uid}
-                  role="option"
-                  aria-selected={isSelected}
-                  data-select-id={entry.uid}
-                  draggable={!isRenaming}
-                  className={`risu-lore-item ${isSelected ? 'active' : ''} ${isPicked ? 'picked' : ''} ${entry.enabled ? '' : 'disabled'} ${dropTargetUid === entry.uid ? 'drop-target' : ''} ${dragging.includes(entry.uid) ? 'dragging' : ''}`}
-                  onClick={(event) => {
-                    if (isRenaming) return;
-                    if (!selection.clickItem(event, entry.uid)) {
-                      setSelectedUid(entry.uid);
-                      if (isPhone && loreShown) toggleRisuLore();
-                    }
-                  }}
-                  onDoubleClick={() => startRename(entry.uid)}
-                  onContextMenu={(event) => onEntryContextMenu(event, entry)}
-                  onDragStart={(event) => {
-                    const payload = dragPayload(
-                      entry.uid,
-                      selection.selected,
-                      entries.map((item) => item.uid),
-                    );
-                    setDragging(payload.ids);
-                    writeDragPayload(event, DRAG_TYPE, payload);
-                  }}
-                  onDragEnd={() => {
-                    setDragging([]);
-                    setDropTargetUid(undefined);
-                  }}
-                  onDragOver={(event) => {
-                    if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
-                    event.preventDefault();
-                    setDropTargetUid(entry.uid);
-                  }}
-                  onDragLeave={() =>
-                    setDropTargetUid((cur) => (cur === entry.uid ? undefined : cur))
-                  }
-                  onDrop={(event) => {
-                    const payload = readDragPayload(event, DRAG_TYPE);
-                    setDropTargetUid(undefined);
-                    if (!payload || payload.ids.includes(entry.uid)) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    reorderEntries(payload, entry.uid);
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={entry.enabled}
-                    title="활성화"
-                    aria-label={`${entry.name || '로어 항목'} 활성화`}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={(event) =>
-                      toggleEntryEnabled(
-                        entry,
-                        (event.nativeEvent as Partial<globalThis.PointerEvent>).shiftKey === true,
-                      )
-                    }
-                  />
-                  <div className="risu-lore-item-text">
-                    {isRenaming ? (
-                      <input
-                        className="library-item-rename"
-                        defaultValue={entry.name}
-                        aria-label="로어 항목 이름"
-                        ref={focusAndSelect}
-                        onClick={(event) => event.stopPropagation()}
-                        onBlur={(event) => commitRename(entry.uid, event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter')
-                            commitRename(entry.uid, event.currentTarget.value);
-                          if (event.key === 'Escape') {
-                            renameDoneRef.current = true;
-                            setRenamingUid(undefined);
-                          }
-                        }}
-                      />
-                    ) : (
-                      <>
-                        <b>{entry.name || '(이름 없음)'}</b>
-                        <small>
-                          {entry.constant
-                            ? '언제나 활성화'
-                            : entry.keys.join(', ') || '활성화 키 없음'}
-                        </small>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-          {selection.boxElement}
-        </div>
-
-        {selection.selected.size > 0 && (
-          <div className="selection-bar">
-            <span className="selection-count">
-              {selection.selected.size}개<span className="bar-label"> 선택</span>
-            </span>
-            <button
-              type="button"
-              className="link-button"
-              title="선택 항목 활성화"
-              onClick={() => setEntriesEnabled([...selection.selected], true)}
-            >
-              켜기
-            </button>
-            <button
-              type="button"
-              className="link-button"
-              title="선택 항목 비활성화"
-              onClick={() => setEntriesEnabled([...selection.selected], false)}
-            >
-              끄기
-            </button>
-            <button
-              type="button"
-              className="with-icon danger-quiet"
-              title="선택 항목 삭제"
-              onClick={() => {
-                removeMany([...selection.selected]);
-                selection.clear();
-              }}
-            >
-              <Icon name="trash" size={13} />
-              <span className="bar-label">삭제</span>
-            </button>
-            <button
-              type="button"
-              className="link-button"
-              title="선택 반전 (Ctrl+Shift+I)"
-              onClick={() =>
-                selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
-              }
-            >
-              반전
-            </button>
-            <button
-              type="button"
-              className="link-button with-icon"
-              title="선택 해제 (Esc)"
-              onClick={selection.clear}
-            >
-              <Icon name="close" size={13} />
-            </button>
-          </div>
-        )}
-      </aside>
+      <RisuLorebookList
+        loreShown={loreShown}
+        isPhone={isPhone}
+        entries={entries}
+        filtered={filtered}
+        filtering={filtering}
+        query={query}
+        enabledCount={enabledCount}
+        visibleEnabledCount={visibleEnabledCount}
+        visibleIds={visibleIds}
+        activeUid={active?.uid}
+        renamingUid={renamingUid}
+        dragging={dragging}
+        dropTargetUid={dropTargetUid}
+        selectedSet={selection.selected}
+        isPicked={selection.isSelected}
+        containerProps={selection.containerProps}
+        boxElement={selection.boxElement}
+        onToggleLore={toggleRisuLore}
+        onAddEntry={addEntry}
+        onSetEntriesEnabled={setEntriesEnabled}
+        onInvertVisibleEnabled={invertVisibleEnabled}
+        onQueryChange={setQuery}
+        onListKeyDown={onListKeyDown}
+        onClickItem={selection.clickItem}
+        onSelectUid={setSelectedUid}
+        onStartRename={startRename}
+        onCommitRename={commitRename}
+        onCancelRename={() => {
+          renameDoneRef.current = true;
+          setRenamingUid(undefined);
+        }}
+        onContextMenu={onEntryContextMenu}
+        onDraggingChange={setDragging}
+        onDropTargetChange={setDropTargetUid}
+        onReorder={reorderEntries}
+        onToggleEntryEnabled={toggleEntryEnabled}
+        onRemoveMany={removeMany}
+        onInvertSelection={() =>
+          selection.selectAll(visibleIds.filter((id) => !selection.selected.has(id)))
+        }
+        onClearSelection={selection.clear}
+      />
 
       {loreShown && <PanelResizer panel="risu-lore" />}
 
-      <div className="risu-lore-detail-pane">
-        <div className="risu-lore-book-row">
-          {!loreShown && (
-            <button
-              type="button"
-              className={isPhone ? 'with-icon' : 'icon-button'}
-              title="로어북 목록 펼치기"
-              aria-label="로어북 목록 펼치기"
-              onClick={toggleRisuLore}
-            >
-              <Icon name={isPhone ? 'chevron-left' : 'chevron'} size={15} />
-              {isPhone && <span>목록 ({entries.length})</span>}
-            </button>
-          )}
-          <label className="field">
-            <span>로어북 이름</span>
-            <input
-              type="text"
-              value={bookName}
-              onChange={(event) => commit(event.target.value, entries)}
-            />
-          </label>
-        </div>
-
-        {active ? (
-          <>
-            <div className="risu-section-head">
-              <b>항목 편집</b>
-              <div className="risu-lore-detail-actions">
-                <button
-                  type="button"
-                  className="link-button with-icon"
-                  title="복제 (Ctrl+J)"
-                  onClick={() => duplicateEntry(active.uid)}
-                >
-                  <Icon name="copy" size={12} /> 복제
-                </button>
-                <button
-                  type="button"
-                  className="link-button danger with-icon"
-                  onClick={() => removeMany([active.uid])}
-                >
-                  <Icon name="trash" size={12} /> 삭제
-                </button>
-              </div>
-            </div>
-            <div className="three-column-fields">
-              <label className="field">
-                <span>이름</span>
-                <input
-                  type="text"
-                  value={active.name}
-                  onChange={(event) => patchEntry(active.uid, { name: event.target.value })}
-                />
-              </label>
-              <label className="field">
-                <span>배치 순서</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={1000}
-                  value={active.insertionOrder}
-                  onChange={(event) =>
-                    patchEntry(active.uid, { insertionOrder: Number(event.target.value) || 0 })
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>발동 확률</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  placeholder="100%"
-                  value={active.activationPercent ?? ''}
-                  onChange={(event) => {
-                    const raw = event.target.value.trim();
-                    if (!raw) {
-                      patchEntry(active.uid, { activationPercent: undefined });
-                      return;
-                    }
-                    const parsed = Math.max(0, Math.min(100, Number(raw) || 0));
-                    patchEntry(active.uid, { activationPercent: parsed });
-                  }}
-                />
-              </label>
-            </div>
-            {!active.constant && (
-              <>
-                <label className="field">
-                  <span>활성화 키</span>
-                  <input
-                    type="text"
-                    value={active.keys.join(', ')}
-                    placeholder='","로 구분 (예: 의상, 드레스, dress)'
-                    onChange={(event) =>
-                      patchEntry(active.uid, {
-                        keys: event.target.value
-                          .split(',')
-                          .map((k) => k.trim())
-                          .filter(Boolean),
-                      })
-                    }
-                  />
-                </label>
-                {active.selective && !active.useRegex && (
-                  <label className="field">
-                    <span>두번째 키</span>
-                    <input
-                      type="text"
-                      value={active.secondaryKeys.join(', ')}
-                      placeholder='","로 구분'
-                      onChange={(event) =>
-                        patchEntry(active.uid, {
-                          secondaryKeys: event.target.value
-                            .split(',')
-                            .map((k) => k.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                    />
-                  </label>
-                )}
-              </>
-            )}
-            <div className="risu-lore-flags">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={active.enabled}
-                  onChange={(event) => patchEntry(active.uid, { enabled: event.target.checked })}
-                />
-                <span>활성화</span>
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={active.constant}
-                  onChange={(event) => patchEntry(active.uid, { constant: event.target.checked })}
-                />
-                <span>언제나 활성화</span>
-              </label>
-              {!active.constant && !active.useRegex && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={active.selective}
-                    onChange={(event) =>
-                      patchEntry(active.uid, { selective: event.target.checked })
-                    }
-                  />
-                  <span>멀티플 키</span>
-                </label>
-              )}
-              {!active.constant && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={active.useRegex}
-                    onChange={(event) =>
-                      patchEntry(active.uid, {
-                        useRegex: event.target.checked,
-                        ...(event.target.checked ? { selective: false } : {}),
-                      })
-                    }
-                  />
-                  <span>정규식 사용</span>
-                </label>
-              )}
-            </div>
-            <label className="field risu-lore-content">
-              <span>프롬프트</span>
-              <textarea
-                rows={12}
-                value={active.content}
-                onChange={(event) => patchEntry(active.uid, { content: event.target.value })}
-              />
-            </label>
-          </>
-        ) : (
-          <p className="hint">항목이 없습니다.</p>
-        )}
-      </div>
+      <RisuLorebookDetail
+        loreShown={loreShown}
+        isPhone={isPhone}
+        totalCount={entries.length}
+        bookName={bookName}
+        active={active}
+        onToggleLore={toggleRisuLore}
+        onBookNameChange={(nextName) => commit(nextName, entries)}
+        onPatchEntry={patchEntry}
+        onDuplicate={duplicateEntry}
+        onRemove={(uid) => removeMany([uid])}
+      />
     </div>
   );
 }
