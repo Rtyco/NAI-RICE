@@ -1,4 +1,4 @@
-import { safeStorage } from 'electron';
+import type { TokenCipher } from './TokenVault';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -7,11 +7,9 @@ import { maskMcpToken } from '../../src/core/ai/mcpConfig';
 import type { AgentKeyStatus, AgentProviderKind } from '../../src/core/ai/types';
 import { atomicWrite } from './fsUtils';
 
-type Cipher = Pick<typeof safeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>;
-
 const AGENT_PROVIDERS: AgentProviderKind[] = ['openai-compat', 'gemini', 'vertex', 'anthropic'];
 
-/** 모든 토큰·API 키는 운영체제 보안 저장소로 암호화한 base64 */
+/** 암호화한 키와 토큰을 base64로 저장한다. */
 type AiVaultFile = {
   mcpToken?: string;
   providerKeys?: Partial<Record<AgentProviderKind, string>>;
@@ -43,7 +41,8 @@ export class AiKeyVault {
 
   constructor(
     userDataDirectory: string,
-    private readonly cipher: Cipher = safeStorage,
+    private readonly cipher: TokenCipher,
+    private readonly compatibleEndpoint?: () => string,
   ) {
     this.filePath = path.join(userDataDirectory, 'ai-keys.vault');
   }
@@ -109,7 +108,10 @@ export class AiKeyVault {
     const encoded = file.providerKeys?.[provider];
     if (!encoded) return undefined;
     try {
-      return this.cipher.decryptString(Buffer.from(encoded, 'base64'));
+      const value = this.cipher.decryptString(Buffer.from(encoded, 'base64'));
+      if (provider !== 'openai-compat' || !this.compatibleEndpoint) return value;
+      const binding = JSON.parse(value) as { endpoint: string; key: string };
+      return binding.endpoint === this.compatibleEndpoint() ? binding.key : undefined;
     } catch {
       return undefined;
     }
@@ -119,10 +121,14 @@ export class AiKeyVault {
     const trimmed = rawKey.trim();
     if (!trimmed) return this.clearProviderKey(provider);
     this.requireCipher('API 키');
+    const value =
+      provider === 'openai-compat' && this.compatibleEndpoint
+        ? JSON.stringify({ endpoint: this.compatibleEndpoint(), key: trimmed })
+        : trimmed;
     const file = await this.load();
     file.providerKeys = {
       ...(file.providerKeys ?? {}),
-      [provider]: this.cipher.encryptString(trimmed).toString('base64'),
+      [provider]: this.cipher.encryptString(value).toString('base64'),
     };
     await this.write(file);
     return this.getProviderKeyStatus();

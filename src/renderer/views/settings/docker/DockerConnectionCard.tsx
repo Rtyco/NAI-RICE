@@ -17,6 +17,8 @@ export function DockerConnectionCard({
   authKey,
   clearAuthKey,
   authMode,
+  webAgent,
+  onWebAgentChange,
   allowedUser,
   proxyPort,
   proxyUserHeader,
@@ -45,6 +47,8 @@ export function DockerConnectionCard({
   authKey: string;
   clearAuthKey: boolean;
   authMode: DockerAuthMode;
+  webAgent: boolean;
+  onWebAgentChange: (enabled: boolean) => void;
   allowedUser: string;
   proxyPort: number;
   proxyUserHeader: string;
@@ -321,6 +325,19 @@ export function DockerConnectionCard({
         </>
       )}
 
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={webAgent}
+          onChange={(e) => onWebAgentChange(e.target.checked)}
+        />
+        웹에서 AI 에이전트 사용
+      </label>
+      {webAgent && (
+        <p className="hint">
+          접속한 기기에서 대화 기록과 등록된 AI 계정을 공유합니다. API 사용료가 발생할 수 있습니다.
+        </p>
+      )}
       {(authMode === 'password' || status?.hasWebPassword) && (
         <div className="storage-line docker-auth-row">
           <span>

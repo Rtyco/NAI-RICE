@@ -266,6 +266,7 @@ export class DockerService {
         TS_HOSTNAME: hostname,
         TS_AUTHKEY: nextAuthKey,
         NAI_RICE_AUTH_MODE: authMode,
+        NAI_RICE_WEB_AGENT: input.webAgent ? '1' : '0',
         NAI_RICE_TAILSCALE_USER: networkMode === 'tailscale' ? allowedUser : '',
         NAI_RICE_ALLOWED_USER: allowedUser,
         NAI_RICE_PROXY_PORT: proxyPort,
@@ -901,6 +902,7 @@ export class DockerService {
         proxyPort,
         proxyUserHeader: env.NAI_RICE_PROXY_USER_HEADER?.trim() ?? '',
         extraArgs: env.TS_EXTRA_ARGS?.trim() ?? '',
+        webAgent: env.NAI_RICE_WEB_AGENT === '1',
       },
     };
   }

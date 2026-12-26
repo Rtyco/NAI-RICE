@@ -1,3 +1,4 @@
+import { createWebAgent } from './webAgent';
 import { createWebRisu } from './webRisu';
 import { z } from 'zod';
 import { exportLibrary } from '../core/backup/Backups';
@@ -236,12 +237,16 @@ export function createWebApi(
       const change = changeSchema.safeParse(JSON.parse((event as MessageEvent<string>).data));
       if (change.success) receiveLibrary(change.data);
     });
+    source.addEventListener('agent:changed', () => {
+      if (eventSource === source) agent.notify();
+    });
     source.addEventListener('risu:changed', (event) => {
       if (eventSource === source)
         risu.notify(JSON.parse((event as MessageEvent<string>).data).clientId);
     });
     source.addEventListener('open', () => {
       if (eventSource === source && capabilities.risuAvailable) risu.notify();
+      if (eventSource === source && capabilities.agentAvailable) agent.notify();
       if (!version || eventSource !== source) return;
       void rpc<unknown>('library:current')
         .then((data) => {
@@ -332,6 +337,7 @@ export function createWebApi(
 
   const noopUnsub = () => () => undefined;
 
+  const agent = createWebAgent(rpc, () => version);
   const risu = createWebRisu({
     rpc,
     clientId,
@@ -662,42 +668,7 @@ export function createWebApi(
     onMcpActivity: noopUnsub,
     onMcpLibraryChanged: noopUnsub,
 
-    agentKeyStatus: async () => ({
-      stored: { 'openai-compat': false, gemini: false, vertex: false, anthropic: false },
-      previews: { 'openai-compat': '', gemini: '', vertex: '', anthropic: '' },
-      secureStorageAvailable: false,
-    }),
-    agentSaveKey: () => unsupported('AI 에이전트'),
-    agentImportVertexJson: () => unsupported('AI 에이전트'),
-    agentClearKey: () => unsupported('AI 에이전트'),
-    agentListModels: () => unsupported('AI 에이전트'),
-    agentTestConnection: () => unsupported('AI 에이전트'),
-    agentState: async () => ({
-      messages: [],
-      running: false,
-      stepCount: 0,
-      maxSteps: 10,
-      totalUsage: { inputTokens: 0, outputTokens: 0 },
-    }),
-    agentSend: () => unsupported('AI 에이전트'),
-    agentEditUser: () => unsupported('AI 에이전트'),
-    agentEditAssistant: () => unsupported('AI 에이전트'),
-    agentRegenerate: () => unsupported('AI 에이전트'),
-    agentRewind: () => unsupported('AI 에이전트'),
-    agentFork: () => unsupported('AI 에이전트'),
-    agentListSessions: async () => [],
-    agentCreateSession: () => unsupported('AI 에이전트'),
-    agentLinkSessionProject: () => unsupported('AI 에이전트'),
-    agentSwitchSession: () => unsupported('AI 에이전트'),
-    agentRenameSession: () => unsupported('AI 에이전트'),
-    agentDeleteSession: () => unsupported('AI 에이전트'),
-    agentExportMarkdown: () => unsupported('AI 에이전트'),
-    agentCompact: () => unsupported('AI 에이전트'),
-    agentApprove: () => unsupported('AI 에이전트'),
-    agentResolvePlan: () => unsupported('AI 에이전트'),
-    agentStop: async () => undefined,
-    agentReset: () => unsupported('AI 에이전트'),
-    onAgentState: noopUnsub,
+    ...agent.api,
 
     ...risu.api,
 

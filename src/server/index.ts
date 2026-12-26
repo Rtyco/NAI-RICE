@@ -5,6 +5,7 @@ import { toGenerationSummary } from '../core/model/generationSummary';
 import { buildFollowUpJobs } from '../core/model/lineFix';
 import { estimateJobAnlas } from '../core/providers/NaiCost';
 import { NovelAIProvider } from '../core/providers/NovelAIProvider';
+import { WebAgent } from './WebAgent';
 import { WebRisu } from './WebRisu';
 import { RisuWorkspace } from '../../electron/services/RisuWorkspace';
 import { AccountService } from '../../electron/services/AccountService';
@@ -58,6 +59,8 @@ export type ServerBootOptions = {
   proxyUserHeader?: string;
   allowedUser?: string;
   version?: string;
+  webAgent?: boolean;
+  agentFetch?: typeof fetch;
 };
 
 export async function createWebServer(options: ServerBootOptions) {
@@ -148,6 +151,17 @@ export async function createWebServer(options: ServerBootOptions) {
     () => workspaceLock.notice,
   );
 
+  const agent = options.webAgent
+    ? new WebAgent({
+        stateDir: options.stateDir,
+        cipher,
+        settings,
+        librarySync,
+        fetchImpl: options.agentFetch,
+        notify: (sid) => serverRef.current?.broadcast('agent:changed', {}, sid),
+      })
+    : undefined;
+  await agent?.initialize();
   const httpServer = new WebHttpServer({
     host,
     port,
@@ -157,6 +171,7 @@ export async function createWebServer(options: ServerBootOptions) {
       version,
       library,
       librarySync,
+      agent,
       workspace,
       serverShell,
       exporter,
@@ -189,6 +204,7 @@ export async function createWebServer(options: ServerBootOptions) {
     queue,
     transfers,
     stop: async () => {
+      agent?.stop();
       account.stopAutoRefresh();
       await httpServer.stop();
       await cards.flush();
@@ -224,6 +240,7 @@ async function main(): Promise<void> {
     secureCookie: !insecureLoopback,
     trustProxy: process.env.NAI_RICE_TRUST_PROXY !== '0',
     authMode,
+    webAgent: process.env.NAI_RICE_WEB_AGENT === '1',
     allowedTailscaleUser: process.env.NAI_RICE_TAILSCALE_USER || undefined,
     proxyUserHeader: process.env.NAI_RICE_PROXY_USER_HEADER || undefined,
     allowedUser:

@@ -17,6 +17,7 @@ import type { AuthManager } from './AuthManager';
 import { LibraryConflictError, type LibrarySync } from './LibrarySync';
 import { buildWebRpcHandlers } from './rpcHandlers';
 import type { ServerShell } from './ServerShell';
+import type { WebAgent } from './WebAgent';
 import type { WebRisu } from './WebRisu';
 import type { TransferStore } from './TransferStore';
 
@@ -66,6 +67,7 @@ export type WebServerServices = {
   auth: AuthManager;
   transfers: TransferStore;
   risu: WebRisu;
+  agent?: WebAgent;
   queueFile: string;
 };
 
@@ -215,6 +217,8 @@ export class WebHttpServer {
     });
     this.server = server;
     this.pingTimer = setInterval(() => {
+      const { auth, agent } = this.options.services;
+      if (auth.mode === 'password') agent?.checkOwner((sid) => auth.hasSession(sid));
       for (const client of [...this.sseClients]) {
         try {
           client.res.write(': ping\n\n');
@@ -241,12 +245,12 @@ export class WebHttpServer {
     await new Promise<void>((resolve) => current.close(() => resolve()));
   }
 
-  broadcast(event: string, payload: unknown): void {
+  broadcast(event: string, payload: unknown, sid?: string): void {
     if (!this.sseClients.size) return;
     const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
     for (const client of [...this.sseClients]) {
       try {
-        client.res.write(frame);
+        if (!sid || client.sid === sid) client.res.write(frame);
       } catch {
         this.sseClients.delete(client);
       }
@@ -385,7 +389,7 @@ export class WebHttpServer {
         status.authenticated
           ? {
               ...status,
-              agentAvailable: Object.hasOwn(this.rpcHandlers, 'agent:state'),
+              agentAvailable: Boolean(this.options.services.agent),
               risuAvailable: Object.hasOwn(this.rpcHandlers, 'risu:list-cards'),
             }
           : status,
@@ -442,7 +446,9 @@ export class WebHttpServer {
       const sid = auth.validateSession(req.headers.cookie);
       const body = asObject(await readJsonBody(req, 4096));
       const all = body.all === true;
+      if (!sid) throw new HttpError(401, '로그인이 필요합니다.');
       const cookie = await auth.logout(sid, all);
+      this.options.services.agent?.stop(all ? undefined : sid);
       if (all) this.disconnectSessions();
       else if (sid) {
         for (const client of [...this.sseClients]) {
@@ -482,6 +488,7 @@ export class WebHttpServer {
         throw new HttpError(400, '현재 비밀번호와 새 비밀번호를 입력하십시오.');
       }
       await auth.changePassword(body.currentPassword, body.newPassword, sid);
+      this.options.services.agent?.checkOwner((id) => auth.hasSession(id));
       this.disconnectSessions(sid);
       sendJson(res, 200, { ok: true });
       return;
@@ -620,6 +627,12 @@ export class WebHttpServer {
 
     if (pathname.startsWith('/api/rpc/') && method === 'POST') {
       const rpcName = decodeURIComponent(pathname.slice('/api/rpc/'.length));
+      const agent = this.options.services.agent;
+      if (agent?.has(rpcName)) {
+        const result = await agent.handle(rpcName, asObject(await readJsonBody(req)), sid);
+        sendJson(res, 200, { result });
+        return;
+      }
       const handler = Object.prototype.hasOwnProperty.call(this.rpcHandlers, rpcName)
         ? this.rpcHandlers[rpcName]
         : undefined;

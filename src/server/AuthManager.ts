@@ -249,6 +249,12 @@ export class AuthManager {
     return removed;
   }
 
+  hasSession(id: string) {
+    this.syncExternalReset();
+    this.pruneSessions();
+    return this.sessions.has(id);
+  }
+
   sessionCount(): number {
     this.syncExternalReset();
     this.pruneSessions();

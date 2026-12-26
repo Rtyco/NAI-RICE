@@ -369,6 +369,104 @@ describe('WebHttpServer security & RPC', () => {
     expect(okRpc.status).toBe(200);
   });
 
+  it('limits pending plans to the requesting browser and binds web keys to the chosen endpoint', async () => {
+    let calls = 0;
+    const { baseUrl, stateDir } = await bootTestServer({
+      webAgent: true,
+      agentFetch: async () => {
+        calls++;
+        return Response.json({
+          choices: [
+            {
+              message:
+                calls === 1
+                  ? {
+                      content: '',
+                      tool_calls: [
+                        {
+                          id: 'plan',
+                          type: 'function',
+                          function: {
+                            name: 'ask_plan',
+                            arguments: JSON.stringify({
+                              title: 'Plan',
+                              stages: [
+                                { id: 'one', label: 'One', scopes: ['read'] },
+                                { id: 'two', label: 'Two', scopes: ['write'] },
+                              ],
+                            }),
+                          },
+                        },
+                      ],
+                    }
+                  : { content: 'finished' },
+            },
+          ],
+        });
+      },
+    });
+    const cookie = extractCookie(
+      await fetch(baseUrl + '/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-NAI-RICE-Client': '1' },
+        body: JSON.stringify({ password: 'test-password' }),
+      }),
+    );
+    const headers = {
+      Cookie: cookie,
+      'X-NAI-RICE-Client': '1',
+      'Content-Type': 'application/json',
+    };
+    const rpc = async (method: string, body: Record<string, unknown> = {}, status = 200) => {
+      const res = await fetch(baseUrl + '/api/rpc/' + encodeURIComponent(method), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      expect(res.status, data.error).toBe(status);
+      return data.result;
+    };
+    const { library, instanceId, revision } = await rpc('library:load');
+    const base = { tab: 'first-tab-00000000', args: [], version: { instanceId, revision } };
+    const { state } = await rpc('agent:state', base);
+    const input = { ...base, sessionId: state.sessionId };
+    await rpc('agent:save-key', { ...input, args: ['openai-compat', 'synthetic-test-value'] });
+    expect(await fs.readFile(path.join(stateDir, 'ai-keys.vault'), 'utf8')).not.toContain(
+      'synthetic-test-value',
+    );
+    const response = rpc('agent:send', { ...input, args: [{ text: 'test' }] });
+    try {
+      let current = await rpc('agent:state', base);
+      for (let i = 0; i < 80 && !current.state.pendingPlan; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        current = await rpc('agent:state', base);
+      }
+      expect(current.state.pendingPlan).toBeDefined();
+      const other = { ...input, tab: 'other-tab-00000000' };
+      expect((await rpc('agent:state', other)).runId).toBeUndefined();
+      await rpc('agent:stop', { ...other, runId: current.runId }, 400);
+      await rpc('agent:send', { ...input, args: [{ text: 'duplicate' }] }, 400);
+      const approval = {
+        ...input,
+        runId: current.runId,
+        args: [{ planId: current.state.pendingPlan.planId, stageId: 'one' }],
+      };
+      await rpc('agent:resolve-plan', approval);
+      await rpc('agent:resolve-plan', approval, 400);
+      expect((await response).running).toBe(false);
+      expect(calls).toBe(2);
+    } finally {
+      const current = await rpc('agent:state', base);
+      if (current.runId) await rpc('agent:stop', { ...input, runId: current.runId });
+      await response;
+    }
+    library.settings.agent.baseUrl = 'https://example.com/v1';
+    await rpc('library:save', { library, instanceId, baseRevision: revision });
+    expect((await rpc('agent:key-status', base)).stored['openai-compat']).toBe(false);
+    expect(await rpc('agent:export-markdown', input)).toContain('finished');
+  });
+
   it('keeps card targets separate, rejects stale changes and round trips exports', async () => {
     const { baseUrl } = await bootTestServer();
     const cookie = extractCookie(

@@ -51,6 +51,7 @@ describe('DockerBundle helpers', () => {
       TS_HOSTNAME: 'nai-rice-home',
       TS_AUTHKEY: 'tskey-auth-k123456-abcdef$1',
       NAI_RICE_AUTH_MODE: 'tailscale',
+      NAI_RICE_WEB_AGENT: '1',
       NAI_RICE_TAILSCALE_USER: 'me@example.com',
       NAI_RICE_ALLOWED_USER: 'me@example.com',
       NAI_RICE_PROXY_PORT: 38471,
@@ -63,6 +64,7 @@ describe('DockerBundle helpers', () => {
     expect(parsed.TS_HOSTNAME).toBe('nai-rice-home');
     expect(parsed.TS_AUTHKEY).toBe('tskey-auth-k123456-abcdef$1');
     expect(parsed.NAI_RICE_AUTH_MODE).toBe('tailscale');
+    expect(parsed.NAI_RICE_WEB_AGENT).toBe('1');
     expect(parsed.NAI_RICE_TAILSCALE_USER).toBe('me@example.com');
     expect(parsed.NAI_RICE_ALLOWED_USER).toBe('me@example.com');
     expect(parsed.NAI_RICE_PROXY_PORT).toBe('38471');

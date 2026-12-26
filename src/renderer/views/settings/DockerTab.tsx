@@ -63,6 +63,7 @@ export function DockerTab() {
   const [hostname, setHostname] = useState('nai-rice');
   const [authKey, setAuthKey] = useState('');
   const [clearAuthKey, setClearAuthKey] = useState(false);
+  const [webAgent, setWebAgent] = useState(false);
   const [authMode, setAuthMode] = useState<DockerAuthMode>('tailscale');
   const [allowedUser, setAllowedUser] = useState('');
   const [proxyPort, setProxyPort] = useState(38471);
@@ -80,6 +81,7 @@ export function DockerTab() {
     setCustomWorkspaceDir(next.config.customWorkspaceDir);
     setHostname(next.config.hostname);
     setAuthMode(next.config.authMode);
+    setWebAgent(next.config.webAgent === true);
     setAllowedUser(next.config.allowedUser);
     setProxyPort(next.config.proxyPort);
     setProxyUserHeader(next.config.proxyUserHeader);
@@ -137,6 +139,7 @@ export function DockerTab() {
       hostname,
       authKey: clearAuthKey ? '' : authKey.trim() ? authKey.trim() : undefined,
       authMode,
+      webAgent,
       allowedUser,
       proxyPort,
       proxyUserHeader,
@@ -299,6 +302,11 @@ export function DockerTab() {
         authKey={authKey}
         clearAuthKey={clearAuthKey}
         authMode={authMode}
+        webAgent={webAgent}
+        onWebAgentChange={(enabled) => {
+          setWebAgent(enabled);
+          setDirty(true);
+        }}
         allowedUser={allowedUser}
         proxyPort={proxyPort}
         proxyUserHeader={proxyUserHeader}

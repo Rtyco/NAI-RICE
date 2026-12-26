@@ -12,6 +12,7 @@ export type DockerConfig = {
   hasAuthKey: boolean;
   authKeyPreview: string;
   authMode: DockerAuthMode;
+  webAgent?: boolean;
   /** `tailscale`·`proxy` 인증 모드에서 허용할 특정 사용자(선택). */
   allowedUser: string;
   /** 자체 리버스 프록시 모드에서 호스트 `127.0.0.1`에 바인딩할 포트. */
@@ -29,6 +30,7 @@ export type DockerConfigSaveInput = {
   /** undefined: 기존 키 유지, '': 저장된 키 제거, 비어 있지 않은 문자열: 새 키 저장 */
   authKey?: string;
   authMode: DockerAuthMode;
+  webAgent?: boolean;
   allowedUser?: string;
   proxyPort?: number;
   proxyUserHeader?: string;

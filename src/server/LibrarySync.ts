@@ -30,6 +30,17 @@ export class LibrarySync {
     return { instanceId: this.instanceId, revision: this.revision };
   }
 
+  matches(value: unknown) {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      'instanceId' in value &&
+      value.instanceId === this.instanceId &&
+      'revision' in value &&
+      value.revision === this.revision
+    );
+  }
+
   private serialize<T>(action: () => Promise<T>): Promise<T> {
     const task = this.chain.then(action);
     this.chain = task.catch(() => undefined);

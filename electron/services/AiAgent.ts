@@ -71,7 +71,7 @@ const MAX_MODEL_META_CACHE = 200;
 const MAX_RECENT_IMAGE_TURNS = 2;
 
 export type AiAgentDeps = {
-  tools: AiTools;
+  tools: Pick<AiTools, 'definitions' | 'callTool' | 'undoActivity'>;
   vault: Pick<AiKeyVault, 'readProviderKey'>;
   getSettings: () => { agent: AgentSettings; mcp: McpSettings };
   /** 지정하면 대화 세션을 디스크에 자동 저장·복원한다. */

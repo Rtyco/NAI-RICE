@@ -123,6 +123,7 @@ export async function refreshAgentKeyStatus(): Promise<void> {
 
 export async function saveAgentKey(provider: AgentProviderKind, key: string): Promise<boolean> {
   try {
+    if (!(await flushSaves())) return false;
     const keyStatus = await agentApi().agentSaveKey(provider, key);
     set({ keyStatus, testResult: undefined });
     toast('API 키를 보안 저장소에 저장했습니다.');
@@ -137,6 +138,7 @@ export async function importVertexServiceAccountJson(
   jsonText: string,
 ): Promise<{ projectId: string; clientEmail: string } | null> {
   try {
+    if (!(await flushSaves())) return null;
     const result = await agentApi().agentImportVertexJson(jsonText);
     set({ keyStatus: result.keyStatus, testResult: undefined });
     toast(`Vertex AI 서비스 계정(${result.clientEmail})을 보안 저장소에 저장했습니다.`);
@@ -160,6 +162,7 @@ export async function clearAgentKey(provider: AgentProviderKind): Promise<void> 
 export async function fetchAgentModels(cacheKey: string): Promise<void> {
   set({ fetchingModels: true });
   try {
+    if (!(await flushSaves())) return;
     const result = await agentApi().agentListModels();
     set({
       fetchedModels: result.models,
@@ -176,6 +179,7 @@ export async function fetchAgentModels(cacheKey: string): Promise<void> {
 export async function testAgentConnection(): Promise<void> {
   set({ testing: true, testResult: undefined });
   try {
+    if (!(await flushSaves())) return;
     const testResult = await agentApi().agentTestConnection();
     set({ testResult });
     toast(testResult.message, testResult.ok ? 'info' : 'error');

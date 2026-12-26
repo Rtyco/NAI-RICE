@@ -13,6 +13,7 @@ const saveConfigSchema = z.object({
   proxyPort: z.number().int().min(1024).max(65535).optional(),
   proxyUserHeader: z.string().optional(),
   extraArgs: z.string().optional(),
+  webAgent: z.boolean().optional(),
 });
 
 const startOptionsSchema = z
