@@ -37,6 +37,7 @@ const readOnly = new Set(['agent:key-status', 'agent:list-sessions', 'agent:expo
 export class WebAgent {
   private readonly handlers = new Map<string, AgentHandler>();
   private readonly service: AiAgentService;
+  private readonly copilotLogin: ReturnType<typeof registerAgentHandlers>;
   private draft?: AgentDraft;
   private running?: { sid: string; tab: string; id: string };
   private readonly tools: WebAgentTools;
@@ -86,19 +87,23 @@ export class WebAgent {
       this.service.markActivityUndone(id);
       return { message: result.message, activities: [] };
     });
-    registerAgentHandlers(this.service, vault, (name, handler) => this.handlers.set(name, handler));
+    this.copilotLogin = registerAgentHandlers(this.service, vault, (name, handler) =>
+      this.handlers.set(name, handler),
+    );
   }
 
   initialize() {
     return this.service.initialize();
   }
   stop(sid?: string) {
+    void this.copilotLogin.stopIfOwnerInvalid((current) => sid !== undefined && current !== sid);
     if (this.running && (!sid || this.running.sid === sid)) {
       this.tools.stop();
       this.service.stop();
     }
   }
   checkOwner(valid: (sid: string) => boolean) {
+    void this.copilotLogin.stopIfOwnerInvalid(valid);
     if (this.running && !valid(this.running.sid)) this.stop();
   }
   has(name: string) {
@@ -122,6 +127,10 @@ export class WebAgent {
     if (!handler) throw new Error('지원하지 않는 에이전트 요청입니다.');
     const tab = z.string().min(16).max(100).parse(body.tab);
     const args = z.array(z.unknown()).max(2).parse(body.args);
+    if (name === 'agent:copilot-login') {
+      if (this.busy && args[0] !== 'cancel') throw new Error('다른 에이전트 작업이 진행 중입니다.');
+      return handler(args[0], args[1], { sid, tab });
+    }
     const owner = this.running?.sid === sid && this.running.tab === tab;
     if (name === 'agent:state') {
       const state = this.service.getState();

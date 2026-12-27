@@ -1,0 +1,197 @@
+import { mkdtemp, rm, statfs } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { CopilotLoginAction, CopilotLoginState } from '../../../src/core/ai/types';
+import { createCopilotClient, type CopilotAccount } from './CopilotProvider';
+import type { AiKeyVault } from '../AiKeyVault';
+
+type Client = Awaited<ReturnType<typeof createCopilotClient>>;
+type Step = Awaited<ReturnType<Client['rpc']['account']['authenticate']['advance']>>;
+export type LoginOwner = { sid: string; tab: string };
+type Pending = {
+  id: string;
+  owner?: LoginOwner;
+  dir: string;
+  client: Client;
+  flow: { flowId: string };
+  state: CopilotLoginState;
+  ready?: CopilotAccount;
+  timer: NodeJS.Timeout;
+  error?: string;
+};
+
+const failed =
+  'GitHub 로그인에 실패했습니다. 네트워크와 Copilot 이용 권한을 확인한 뒤 다시 시도하십시오.';
+async function memoryOnly(directory: string) {
+  // Docker mounts /tmp as tmpfs. Never opt into file credentials on a persistent volume.
+  return process.platform === 'linux' && (await statfs(directory)).type === 0x01021994;
+}
+const expired = 'GitHub 인증 시간이 만료되었습니다. 다시 로그인하십시오.';
+
+async function discard(dir: string) {
+  await rm(dir, { recursive: true, force: true, maxRetries: 2 }).catch(() => undefined);
+}
+
+export class CopilotLogin {
+  private pending?: Pending;
+  private starting = false;
+  constructor(
+    private readonly vault: AiKeyVault,
+    private readonly create = createCopilotClient,
+    private readonly isMemoryOnly = memoryOnly,
+  ) {}
+
+  async handle(
+    action: CopilotLoginAction,
+    id: string,
+    owner?: LoginOwner,
+  ): Promise<CopilotLoginState> {
+    if (action === 'start') return this.start(id, owner);
+    const p = this.pending;
+    if (!p || id !== p.id || owner?.sid !== p.owner?.sid || owner?.tab !== p.owner?.tab) {
+      if (action === 'cancel') return { kind: 'cancelled' };
+      throw new Error(expired);
+    }
+    if (action === 'cancel' || p.error) {
+      await this.close(p, false);
+      if (action !== 'cancel') throw new Error(p.error);
+      return { kind: 'cancelled' };
+    }
+    if (action === 'allow-temporary') {
+      if (p.state.kind !== 'consent' || !this.vault.web)
+        throw new Error('임시 저장을 요청하지 않았습니다.');
+      this.advance(p, true);
+    }
+    if (p.ready) {
+      const account = p.ready;
+      await this.close(p, true);
+      try {
+        await this.vault.saveCopilotAccount(account);
+      } catch (error) {
+        await discard(p.dir);
+        throw error;
+      }
+      return { kind: 'complete' };
+    }
+    return p.state;
+  }
+
+  async stopIfOwnerInvalid(valid: (owner: string) => boolean) {
+    if (this.pending?.owner && !valid(this.pending.owner.sid))
+      await this.close(this.pending, false);
+  }
+
+  private async start(id: string, owner?: LoginOwner): Promise<CopilotLoginState> {
+    if (this.starting || this.pending) throw new Error('이미 GitHub 로그인을 진행 중입니다.');
+    this.starting = true;
+    let dir: string | undefined;
+    let client: Client | undefined;
+    try {
+      if (await this.vault.readProviderKey('copilot'))
+        throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
+      dir = await mkdtemp(this.vault.copilotPrefix);
+      client = await this.create(undefined, dir);
+      await client.start();
+      const auth = client.rpc.account.authenticate;
+      const flow = await auth.begin({ kind: 'gitHub', method: 'device-code' });
+      const code = await auth.advance(flow);
+      if (
+        code.kind !== 'device-code' ||
+        !/^https:\/\/github\.com\/login\/device\/?$/i.test(code.verificationUri) ||
+        !/^[A-Z0-9-]{4,32}$/i.test(code.userCode) ||
+        !Number.isFinite(code.expiresIn) ||
+        code.expiresIn <= 0
+      )
+        throw new Error(failed);
+      const ms = Math.min(code.expiresIn, 900) * 1000;
+      const state: CopilotLoginState = {
+        kind: 'waiting',
+        code: code.userCode,
+        expiresAt: Date.now() + ms,
+      };
+      const p: Pending = {
+        id,
+        owner,
+        client,
+        dir,
+        flow,
+        state,
+        timer: setTimeout(() => void this.close(p, false), ms),
+      };
+      p.timer.unref();
+      this.pending = p;
+      this.advance(p, false);
+      return state;
+    } catch {
+      await client?.stop().catch(() => undefined);
+      if (dir) await discard(dir);
+      throw new Error(failed);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  // The SDK polls GitHub itself; renderer polls only read this flow's state.
+  private advance(p: Pending, consent: boolean) {
+    if (consent) p.state = { kind: 'waiting', code: '', expiresAt: Date.now() + 60000 };
+    void p.client.rpc.account.authenticate
+      .advance({ ...p.flow, ...(consent ? { allowPlaintext: true } : {}) })
+      .then((step) => this.receive(p, step, consent))
+      .catch(() => {
+        p.error = failed;
+      });
+  }
+
+  private async receive(p: Pending, step: Step, consent: boolean) {
+    if (this.pending !== p) return;
+    if (step.kind === 'plaintext-consent-required') {
+      if (!this.vault.web || consent || !(await this.isMemoryOnly(p.dir)))
+        p.error = '보안 저장소를 사용할 수 없습니다. 개인 토큰으로 연결하십시오.';
+      else p.state = { kind: 'consent' };
+    } else if (
+      step.kind === 'completed' &&
+      step.account.kind === 'gitHub' &&
+      step.account.login &&
+      step.account.accountId &&
+      step.account.supportsInference
+    ) {
+      const { login, accountId } = step.account;
+      p.ready = { login, accountId, directory: p.dir, temporary: this.vault.web };
+    } else
+      p.error =
+        step.kind === 'failed' && step.reason === 'cancelled'
+          ? 'GitHub 로그인이 취소되었습니다.'
+          : failed;
+  }
+
+  private async close(p: Pending, keep: boolean) {
+    if (this.pending !== p) return;
+    this.pending = undefined;
+    clearTimeout(p.timer);
+    if (!keep) await p.client.rpc.account.authenticate.cancel(p.flow).catch(() => undefined);
+    await p.client.stop().catch(() => undefined);
+    if (!keep) await discard(p.dir);
+  }
+}
+
+export function copilotPrefix(userData: string, web: boolean) {
+  return path.join(web ? tmpdir() : userData, 'nai-rice-github-');
+}
+
+export async function removeCopilotAccount(account: CopilotAccount, prefix: string) {
+  if (
+    path.dirname(account.directory) !== path.dirname(prefix) ||
+    !path.basename(account.directory).startsWith(path.basename(prefix))
+  )
+    throw new Error('Copilot 저장 위치를 확인하십시오.');
+  const client = await createCopilotClient(undefined, account.directory);
+  try {
+    await client.start();
+    const accounts = await client.rpc.account.list();
+    if (accounts.some((a) => a.kind === 'gitHub' && a.accountId === account.accountId))
+      await client.rpc.account.logout({ accountId: account.accountId });
+  } finally {
+    await client.stop().catch(() => undefined);
+  }
+  await discard(account.directory);
+}

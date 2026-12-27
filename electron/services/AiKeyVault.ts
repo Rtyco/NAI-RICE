@@ -5,6 +5,8 @@ import path from 'node:path';
 import { parseVertexServiceAccountJson } from '../../src/core/ai/agentSecurity';
 import { maskMcpToken } from '../../src/core/ai/mcpConfig';
 import type { AgentKeyStatus, AgentProviderKind } from '../../src/core/ai/types';
+import { copilotPrefix, removeCopilotAccount } from './ai/CopilotLogin';
+import { savedCopilotAccount, type CopilotAccount } from './ai/CopilotProvider';
 import { atomicWrite } from './fsUtils';
 
 const AGENT_PROVIDERS: AgentProviderKind[] = [
@@ -44,6 +46,11 @@ function readVaultFile(text: string): AiVaultFile {
 
 export class AiKeyVault {
   private readonly filePath: string;
+  readonly copilotPrefix: string;
+  private temporaryCopilot?: string;
+  get web() {
+    return this.compatibleEndpoint !== undefined;
+  }
 
   constructor(
     userDataDirectory: string,
@@ -51,6 +58,7 @@ export class AiKeyVault {
     private readonly compatibleEndpoint?: () => string,
   ) {
     this.filePath = path.join(userDataDirectory, 'ai-keys.vault');
+    this.copilotPrefix = copilotPrefix(userDataDirectory, this.web);
   }
 
   private async load(): Promise<AiVaultFile> {
@@ -111,6 +119,7 @@ export class AiKeyVault {
   async readProviderKey(provider: AgentProviderKind): Promise<string | undefined> {
     if (!this.cipher.isEncryptionAvailable()) return undefined;
     const file = await this.load();
+    if (provider === 'copilot' && this.temporaryCopilot) return this.temporaryCopilot;
     const encoded = file.providerKeys?.[provider];
     if (!encoded) return undefined;
     try {
@@ -123,11 +132,27 @@ export class AiKeyVault {
     }
   }
 
+  async saveCopilotAccount(account: CopilotAccount) {
+    if (await this.readProviderKey('copilot'))
+      throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
+    if (this.web) {
+      this.temporaryCopilot = JSON.stringify(account);
+      return;
+    }
+    await this.storeKey('copilot', JSON.stringify(account));
+  }
+
   async setProviderKey(provider: AgentProviderKind, rawKey: string): Promise<AgentKeyStatus> {
     const trimmed = rawKey.trim();
     if (!trimmed) return this.clearProviderKey(provider);
     if (provider === 'copilot' && !trimmed.startsWith('github_pat_'))
       throw new Error('Copilot Requests 권한을 가진 GitHub 개인용 세분화 토큰을 입력하십시오.');
+    if (provider === 'copilot' && savedCopilotAccount(await this.readProviderKey(provider)))
+      throw new Error('GitHub 연결을 먼저 해제하십시오.');
+    return this.storeKey(provider, trimmed);
+  }
+
+  private async storeKey(provider: AgentProviderKind, trimmed: string) {
     this.requireCipher('API 키');
     const value =
       provider === 'openai-compat' && this.compatibleEndpoint
@@ -144,6 +169,11 @@ export class AiKeyVault {
 
   async clearProviderKey(provider: AgentProviderKind): Promise<AgentKeyStatus> {
     const file = await this.load();
+    if (provider === 'copilot') {
+      const account = savedCopilotAccount(await this.readProviderKey(provider));
+      if (account) await removeCopilotAccount(account, this.copilotPrefix);
+      this.temporaryCopilot = undefined;
+    }
     if (file.providerKeys && provider in file.providerKeys) {
       const next = { ...file.providerKeys };
       delete next[provider];
@@ -169,10 +199,20 @@ export class AiKeyVault {
       copilot: '',
       anthropic: '',
     };
+    let copilotAccount: AgentKeyStatus['copilotAccount'];
     let vertexAccount: AgentKeyStatus['vertexAccount'];
     for (const provider of AGENT_PROVIDERS) {
       const key = await this.readProviderKey(provider);
       stored[provider] = Boolean(key);
+      if (provider === 'copilot') {
+        const account = savedCopilotAccount(key);
+        if (account) {
+          const { login, temporary } = account;
+          copilotAccount = { login, temporary };
+          previews[provider] = login;
+          continue;
+        }
+      }
       if (provider === 'vertex' && key && key.trim().startsWith('{')) {
         try {
           const parsed = parseVertexServiceAccountJson(key);
@@ -188,6 +228,7 @@ export class AiKeyVault {
     return {
       stored,
       previews,
+      ...(copilotAccount ? { copilotAccount } : {}),
       ...(vertexAccount ? { vertexAccount } : {}),
       secureStorageAvailable,
     };

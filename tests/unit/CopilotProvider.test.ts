@@ -16,6 +16,21 @@ const makeRequest = () => ({
   signal: new AbortController().signal,
   compact: false,
 });
+
+it('refuses to run a request under another GitHub identity', async () => {
+  const createSession = vi.fn();
+  const client = {
+    start: async () => {},
+    stop: async () => [],
+    getAuthStatus: async () => ({ isAuthenticated: true, login: 'another' }),
+    createSession,
+  };
+  const apiKey = JSON.stringify({ login: 'connected', directory: 'unused', accountId: 'app-user' });
+  await expect(
+    callCopilot({ ...makeRequest(), apiKey }, async () => client as unknown as CopilotClient),
+  ).rejects.toThrow('연결한 GitHub 계정');
+  expect(createSession).not.toHaveBeenCalled();
+});
 it('uses only declared tools and defers execution to the host', async () => {
   const listeners = new Map<string, (event: unknown) => void>();
   const stop = vi.fn(async () => []);

@@ -1,3 +1,4 @@
+import { CopilotConnection } from './CopilotConnection';
 import { useRef, useState } from 'react';
 import {
   catalogModelsFor,
@@ -175,6 +176,7 @@ export function AgentConnectionCard({
         </label>
       )}
 
+      {agent.provider === 'copilot' && <CopilotConnection modelCacheKey={modelCacheKey} />}
       <div className="agent-model-section">
         <div className="agent-model-head">
           <span>모델</span>
@@ -388,13 +390,10 @@ export function AgentConnectionCard({
         </div>
       )}
 
-      {!isVertexServiceAccount && (
+      {agent.provider !== 'copilot' && !isVertexServiceAccount && (
         <div className="agent-key-box">
           <div className="agent-key-head">
-            <span>
-              {agent.provider === 'copilot' ? 'GitHub 개인 토큰 (Copilot Requests)' : 'API 키'}
-              {needsKey ? '' : ' (선택)'}
-            </span>
+            <span>API 키{needsKey ? '' : ' (선택)'}</span>
             {keyStored && <code>{keyPreview}</code>}
           </div>
           <div className="agent-key-row">
@@ -402,13 +401,7 @@ export function AgentConnectionCard({
               type="password"
               value={keyInput}
               autoComplete="off"
-              placeholder={
-                agent.provider === 'copilot'
-                  ? 'github_pat_…'
-                  : keyStored
-                    ? '새 API 키 입력'
-                    : 'sk-...'
-              }
+              placeholder={keyStored ? '새 API 키 입력' : 'sk-...'}
               onChange={(event) => setKeyInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') onSaveKey();

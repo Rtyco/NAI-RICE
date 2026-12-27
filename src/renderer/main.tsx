@@ -180,6 +180,7 @@ function createPreviewApi(): DesktopApi {
     onMcpActivity: none,
     onMcpLibraryChanged: none,
 
+    agentCopilotLogin: unsupported,
     agentKeyStatus: async () => ({
       stored: {
         'openai-compat': false,

@@ -689,7 +689,11 @@ export class AiAgentService {
     if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
     const apiKey = await this.deps.vault.readProviderKey(agent.provider);
     if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
-      throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
+      throw new Error(
+        agent.provider === 'copilot'
+          ? '에이전트 설정에서 GitHub에 먼저 로그인하십시오.'
+          : 'AI 에이전트 설정에서 API 키를 먼저 저장하십시오.',
+      );
     }
 
     this.state.running = true;
@@ -1198,7 +1202,11 @@ export class AiAgentService {
     if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
     const apiKey = await this.deps.vault.readProviderKey(agent.provider);
     if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
-      throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
+      throw new Error(
+        agent.provider === 'copilot'
+          ? '에이전트 설정에서 GitHub에 먼저 로그인하십시오.'
+          : 'AI 에이전트 설정에서 API 키를 먼저 저장하십시오.',
+      );
     }
 
     // 자동 압축이 켜져 있고 임계치에 도달했으면 새 요청 전 컨텍스트를 먼저 압축한다.
@@ -1282,7 +1290,11 @@ export class AiAgentService {
     if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
     const apiKey = await this.deps.vault.readProviderKey(agent.provider);
     if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
-      throw new Error('AI 에이전트 설정에서 API 키를 먼저 저장하십시오.');
+      throw new Error(
+        agent.provider === 'copilot'
+          ? '에이전트 설정에서 GitHub에 먼저 로그인하십시오.'
+          : 'AI 에이전트 설정에서 API 키를 먼저 저장하십시오.',
+      );
     }
 
     if (pause) {

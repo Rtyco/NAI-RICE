@@ -82,6 +82,7 @@ export function createWebAgent(
       .catch(() => undefined);
   }
   const api: AgentApi = {
+    agentCopilotLogin: (action, id) => invoke('agent:copilot-login', action, id),
     agentKeyStatus: () => invoke('agent:key-status'),
     agentSaveKey: (provider, key) => invoke('agent:save-key', provider, key),
     agentImportVertexJson: (jsonText) => invoke('agent:import-vertex-json', jsonText),

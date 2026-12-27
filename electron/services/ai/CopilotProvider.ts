@@ -15,7 +15,18 @@ type Client = Pick<
   CopilotClient,
   'start' | 'stop' | 'getAuthStatus' | 'createSession' | 'listModels' | 'deleteSession'
 >;
-async function createClient(token: string, dir: string): Promise<Client> {
+export type CopilotAccount = {
+  login: string;
+  accountId: string;
+  directory: string;
+  temporary: boolean;
+};
+export function savedCopilotAccount(key?: string): CopilotAccount | undefined {
+  if (!key?.startsWith('{')) return;
+  return JSON.parse(key) as CopilotAccount;
+}
+
+export async function createCopilotClient(token: string | undefined, dir: string, home = dir) {
   const { CopilotClient, RuntimeConnection } = await import('@microsoft/copilot-sdk');
   const platform = 'win32-' + process.arch;
   const exe =
@@ -31,40 +42,54 @@ async function createClient(token: string, dir: string): Promise<Client> {
       'copilot-runtime.exe',
     );
   const runtime = RuntimeConnection.forSpawnedStdio({
-    baseDirectory: dir,
+    baseDirectory: home,
     workingDirectory: dir,
-    env: Object.fromEntries(
-      [
-        'SystemRoot',
-        'TEMP',
-        'TMP',
-        'TMPDIR',
-        'PATH',
-        'HOME',
-        'USERPROFILE',
-        'LOCALAPPDATA',
-        'APPDATA',
-        'LANG',
-        'HTTPS_PROXY',
-        'HTTP_PROXY',
-        'NO_PROXY',
-        'SSL_CERT_FILE',
-      ].map((k) => [k, process.env[k]]),
-    ),
+    env: {
+      GH_CONFIG_DIR: path.join(home, 'gh'),
+      ...Object.fromEntries(
+        [
+          'SystemRoot',
+          'TEMP',
+          'TMP',
+          'TMPDIR',
+          'PATH',
+          'HOME',
+          'USERPROFILE',
+          'LOCALAPPDATA',
+          'APPDATA',
+          'LANG',
+          'HTTPS_PROXY',
+          'HTTP_PROXY',
+          'NO_PROXY',
+          'SSL_CERT_FILE',
+        ].map((k) => [k, process.env[k]]),
+      ),
+    },
     ...(process.platform === 'win32' && exe && existsSync(exe) ? { path: exe } : {}),
   });
-  return new CopilotClient({ mode: 'empty', runtime, github: { token, useLoggedInUser: false } });
+  return new CopilotClient({
+    mode: 'empty',
+    runtime,
+    github: token ? { token, useLoggedInUser: false } : { useLoggedInUser: true },
+  });
+}
+
+async function createClient(key: string, dir: string): Promise<Client> {
+  const account = savedCopilotAccount(key);
+  return account
+    ? createCopilotClient(undefined, dir, account.directory)
+    : createCopilotClient(key, dir);
 }
 
 const noAccess =
-  'GitHub Copilot 연결에 실패했습니다. 개인 토큰의 Copilot Requests 권한과 구독 및 조직 정책을 확인하십시오.';
+  'GitHub Copilot에 연결하지 못했습니다. 계정의 Copilot 이용 권한과 인증 상태를 확인하십시오.';
 async function withClient<T>(
   key: string | undefined,
   task: (client: Client) => Promise<T>,
   signal?: AbortSignal,
   create = createClient,
 ) {
-  if (!key) throw new Error('GitHub Copilot 토큰을 등록하십시오.');
+  if (!key) throw new Error('GitHub에 로그인하거나 Copilot 개인 토큰을 등록하십시오.');
   signal?.throwIfAborted();
   const dir = await mkdtemp(path.join(tmpdir(), 'nai-rice-copilot-'));
   const cleanup = () =>
@@ -82,7 +107,21 @@ async function withClient<T>(
     signal?.throwIfAborted();
     await client.start();
     signal?.throwIfAborted();
-    if (!(await client.getAuthStatus()).isAuthenticated) throw new Error(noAccess);
+    const auth = await client.getAuthStatus();
+    const account = savedCopilotAccount(key);
+    if (
+      account &&
+      (!auth.isAuthenticated ||
+        auth.login?.toLowerCase() !== account.login.toLowerCase() ||
+        auth.authType === 'gh-cli' ||
+        auth.authType === 'env' ||
+        (auth.host && !/^(https:\/\/)?github\.com\/?$/i.test(auth.host)))
+    ) {
+      throw new CopilotResponseError(
+        '연결한 GitHub 계정을 확인하지 못했습니다. 연결을 해제한 뒤 다시 로그인하십시오.',
+      );
+    }
+    if (!auth.isAuthenticated) throw new Error(noAccess);
     return await task(client);
   } catch (error) {
     signal?.throwIfAborted();

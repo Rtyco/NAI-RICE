@@ -4,6 +4,8 @@ export * from './docker';
 import type {
   AgentContextSummary,
   AgentKeyStatus,
+  CopilotLoginAction,
+  CopilotLoginState,
   AgentMentionRef,
   AgentModelListResult,
   AgentPlanResponse,
@@ -584,6 +586,7 @@ export type AgentSendRequest = {
 };
 
 export type AgentApi = {
+  agentCopilotLogin: (action: CopilotLoginAction, id: string) => Promise<CopilotLoginState>;
   agentKeyStatus: () => Promise<AgentKeyStatus>;
   agentSaveKey: (provider: AgentProviderKind, key: string) => Promise<AgentKeyStatus>;
   agentImportVertexJson: (

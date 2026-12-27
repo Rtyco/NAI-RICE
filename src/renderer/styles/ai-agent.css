@@ -751,6 +751,18 @@
   flex-direction: column;
   gap: 6px;
 }
+.agent-key-box .copilot-code {
+  color: var(--text);
+  font-size: 18px;
+  letter-spacing: 1px;
+  user-select: text;
+}
+.agent-key-box summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 13px;
+  padding: 6px 0;
+}
 .agent-key-head {
   display: flex;
   align-items: center;

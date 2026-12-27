@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CopilotLogin } from './CopilotLogin';
 import { parseVertexServiceAccountJson } from '../../../src/core/ai/agentSecurity';
 import type { AiAgentService } from '../AiAgent';
 import type { AiKeyVault } from '../AiKeyVault';
@@ -106,6 +107,14 @@ export function registerAgentHandlers(
   aiVault: AiKeyVault,
   handle: (name: string, handler: AgentHandler) => void,
 ) {
+  const login = new CopilotLogin(aiVault);
+  handle('agent:copilot-login', (action, id, owner) =>
+    login.handle(
+      z.enum(['start', 'poll', 'cancel', 'allow-temporary']).parse(action),
+      z.string().uuid().parse(id),
+      z.object({ sid: z.string(), tab: z.string() }).optional().parse(owner),
+    ),
+  );
   handle('agent:key-status', () => aiVault.getProviderKeyStatus());
   handle('agent:save-key', async (provider: unknown, key: unknown) => {
     const parsedProvider = agentProviderSchema.parse(provider);
@@ -170,4 +179,5 @@ export function registerAgentHandlers(
     aiAgent.stop();
   });
   handle('agent:reset', () => aiAgent.reset());
+  return login;
 }

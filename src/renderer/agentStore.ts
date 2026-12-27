@@ -177,6 +177,7 @@ export async function clearAgentKey(provider: AgentProviderKind): Promise<void> 
   try {
     const keyStatus = await agentApi().agentClearKey(provider);
     set({ keyStatus, testResult: undefined });
+    if (provider === 'copilot') set({ fetchedModels: [], fetchedModelsKey: '' });
     toast('저장된 인증 정보를 삭제했습니다.');
   } catch (error) {
     toast(errorMessage(error), 'error');
