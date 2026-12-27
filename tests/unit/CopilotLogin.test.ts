@@ -40,7 +40,7 @@ async function setup(steps: unknown[], web = false, memory = true) {
     cancel: vi.fn(async () => {}),
   };
   const stop = vi.fn(async () => []);
-  const create = vi.fn(async (_key: string | undefined, directory: string) => {
+  const create = vi.fn(async (_auth: unknown, directory: string) => {
     if (web) dirs.push(directory);
     return {
       start: async () => {},
@@ -55,8 +55,12 @@ async function setup(steps: unknown[], web = false, memory = true) {
 }
 
 it('uses SDK device flow, sends only the user code and binds the result to the initiating tab', async () => {
-  const { auth, dir, vault, start, login, poll, stop } = await setup([code, complete]);
+  const { auth, dir, vault, start, login, poll, stop, create } = await setup([code, complete]);
   const result = await start();
+  expect(create).toHaveBeenCalledWith(
+    { directory: create.mock.calls[0][1], temporary: false },
+    expect.any(String),
+  );
   expect(result).toEqual({ kind: 'waiting', code: code.userCode, expiresAt: expect.any(Number) });
   expect(auth.begin).toHaveBeenCalledWith({ kind: 'gitHub', method: 'device-code' });
   await expect(login.handle('poll', 'id', { ...owner, tab: 'other' })).rejects.toThrow();
@@ -71,12 +75,20 @@ it('uses SDK device flow, sends only the user code and binds the result to the i
   expect(savedCopilotAccount(await reopened.readProviderKey('copilot'))?.accountId).toBe(
     'account-id',
   );
+  expect(await new AiKeyVault(dir, cipher, () => '').readProviderKey('copilot')).toBeUndefined();
   await expect(reopened.setProviderKey('copilot', 'github_pat_test')).rejects.toThrow('해제');
 });
 
 it('accepts temporary Docker storage only after consent and does not persist it across restarts', async () => {
-  const { auth, dir, login, start, poll, vault } = await setup([code, consent, complete], true);
+  const { auth, dir, login, start, poll, vault, create } = await setup(
+    [code, consent, complete],
+    true,
+  );
   await start();
+  expect(create).toHaveBeenCalledWith(
+    { directory: create.mock.calls[0][1], temporary: true },
+    expect.any(String),
+  );
   await vi.waitFor(async () => expect(await poll()).toEqual({ kind: 'consent' }));
   expect(auth.advance).toHaveBeenCalledTimes(2);
   await login.handle('allow-temporary', 'id', owner);
@@ -89,7 +101,9 @@ it('accepts temporary Docker storage only after consent and does not persist it 
 it.each([false, true])('refuses plaintext on disk, web=%s', async (web) => {
   const { start, poll, auth, vault } = await setup([code, consent], web, false);
   await start();
-  await vi.waitFor(async () => expect(poll()).rejects.toThrow());
+  await vi.waitFor(async () =>
+    expect(poll()).rejects.toThrow(web ? 'Docker' : 'Windows 자격 증명 관리자'),
+  );
   expect(auth.advance).toHaveBeenCalledTimes(2);
   expect(await vault.readProviderKey('copilot')).toBeUndefined();
 });

@@ -26,7 +26,12 @@ export function savedCopilotAccount(key?: string): CopilotAccount | undefined {
   return JSON.parse(key) as CopilotAccount;
 }
 
-export async function createCopilotClient(token: string | undefined, dir: string, home = dir) {
+export async function createCopilotClient(
+  auth: string | Pick<CopilotAccount, 'directory' | 'temporary'>,
+  dir: string,
+) {
+  const home = typeof auth === 'string' ? dir : auth.directory;
+  const windowsOAuth = typeof auth !== 'string' && !auth.temporary && process.platform === 'win32';
   const { CopilotClient, RuntimeConnection } = await import('@microsoft/copilot-sdk');
   const platform = 'win32-' + process.arch;
   const exe =
@@ -68,17 +73,18 @@ export async function createCopilotClient(token: string | undefined, dir: string
     ...(process.platform === 'win32' && exe && existsSync(exe) ? { path: exe } : {}),
   });
   return new CopilotClient({
-    mode: 'empty',
+    // SDK empty mode disables the Windows credential manager even during device login.
+    mode: windowsOAuth ? 'coding-agent' : 'empty',
     runtime,
-    github: token ? { token, useLoggedInUser: false } : { useLoggedInUser: true },
+    github:
+      typeof auth === 'string'
+        ? { token: auth, useLoggedInUser: false }
+        : { useLoggedInUser: true },
   });
 }
 
 async function createClient(key: string, dir: string): Promise<Client> {
-  const account = savedCopilotAccount(key);
-  return account
-    ? createCopilotClient(undefined, dir, account.directory)
-    : createCopilotClient(key, dir);
+  return createCopilotClient(savedCopilotAccount(key) ?? key, dir);
 }
 
 const noAccess =
@@ -190,7 +196,17 @@ export async function callCopilot(req: Request, create = createClient): Promise<
       const config: CreateSessionOptions = {
         model,
         clientName: 'NAI RICE',
+        // Keep the same session restrictions when Windows OAuth needs coding-agent mode.
         enableConfigDiscovery: false,
+        github: { telemetryEnabled: false },
+        mcp: { oauthTokenStorage: 'in-memory' },
+        instructions: { onDemandDiscovery: false, skipCustomInstructions: true },
+        hooks: { enableRepositoryHooks: false },
+        git: { enableHostGitOperations: false, coauthorEnabled: false },
+        skills: { enabled: false, includedBuiltinSkills: [] },
+        agents: { localDiscoveryOnly: true, includedBuiltinAgents: [] },
+        experiments: { enableExperimentalMode: false },
+        extensions: { enabled: false },
         systemMessage: {
           mode: 'replace',
           content:
@@ -204,9 +220,13 @@ export async function callCopilot(req: Request, create = createClient): Promise<
           infiniteSessions: { enabled: false },
           enableCrossSessionStore: false,
           skipEmbeddingRetrieval: true,
+          embeddingCacheStorage: 'in-memory',
+          memory: { enabled: false },
         },
         tools: {
           availableTools: tools.map((t) => t.name),
+          excludedTools: ['builtin:*', 'mcp:*'],
+          manageScheduleEnabled: false,
           definitions: tools.map((tool) => ({
             name: tool.name,
             description: tool.description,

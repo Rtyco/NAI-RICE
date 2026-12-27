@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { CopilotClient, CreateSessionOptions } from '@microsoft/copilot-sdk';
-import { callCopilot } from '../../electron/services/ai/CopilotProvider';
+import { callCopilot, createCopilotClient } from '../../electron/services/ai/CopilotProvider';
 import { DEFAULT_AGENT_SETTINGS } from '../../src/core/ai/types';
 import { validateAgentEndpointUrl } from '../../src/core/ai/agentSecurity';
 
@@ -66,7 +66,14 @@ it('uses only declared tools and defers execution to the host', async () => {
   );
   expect(config?.tools?.availableTools).toEqual(['read_example']);
   expect(config?.tools?.definitions?.[0].isTerminal).toBe(true);
-  expect(config?.enableConfigDiscovery).toBe(false);
+  expect(config).toMatchObject({
+    enableConfigDiscovery: false,
+    hooks: { enableRepositoryHooks: false },
+    git: { enableHostGitOperations: false },
+    tools: { excludedTools: ['builtin:*', 'mcp:*'], manageScheduleEnabled: false },
+    skills: { enabled: false },
+    state: { enableCrossSessionStore: false, memory: { enabled: false } },
+  });
   expect(res.toolCalls).toMatchObject([{ name: 'read_example', args: { id: 1 } }]);
   expect(res.usage.outputTokens).toBe(3);
   expect(text).toHaveBeenCalledWith('ok');
@@ -85,4 +92,32 @@ it('ignores custom base URLs and rejects unconfigured or stopped requests before
     callCopilot({ ...makeRequest(), signal: AbortSignal.abort() }, create),
   ).rejects.toThrow();
   expect(create).not.toHaveBeenCalled();
+});
+
+vi.mock('@microsoft/copilot-sdk', () => ({
+  CopilotClient: class {
+    constructor(readonly options: unknown) {}
+  },
+  RuntimeConnection: { forSpawnedStdio: (options: unknown) => options },
+}));
+
+it('enables OS credential storage only for Windows desktop OAuth', async () => {
+  const directory = 'profile';
+  for (const temporary of [false, true]) {
+    const client = await createCopilotClient({ directory, temporary }, 'work');
+    expect(client).toMatchObject({
+      options: {
+        mode: !temporary && process.platform === 'win32' ? 'coding-agent' : 'empty',
+        github: { useLoggedInUser: true },
+        runtime: { baseDirectory: directory, workingDirectory: 'work' },
+      },
+    });
+  }
+  expect(await createCopilotClient('github_pat_example', 'work')).toMatchObject({
+    options: {
+      mode: 'empty',
+      github: { useLoggedInUser: false, token: 'github_pat_example' },
+      runtime: { baseDirectory: 'work', workingDirectory: 'work' },
+    },
+  });
 });

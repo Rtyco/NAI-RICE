@@ -90,7 +90,7 @@ export class CopilotLogin {
       if (await this.vault.readProviderKey('copilot'))
         throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
       dir = await mkdtemp(this.vault.copilotPrefix);
-      client = await this.create(undefined, dir);
+      client = await this.create({ directory: dir, temporary: this.vault.web }, dir);
       await client.start();
       const auth = client.rpc.account.authenticate;
       const flow = await auth.begin({ kind: 'gitHub', method: 'device-code' });
@@ -145,8 +145,12 @@ export class CopilotLogin {
   private async receive(p: Pending, step: Step, consent: boolean) {
     if (this.pending !== p) return;
     if (step.kind === 'plaintext-consent-required') {
-      if (!this.vault.web || consent || !(await this.isMemoryOnly(p.dir)))
-        p.error = '보안 저장소를 사용할 수 없습니다. 개인 토큰으로 연결하십시오.';
+      if (!this.vault.web)
+        p.error =
+          'Windows 자격 증명 관리자에 GitHub 로그인 정보를 저장하지 못했습니다. 자격 증명 관리자 설정을 확인하거나 개인 토큰으로 연결하십시오.';
+      else if (consent || !(await this.isMemoryOnly(p.dir)))
+        p.error =
+          'GitHub 로그인 정보를 임시 저장하지 못했습니다. Docker의 /tmp 메모리 설정을 확인하거나 개인 토큰으로 연결하십시오.';
       else p.state = { kind: 'consent' };
     } else if (
       step.kind === 'completed' &&
@@ -184,7 +188,7 @@ export async function removeCopilotAccount(account: CopilotAccount, prefix: stri
     !path.basename(account.directory).startsWith(path.basename(prefix))
   )
     throw new Error('Copilot 저장 위치를 확인하십시오.');
-  const client = await createCopilotClient(undefined, account.directory);
+  const client = await createCopilotClient(account, account.directory);
   try {
     await client.start();
     const accounts = await client.rpc.account.list();

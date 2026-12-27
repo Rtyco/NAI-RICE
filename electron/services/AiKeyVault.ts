@@ -124,6 +124,7 @@ export class AiKeyVault {
     if (!encoded) return undefined;
     try {
       const value = this.cipher.decryptString(Buffer.from(encoded, 'base64'));
+      if (provider === 'copilot' && this.web && value.startsWith('{')) return undefined;
       if (provider !== 'openai-compat' || !this.compatibleEndpoint) return value;
       const binding = JSON.parse(value) as { endpoint: string; key: string };
       return binding.endpoint === this.compatibleEndpoint() ? binding.key : undefined;
