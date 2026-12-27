@@ -1,4 +1,4 @@
-import type { TokenCipher } from './TokenVault';
+import { withVaultLock, type TokenCipher } from './TokenVault';
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -117,12 +117,18 @@ export class AiKeyVault {
   }
 
   async ensureMcpToken(): Promise<string> {
-    const existing = await this.readMcpToken();
-    if (existing) return existing;
-    return this.regenerateMcpToken();
+    return withVaultLock(this.filePath, async () => {
+      const existing = await this.readMcpToken();
+      if (existing) return existing;
+      return this.replaceMcpToken();
+    });
   }
 
-  async regenerateMcpToken(): Promise<string> {
+  regenerateMcpToken() {
+    return withVaultLock(this.filePath, () => this.replaceMcpToken());
+  }
+
+  private async replaceMcpToken() {
     this.requireCipher('MCP 토큰');
     const token = randomBytes(32).toString('hex');
     const file = await this.load();
@@ -179,7 +185,9 @@ export class AiKeyVault {
   }
 
   bindCompatibleKey(baseUrl: string) {
-    return this.changeCompatibleKey(compatibleAddress(baseUrl), undefined, true);
+    return withVaultLock(this.filePath, () =>
+      this.changeCompatibleKey(compatibleAddress(baseUrl), undefined, true),
+    );
   }
 
   private vertexKey(file: AiVaultFile, mode: VertexAuthMode) {
@@ -231,31 +239,36 @@ export class AiKeyVault {
   }
 
   async saveCopilotAccount(account: CopilotAccount) {
-    if (await this.readProviderKey('copilot'))
-      throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
-    if (this.web) {
-      this.temporaryCopilot = JSON.stringify(account);
-      return;
-    }
-    await this.storeKey('copilot', JSON.stringify(account));
+    return withVaultLock(this.filePath, async () => {
+      if (await this.readProviderKey('copilot'))
+        throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
+      if (this.web) {
+        this.temporaryCopilot = JSON.stringify(account);
+        return;
+      }
+      await this.storeKey('copilot', JSON.stringify(account));
+    });
   }
 
   async setProviderKey(provider: AgentProviderKind, rawKey: string): Promise<AgentKeyStatus> {
     const trimmed = rawKey.trim();
     if (!trimmed) return this.clearProviderKey(provider);
-    if (provider === 'copilot' && !trimmed.startsWith('github_pat_'))
-      throw new Error('Copilot Requests 권한을 가진 GitHub 개인용 세분화 토큰을 입력하십시오.');
-    if (provider === 'copilot' && savedCopilotAccount(await this.readProviderKey(provider)))
-      throw new Error('GitHub 연결을 먼저 해제하십시오.');
-    return this.storeKey(provider, trimmed);
+    const agent = this.settings?.();
+    return withVaultLock(this.filePath, async () => {
+      if (provider === 'copilot' && !trimmed.startsWith('github_pat_'))
+        throw new Error('Copilot Requests 권한을 가진 GitHub 개인용 세분화 토큰을 입력하십시오.');
+      if (provider === 'copilot' && savedCopilotAccount(await this.readProviderKey(provider)))
+        throw new Error('GitHub 연결을 먼저 해제하십시오.');
+      return this.storeKey(provider, trimmed, agent);
+    });
   }
 
-  private async storeKey(provider: AgentProviderKind, trimmed: string) {
+  private async storeKey(provider: AgentProviderKind, trimmed: string, agent?: AgentSettings) {
     this.requireCipher('API 키');
     if (provider === 'openai-compat')
-      return this.changeCompatibleKey(compatibleAddress(this.settings?.().baseUrl ?? ''), trimmed);
+      return this.changeCompatibleKey(compatibleAddress(agent?.baseUrl ?? ''), trimmed);
     if (provider === 'vertex')
-      return this.changeVertexKey(this.settings?.().vertexAuthMode ?? 'service-account', trimmed);
+      return this.changeVertexKey(agent?.vertexAuthMode ?? 'service-account', trimmed);
     const file = await this.load();
     file.providerKeys = {
       ...(file.providerKeys ?? {}),
@@ -266,23 +279,26 @@ export class AiKeyVault {
   }
 
   async clearProviderKey(provider: AgentProviderKind): Promise<AgentKeyStatus> {
-    if (provider === 'vertex')
-      return this.changeVertexKey(this.settings?.().vertexAuthMode ?? 'service-account');
-    if (provider === 'openai-compat')
-      return this.changeCompatibleKey(compatibleAddress(this.settings?.().baseUrl ?? ''));
-    const file = await this.load();
-    if (provider === 'copilot') {
-      const account = savedCopilotAccount(await this.readProviderKey(provider));
-      if (account) await removeCopilotAccount(account, this.copilotPrefix);
-      this.temporaryCopilot = undefined;
-    }
-    if (file.providerKeys && provider in file.providerKeys) {
-      const next = { ...file.providerKeys };
-      delete next[provider];
-      file.providerKeys = Object.keys(next).length ? next : undefined;
-      await this.write(file);
-    }
-    return this.getProviderKeyStatus();
+    const agent = this.settings?.();
+    return withVaultLock(this.filePath, async () => {
+      if (provider === 'vertex')
+        return this.changeVertexKey(agent?.vertexAuthMode ?? 'service-account');
+      if (provider === 'openai-compat')
+        return this.changeCompatibleKey(compatibleAddress(agent?.baseUrl ?? ''));
+      const file = await this.load();
+      if (provider === 'copilot') {
+        const account = savedCopilotAccount(await this.readProviderKey(provider));
+        if (account) await removeCopilotAccount(account, this.copilotPrefix);
+        this.temporaryCopilot = undefined;
+      }
+      if (file.providerKeys && provider in file.providerKeys) {
+        const next = { ...file.providerKeys };
+        delete next[provider];
+        file.providerKeys = Object.keys(next).length ? next : undefined;
+        await this.write(file);
+      }
+      return this.getProviderKeyStatus();
+    });
   }
 
   async getProviderKeyStatus(): Promise<AgentKeyStatus> {

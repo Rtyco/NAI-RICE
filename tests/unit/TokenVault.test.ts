@@ -53,3 +53,11 @@ describe('TokenVault', () => {
     expect(await vault.read()).toBe('one');
   });
 });
+it('keeps both accounts when two windows save at once', async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), 'vault-'));
+  const a = new TokenVault(root, cipher);
+  const b = new TokenVault(root, cipher);
+  const [one, two] = await Promise.all([a.add('One', 'a'), b.add('Two', 'b')]);
+  expect(await b.read(one)).toBe('a');
+  expect(await a.read(two)).toBe('b');
+});

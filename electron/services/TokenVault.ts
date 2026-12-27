@@ -3,6 +3,25 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { atomicWrite } from './fsUtils';
 
+const pending = new Map<string, Promise<void>>();
+
+// Atomic rename protects a single write, but two edits can still read the same old file.
+export async function withVaultLock<T>(file: string, edit: () => Promise<T>): Promise<T> {
+  const previous = pending.get(file) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  pending.set(file, current);
+  await previous;
+  try {
+    return await edit();
+  } finally {
+    if (pending.get(file) === current) pending.delete(file);
+    release();
+  }
+}
+
 export type TokenVaultStatus = {
   stored: boolean;
   secureStorageAvailable: boolean;
@@ -51,10 +70,12 @@ export class TokenVault {
   }
 
   async getStatus(): Promise<TokenVaultStatus> {
-    return {
-      stored: (await this.load()).accounts.length > 0,
-      secureStorageAvailable: this.cipher.isEncryptionAvailable(),
-    };
+    return withVaultLock(this.filePath, async () => {
+      return {
+        stored: (await this.load()).accounts.length > 0,
+        secureStorageAvailable: this.cipher.isEncryptionAvailable(),
+      };
+    });
   }
 
   private async load(): Promise<VaultFile> {
@@ -83,56 +104,68 @@ export class TokenVault {
   }
 
   async accounts(): Promise<StoredAccounts> {
-    const { activeId, accounts } = await this.load();
-    return { activeId, accounts: accounts.map(({ id, name }) => ({ id, name })) };
+    return withVaultLock(this.filePath, async () => {
+      const { activeId, accounts } = await this.load();
+      return { activeId, accounts: accounts.map(({ id, name }) => ({ id, name })) };
+    });
   }
 
   async read(id?: string): Promise<string> {
-    if (!this.cipher.isEncryptionAvailable())
-      throw new Error('운영체제 보안 저장소를 사용할 수 없습니다.');
-    const file = await this.load();
-    const account = file.accounts.find((item) => item.id === (id ?? file.activeId));
-    if (!account) throw new Error('저장된 NovelAI 토큰이 없습니다.');
-    return this.cipher.decryptString(Buffer.from(account.token, 'base64'));
+    return withVaultLock(this.filePath, async () => {
+      if (!this.cipher.isEncryptionAvailable())
+        throw new Error('운영체제 보안 저장소를 사용할 수 없습니다.');
+      const file = await this.load();
+      const account = file.accounts.find((item) => item.id === (id ?? file.activeId));
+      if (!account) throw new Error('저장된 NovelAI 토큰이 없습니다.');
+      return this.cipher.decryptString(Buffer.from(account.token, 'base64'));
+    });
   }
 
   /** 첫 계정이면 사용 중으로 둔다. */
   async add(name: string, token: string): Promise<string> {
-    const normalized = token.trim();
-    if (!normalized) throw new Error('NovelAI 토큰을 입력하십시오.');
-    this.requireCipher();
-    const file = await this.load();
-    const id = randomUUID();
-    file.accounts.push({
-      id,
-      name: name.trim() || `계정 ${file.accounts.length + 1}`,
-      token: this.cipher.encryptString(normalized).toString('base64'),
+    return withVaultLock(this.filePath, async () => {
+      const normalized = token.trim();
+      if (!normalized) throw new Error('NovelAI 토큰을 입력하십시오.');
+      this.requireCipher();
+      const file = await this.load();
+      const id = randomUUID();
+      file.accounts.push({
+        id,
+        name: name.trim() || `계정 ${file.accounts.length + 1}`,
+        token: this.cipher.encryptString(normalized).toString('base64'),
+      });
+      file.activeId ??= id;
+      await this.write(file);
+      return id;
     });
-    file.activeId ??= id;
-    await this.write(file);
-    return id;
   }
 
   async rename(id: string, name: string): Promise<void> {
-    const file = await this.load();
-    const account = file.accounts.find((item) => item.id === id);
-    if (!account || !name.trim()) return;
-    account.name = name.trim();
-    await this.write(file);
+    return withVaultLock(this.filePath, async () => {
+      const file = await this.load();
+      const account = file.accounts.find((item) => item.id === id);
+      if (!account || !name.trim()) return;
+      account.name = name.trim();
+      await this.write(file);
+    });
   }
 
   async setActive(id: string): Promise<void> {
-    const file = await this.load();
-    if (!file.accounts.some((item) => item.id === id)) return;
-    file.activeId = id;
-    await this.write(file);
+    return withVaultLock(this.filePath, async () => {
+      const file = await this.load();
+      if (!file.accounts.some((item) => item.id === id)) return;
+      file.activeId = id;
+      await this.write(file);
+    });
   }
 
   /** 사용 중인 계정을 지우면 목록의 첫 계정을 쓴다. */
   async remove(id: string): Promise<void> {
-    const file = await this.load();
-    file.accounts = file.accounts.filter((item) => item.id !== id);
-    if (file.activeId === id) file.activeId = file.accounts[0]?.id;
-    await this.write(file);
+    return withVaultLock(this.filePath, async () => {
+      const file = await this.load();
+      file.accounts = file.accounts.filter((item) => item.id !== id);
+      if (file.activeId === id) file.activeId = file.accounts[0]?.id;
+      await this.write(file);
+    });
   }
 }

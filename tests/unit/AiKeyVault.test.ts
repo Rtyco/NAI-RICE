@@ -109,3 +109,31 @@ it.each([true, false])(
     expect(await vault.readProviderKey('vertex')).toBeUndefined();
   },
 );
+
+it('serializes read-modify-write across services and keeps the caller’s address', async () => {
+  let agent = settings(first);
+  const a = new AiKeyVault(dir, cipher, () => agent);
+  const b = new AiKeyVault(dir, cipher, () => agent);
+  const original = a.setProviderKey('openai-compat', 'first');
+  agent = settings(second);
+  const [, token, again] = await Promise.all([
+    original,
+    b.ensureMcpToken(),
+    a.ensureMcpToken(),
+    a.setProviderKey('openai-compat', 'second'),
+    b.setProviderKey('gemini', 'g'),
+    a.setProviderKey('anthropic', 'a'),
+  ]);
+  expect(token).toBe(again);
+  expect(await b.readMcpToken()).toBe(token);
+  expect(await a.readProviderKey('openai-compat', settings(first))).toBe('first');
+  expect(await b.readProviderKey('openai-compat')).toBe('second');
+  expect(await a.readProviderKey('gemini')).toBe('g');
+  expect(await b.readProviderKey('anthropic')).toBe('a');
+  const rejected = a.setProviderKey('copilot', 'invalid');
+  const cleared = b.clearProviderKey('gemini');
+  await expect(rejected).rejects.toThrow();
+  await cleared;
+  expect(await a.readProviderKey('gemini')).toBeUndefined();
+  expect(await b.readProviderKey('anthropic')).toBe('a');
+});
