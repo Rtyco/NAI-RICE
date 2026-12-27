@@ -24,52 +24,34 @@ export type AgentSettings = {
   /** OpenAI 호환 엔드포인트 (로컬 주소 외에는 https://만 허용) */
   baseUrl: string;
   model: string;
-  /** Vertex AI 인증 방식 (서비스 계정 JSON 또는 Express API 키) */
   vertexAuthMode: VertexAuthMode;
-  /** Google Cloud 프로젝트 ID (서비스 계정 JSON 불러오기 시 자동 입력) */
   vertexProject: string;
-  /** Vertex AI 리전 (기본 global) */
   vertexLocation: string;
-  /** 비어 있으면 앱 기본 지침(DEFAULT_AGENT_SYSTEM_PROMPT)을 사용한다. */
+  /** 빈 문자열이면 기본 지침을 사용한다. */
   systemPrompt: string;
-  /** 기본 지침 뒤에 추가로 붙는 사용자 커스텀 지침 */
   customInstructions: string;
-  /** 캐릭터 프롬프트 작성 시 자연어 사용 강도 */
   characterPromptStyle: AgentPromptStyle;
-  /** 씬 프롬프트 작성 시 자연어 사용 강도 */
   scenePromptStyle: AgentPromptStyle;
-  /** 읽기 전용 도구 자동 승인 */
   autoApproveRead: boolean;
-  /** 라이브러리 쓰기 도구 자동 승인 */
   autoApproveWrite: boolean;
-  /** 생성 큐 등록 도구 자동 승인 */
   autoApproveGenerate: boolean;
-  /** 내보내기 도구 자동 승인 */
   autoApproveExport: boolean;
-  /** 켜면 넓은 요청 시 단계 선택 계획 카드를 먼저 띄운다 */
   planMode: boolean;
-  /** 라이브러리 쓰기 도구 허용 (외부 MCP와 별도 제어) */
   allowWrite: boolean;
-  /** 생성 큐 등록 도구 허용 (외부 MCP와 별도 제어) */
   allowGenerate: boolean;
-  /** 내보내기 도구 허용 (외부 MCP와 별도 제어) */
   allowExport: boolean;
-  /** 이미지 썸네일(Vision) 외부 전송 허용 (기본 꺼짐) */
   allowImageTransfer: boolean;
   /** 요청당 모델 응답 횟수 (1~500) */
   maxSteps: number;
   unlimitedSteps: boolean;
-  /** 요청당 입력·출력 합계, 0이면 꺼짐 */
+  /** 요청당 입력·출력 토큰 합계, 0이면 꺼짐 */
   maxRunTokens: number;
   /** 요청당 비용 (USD), 0이면 꺼짐 */
   maxRunCostUsd: number;
-  /** 현재 보고 있는 작업·씬 컨텍스트 자동 첨부 */
   includeContext: boolean;
   /** 사용자 지정 최대 컨텍스트 토큰 상한 (0이면 모델 기본 한도 사용) */
   maxContextTokens: number;
-  /** 프롬프트 캐싱 활성화 (Anthropic cache_control 포함) */
   enablePromptCaching: boolean;
-  /** 컨텍스트 임계치 도달 시 전송 전 자동 대화 압축 */
   autoCompact: boolean;
   /** 자동 압축/권장 임계 비율 (50~95%) */
   autoCompactPercent: number;
@@ -431,7 +413,6 @@ export type AgentContextRefItem = {
   label: string;
   detail?: string;
   approxTokens?: number;
-  /** 다음 요청에 포함될 대기 첨부 여부 */
   pending?: boolean;
 };
 
@@ -462,7 +443,6 @@ export type AgentMessage = {
   compacted?: boolean;
   canContinue?: boolean;
   steps?: AgentToolStep[];
-  /** 에이전트 실행으로 생성·수정·조회한 앱 항목 바로 가기 링크 */
   links?: AgentTargetLink[];
   usage?: AgentTokenUsage;
   error?: string;
@@ -550,9 +530,7 @@ export type ToolExecutionPolicy = {
   allowExport: boolean;
   allowImageTransfer: boolean;
   allowRisuCardRead: boolean;
-  /** 개별 차단된 도구 이름 목록 (MCP 채널 전용) */
   disabledTools?: string[];
-  /** 프롬프트 저장 시 내장 Danbooru 태그 사전 검증 강도 */
   tagValidation?: TagValidationMode;
   freeOnly: boolean;
   pauseOnEnqueue: boolean;
@@ -563,27 +541,19 @@ export type McpClientKind =
   'antigravity' | 'gemini-cli' | 'claude-code' | 'cursor' | 'codex' | 'claude-desktop';
 
 export type McpSettings = {
-  /** 앱을 열 때 로컬 MCP 서버를 자동으로 켠다. */
   enabled: boolean;
   /** 1024~65535 */
   port: number;
   /** Opus 무료 범위(1024×1024 이하, 28 steps 이하, 유료 참고 없음)만 허용한다. */
   freeOnly: boolean;
-  /** MCP가 생성 큐에 넣기 전에 큐를 일시 중지해 두고 사용자가 확인 후 재개한다. */
   pauseOnEnqueue: boolean;
   /** 요청 한 번에 등록할 수 있는 최대 장수(1~200). */
   maxBatchCount: number;
-  /** 끄면 읽기 도구만 허용한다. */
   allowWrite: boolean;
-  /** 끄면 생성 큐 등록 도구를 막는다. */
   allowGenerate: boolean;
-  /** 켜야 외부 MCP 클라이언트가 Risu 카드 탭에 열려 있는 카드를 읽고 수정할 수 있다(기본 꺼짐). */
   allowRisuCardRead: boolean;
-  /** 개별 차단된 MCP 도구 이름 목록 */
   disabledTools: string[];
-  /** 프롬프트 저장 시 내장 Danbooru 태그 사전 검증 강도 (MCP·내장 에이전트 공통) */
   tagValidation: TagValidationMode;
-  /** 켜면 MCP 모드 진입·서버 시작 시 학습·계정 제한 경고 창을 건너뛴다. */
   hideRiskWarning: boolean;
 };
 

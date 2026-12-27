@@ -313,9 +313,6 @@ export async function compactAgent(focus?: string): Promise<boolean> {
   }
 }
 
-/**
- * 입력이 슬래시 명령어(`/compact`, `/clear`, `/context`, `/style`, `/model`, `/help`)면 처리하고 true를 반환한다.
- */
 export async function runAgentSlashCommand(
   rawInput: string,
   contextLabel: string,

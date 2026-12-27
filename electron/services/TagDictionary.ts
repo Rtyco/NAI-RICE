@@ -5,9 +5,7 @@ import { extractCsvFromViteAsset, TagDictionary } from '../../src/core/prompts/T
 const IDLE_UNLOAD_MS = 10 * 60 * 1000;
 
 export type TagDictionaryServiceOptions = {
-  /** 개발용 CSV(`src/renderer/data/danbooru-tags.csv`)나 빌드 산출물(`assets/danbooru-tags-*.js`)을 찾을 기준 폴더들 */
   searchDirs?: string[];
-  /** 테스트에서 CSV 문자열을 바로 주입할 때 사용 */
   csvText?: string;
   /** 미사용 해제 시간(ms, 0이면 해제하지 않음) */
   idleUnloadMs?: number;
@@ -34,7 +32,7 @@ async function loadCsvFromDirs(searchDirs: readonly string[]): Promise<string> {
     try {
       return await fs.readFile(directCsv, 'utf8');
     } catch {
-      // 다음 후보를 찾는다.
+      // 배포본에는 원본 CSV가 없어 렌더러의 Vite 번들을 함께 쓴다.
     }
 
     const assetDirs = [path.join(dir, 'assets'), path.join(dir, 'dist-renderer', 'assets')];
@@ -51,7 +49,6 @@ async function loadCsvFromDirs(searchDirs: readonly string[]): Promise<string> {
   );
 }
 
-/** 메인 프로세스와 웹 서버가 번들 사전을 중복 패키징 없이 지연 로드하고 유휴 시 메모리를 비운다. */
 export class TagDictionaryService {
   private readonly searchDirs: string[];
   private readonly inlineCsv?: string;
