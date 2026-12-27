@@ -1,3 +1,4 @@
+import { agentSettingsSchema, risuSheetDraftSchema } from '../../src/core/validation/schemas';
 import { generateKeyPairSync } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -16,6 +17,7 @@ import {
 import {
   formatContextReport,
   formatSlashHelp,
+  formatStyleSummary,
   matchSlashCommands,
   parseAgentSlashCommand,
 } from '../../src/core/ai/agentCommands';
@@ -498,6 +500,41 @@ describe('AiAgentService Cline loop & permission isolation', () => {
     expect(listed.ok).toBe(true);
     expect(listed.models.map((m) => m.id)).toEqual(['qwen3.8:27b', 'gemma4:12b']);
   });
+
+  it('defaults to Korean prose, English list labels and English image prompts for old settings', () => {
+    const agent = agentSettingsSchema.parse({ model: 'existing', risuCardLanguage: 'invalid' });
+    expect(agent).toMatchObject({ sheetLanguage: 'ko', risuCardLanguage: 'ko', model: 'existing' });
+    const prompt = buildAgentSystemPrompt(agent);
+    expect(prompt).toContain('emotions[].name');
+    expect(prompt).toContain('짧은 영어');
+    expect(prompt).toContain('기존 항목 이름');
+    expect(prompt).toContain('프롬프트는 영어로');
+    expect(prompt).toContain('연출 지침은 한국어로');
+    expect(prompt).toContain('로어북 본문은 한국어로');
+  });
+
+  it.each([
+    ['ko', 'en', '한국어', '영어'],
+    ['ja', 'zh-Hans', '일본어', '중국어 간체'],
+    ['zh-Hant', 'ko', '중국어 번체', '한국어'],
+  ])(
+    'keeps sheet %s independent of card %s with a custom base prompt',
+    (sheetLanguage, risuCardLanguage, sheet, card) => {
+      const agent = agentSettingsSchema.parse({
+        sheetLanguage,
+        risuCardLanguage,
+        systemPrompt: 'Custom base',
+      });
+      const prompt = buildAgentSystemPrompt(agent);
+      expect(prompt).toContain('Custom base');
+      expect(prompt).toContain('연출 지침은 ' + sheet + '로');
+      expect(prompt).toContain('로어북 본문은 ' + card + '로');
+      expect(prompt).toContain('risuDraft.description');
+      expect(formatStyleSummary(agent)).toContain(
+        '캐릭터 시트 [' + sheet + '] · Risu 카드 [' + card + ']',
+      );
+    },
+  );
 
   it('builds dynamic system prompt with custom instructions, separate char/scene NL styles, and immutable security rules', () => {
     const defaultPrompt = buildAgentSystemPrompt({
@@ -1209,6 +1246,8 @@ describe('AiAgentService Cline loop & permission isolation', () => {
           ...DEFAULT_AGENT_SETTINGS,
           provider: 'gemini',
           model: 'gemini-3.8-flash',
+          sheetLanguage: 'ja',
+          risuCardLanguage: 'en',
           customInstructions: '항상 수채화 느낌을 우선 고려하십시오.',
           autoApproveRead: true,
         },
@@ -1245,6 +1284,8 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       (sentBodies[0].systemInstruction as { parts: Array<{ text: string }> }).parts[0].text,
     );
     expect(firstSysText).toContain(DEFAULT_AGENT_SYSTEM_PROMPT);
+    expect(firstSysText).toContain('연출 지침은 일본어로');
+    expect(firstSysText).toContain('로어북 본문은 영어로');
     expect(firstSysText).toContain('사용자 커스텀 지침');
     expect(firstSysText).toContain('항상 수채화 느낌을 우선 고려하십시오.');
     expect(finalState.messages.some((m) => m.text.includes('내부 생각입니다'))).toBe(false);
@@ -1830,5 +1871,29 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       currentLib.folderBriefs?.['아카데미'],
     );
     expect(syncedBrief?.risuDraft?.loreEntries?.some((e) => e.name === '마력 등급')).toBe(true);
+
+    const description = 'Student council president.';
+    const series = 'The academy.';
+    await tools.callTool('upsert_character', {
+      id: charId,
+      name: '유나',
+      profile: { risuDraft: { description, firstMessage: 'Welcome.' } },
+    });
+    await tools.callTool('upsert_folder_brief', {
+      folder: '아카데미',
+      risuDraft: { description: series },
+    });
+    const profile = currentLib.characters.find((c) => c.id === charId)?.profile;
+    expect(profile?.summary).toBe('학생회장');
+    expect(risuSheetDraftSchema.parse(profile?.risuDraft)?.description).toBe(description);
+    await tools.callTool('build_risu_card_from_sheet', { characterId: charId });
+    const card = risu.getSummary()!;
+    expect(card.fields.description).toBe(description);
+    expect(card.fields.firstMessage).toBe('Welcome.');
+    expect(mergeRisuCardIntoProfile(card, profile)?.risuDraft?.description).toBe(description);
+    await tools.callTool('build_risu_card_from_sheet', { folder: '아카데미' });
+    const group = risu.getSummary()!;
+    expect(group.fields.description).toBe(series);
+    expect(group.loreEntries.find((entry) => entry.name === '유나')?.content).toBe(description);
   });
 });

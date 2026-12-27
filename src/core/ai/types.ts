@@ -3,6 +3,9 @@ export type AgentProviderKind = 'openai-compat' | 'gemini' | 'vertex' | 'anthrop
 
 export type VertexAuthMode = 'service-account' | 'api-key';
 
+export const WRITING_LANGUAGES = ['ko', 'en', 'ja', 'zh-Hans', 'zh-Hant'] as const;
+export type WritingLanguage = (typeof WRITING_LANGUAGES)[number];
+
 export type AgentPromptStyle = 'tags-only' | 'tags-first' | 'balanced' | 'natural-heavy';
 
 export type TagValidationMode = 'off' | 'warn' | 'strict';
@@ -32,6 +35,8 @@ export type AgentSettings = {
   /** 빈 문자열이면 기본 지침을 사용한다. */
   systemPrompt: string;
   customInstructions: string;
+  sheetLanguage: WritingLanguage;
+  risuCardLanguage: WritingLanguage;
   characterPromptStyle: AgentPromptStyle;
   scenePromptStyle: AgentPromptStyle;
   autoApproveRead: boolean;
@@ -72,6 +77,8 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   vertexLocation: 'global',
   systemPrompt: '',
   customInstructions: '',
+  sheetLanguage: 'ko',
+  risuCardLanguage: 'ko',
   characterPromptStyle: 'tags-first',
   scenePromptStyle: 'tags-first',
   autoApproveRead: true,

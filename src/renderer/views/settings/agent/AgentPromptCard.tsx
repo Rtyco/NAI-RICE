@@ -3,6 +3,7 @@ import {
   AGENT_PROMPT_STYLE_OPTIONS,
   DEFAULT_AGENT_SYSTEM_PROMPT,
   TAG_VALIDATION_OPTIONS,
+  WRITING_LANGUAGE_OPTIONS,
 } from '../../../../core/ai/agentPrompt';
 import type { AgentPromptStyle, AgentSettings, TagValidationMode } from '../../../../core/ai/types';
 import { Icon } from '../../../components/Icon';
@@ -61,6 +62,21 @@ export function AgentPromptCard({
             label: item.label,
           }))}
           onChange={(scenePromptStyle) => onPatch({ scenePromptStyle })}
+        />
+      </div>
+
+      <div className="two-column-fields">
+        <SelectField
+          label="캐릭터 시트 언어"
+          value={agent.sheetLanguage}
+          options={WRITING_LANGUAGE_OPTIONS}
+          onChange={(sheetLanguage) => onPatch({ sheetLanguage })}
+        />
+        <SelectField
+          label="Risu 카드 언어"
+          value={agent.risuCardLanguage}
+          options={WRITING_LANGUAGE_OPTIONS}
+          onChange={(risuCardLanguage) => onPatch({ risuCardLanguage })}
         />
       </div>
 

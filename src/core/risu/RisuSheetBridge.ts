@@ -79,17 +79,21 @@ export function buildRisuDraftFromCharacter(
 
   const loreEntries = dedupeLore([
     ...sheetLoreToPayload(draft?.loreEntries),
-    ...(folderBrief?.summary
+    ...(folderDraft?.description || folderBrief?.summary
       ? [
           {
-            name: `${character.folder ?? '시리즈'} 세계관`,
+            name: folderDraft?.description
+              ? `${character.folder ?? 'Series'} World`
+              : `${character.folder ?? '시리즈'} 세계관`,
             keys: character.folder ? [character.folder] : ['세계관'],
-            content: [
-              folderBrief.summary,
-              folderBrief.styleGuide ? `분위기: ${folderBrief.styleGuide}` : '',
-            ]
-              .filter(Boolean)
-              .join('\n'),
+            content:
+              folderDraft?.description ||
+              [
+                folderBrief?.summary,
+                folderBrief?.styleGuide ? `분위기: ${folderBrief.styleGuide}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n'),
             enabled: true,
             constant: true,
           },
@@ -106,7 +110,7 @@ export function buildRisuDraftFromCharacter(
       name: character.name,
       creator: draft?.creator ?? folderDraft?.creator ?? '',
       tags: [...tags],
-      description: descParts.join('\n\n'),
+      description: draft?.description?.trim() || descParts.join('\n\n'),
       personality: '',
       scenario: '',
       firstMessage: draft?.firstMessage ?? folderDraft?.firstMessage ?? '',
@@ -114,7 +118,8 @@ export function buildRisuDraftFromCharacter(
       systemPrompt: draft?.systemPrompt ?? folderDraft?.systemPrompt ?? '',
       creatorNotes: draft?.creatorNotes ?? folderDraft?.creatorNotes ?? '',
     },
-    lorebookName: draft?.lorebookName || `${character.name} 로어북`,
+    lorebookName:
+      draft?.lorebookName || `${character.name} ${draft?.description ? 'Lorebook' : '로어북'}`,
     loreEntries,
   };
 }
@@ -144,12 +149,13 @@ export function buildRisuDraftFromFolder(
     if (!parts.length && char.promptSets[0]?.positive.trim()) {
       parts.push(`외형 태그: ${char.promptSets[0].positive.trim()}`);
     }
-    const ownEntry = parts.length
+    const content = char.profile?.risuDraft?.description?.trim() || parts.join('\n');
+    const ownEntry = content
       ? [
           {
             name: char.name,
             keys: [char.name],
-            content: parts.join('\n'),
+            content,
             enabled: true,
             constant: false,
           },
@@ -169,7 +175,7 @@ export function buildRisuDraftFromFolder(
       name: folderName,
       creator: draft?.creator ?? '',
       tags: [...(draft?.tags ?? [])],
-      description: descParts.join('\n\n'),
+      description: draft?.description?.trim() || descParts.join('\n\n'),
       personality: '',
       scenario: '',
       firstMessage: draft?.firstMessage ?? '',
@@ -177,13 +183,15 @@ export function buildRisuDraftFromFolder(
       systemPrompt: draft?.systemPrompt ?? '',
       creatorNotes: draft?.creatorNotes ?? '',
     },
-    lorebookName: draft?.lorebookName || `${folderName} 로어북`,
+    lorebookName:
+      draft?.lorebookName || `${folderName} ${draft?.description ? 'Lorebook' : '로어북'}`,
     loreEntries,
   };
 }
 
 function summaryToSheetDraft(summary: RisuCardSummary): RisuSheetDraft {
   return {
+    description: summary.fields.description,
     creator: summary.fields.creator,
     tags: summary.fields.tags,
     scenario: summary.fields.scenario,

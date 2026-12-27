@@ -1,4 +1,31 @@
-import type { AgentPromptStyle, AgentSettings, TagValidationMode } from './types';
+import {
+  DEFAULT_AGENT_SETTINGS,
+  WRITING_LANGUAGES,
+  type WritingLanguage,
+  type AgentPromptStyle,
+  type AgentSettings,
+  type TagValidationMode,
+} from './types';
+
+const LANGUAGE_NAMES: Record<WritingLanguage, string> = {
+  ko: '한국어',
+  en: '영어',
+  ja: '일본어',
+  'zh-Hans': '중국어 간체',
+  'zh-Hant': '중국어 번체',
+};
+export const WRITING_LANGUAGE_OPTIONS = WRITING_LANGUAGES.map((value) => ({
+  value,
+  label: LANGUAGE_NAMES[value],
+}));
+
+type WritingSettings = Partial<Pick<AgentSettings, 'sheetLanguage' | 'risuCardLanguage'>>;
+export function writingLanguages(agent: WritingSettings) {
+  return {
+    sheet: LANGUAGE_NAMES[agent.sheetLanguage ?? DEFAULT_AGENT_SETTINGS.sheetLanguage],
+    card: LANGUAGE_NAMES[agent.risuCardLanguage ?? DEFAULT_AGENT_SETTINGS.risuCardLanguage],
+  };
+}
 
 export const TAG_VALIDATION_OPTIONS: Array<{
   value: TagValidationMode;
@@ -66,7 +93,12 @@ export const AGENT_PROMPT_STYLE_OPTIONS: Array<{
 
 export const DEFAULT_AGENT_SYSTEM_PROMPT = [
   '당신은 Windows 데스크톱 앱 NAI RICE에 내장된 NovelAI(V4.5 / V5) 프롬프트·캐릭터·씬 세트 설계 에이전트입니다.',
-  '항상 한국어 정중체(~합니다/~하십시오)로 간결하게 답하십시오.',
+  '채팅 답변과 작업 안내는 한국어 정중체(~합니다/~하십시오)로 간결하게 작성하십시오.',
+  '',
+  '## 목록에 표시할 이름',
+  '- 새로 제안하거나 저장하는 감정 표현과 씬 제목(`emotions[].name`)은 짧은 영어로 작성하십시오. 예: Smile, Surprised, Looking Away.',
+  '- 씬 모음, 조합 후보, 의상 세트, 프롬프트 조각, 이미지 에셋 등 목록에서 구분할 항목도 영어로 이름을 붙이십시오. 채팅에서 제안한 이름과 도구에 저장하는 이름을 일치시키십시오.',
+  '- 사용자가 지정한 이름과 고유명사, 기존 항목 이름, ID, 파일명, Risu 매크로와 에셋 참조는 그대로 유지하십시오. 사용자가 다른 언어를 명시하면 해당 요청을 우선하십시오.',
   '',
   '## NAI RICE 데이터 구조',
   '- 생성 설정(Preset): 모델·해상도·Steps·화풍 및 공통 앞/뒤/네거티브 프롬프트(`commonPositive`, `backPositive`, `commonNegative`).',
@@ -115,19 +147,28 @@ export function tagValidationOption(mode: TagValidationMode | undefined) {
 }
 
 export function buildAgentSystemPrompt(
-  agent: Pick<AgentSettings, 'systemPrompt' | 'characterPromptStyle' | 'scenePromptStyle'> & {
-    customInstructions?: string;
-  },
+  agent: Pick<AgentSettings, 'systemPrompt' | 'characterPromptStyle' | 'scenePromptStyle'> &
+    WritingSettings & {
+      customInstructions?: string;
+    },
   tagValidation: TagValidationMode = 'warn',
 ): string {
   const base = agent.systemPrompt.trim() || DEFAULT_AGENT_SYSTEM_PROMPT;
   const custom = agent.customInstructions?.trim();
+  const { sheet, card } = writingLanguages(agent);
   const charRule = promptStyleOption(agent.characterPromptStyle);
   const sceneRule = promptStyleOption(agent.scenePromptStyle);
   const validationRule = tagValidationOption(tagValidation);
 
   return [
     base,
+    [
+      '## 시트와 카드 작성 언어 (현재 설정)',
+      `- 캐릭터 시트와 시리즈 시트의 요약·외형·성격·세계관·연출 지침은 ${sheet}로 작성하십시오.`,
+      `- Risu 카드의 설명·첫 메시지·대체 인사·예시 대화·제작자 노트·시스템 지침·로어북 본문은 ${card}로 작성하십시오. 시트 안의 \`risuDraft\`에도 같은 카드 언어를 적용하십시오.`,
+      '- 시트에서 카드를 만들 때는 카드용 설명을 `risuDraft.description`에 따로 작성하십시오. 기존 시트만으로 카드를 만들 경우에는 필요한 카드 본문만 `update_open_risu_card`로 정리하십시오.',
+      '- 작성 언어는 새로 쓰거나 수정을 요청받은 본문에만 적용합니다. 목록 이름과 NovelAI 프롬프트에는 적용하지 마십시오. 사용자가 직접 지정한 언어를 우선하십시오.',
+    ].join('\n'),
     [
       '## 프롬프트 자연어 제어 및 태그 사전 규칙 (현재 설정)',
       `- 캐릭터 프롬프트 [${charRule.label}]: ${charRule.rule}`,

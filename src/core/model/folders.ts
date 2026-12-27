@@ -54,6 +54,7 @@ export function cleanRisuSheetDraft(draft: RisuSheetDraft | undefined): RisuShee
     .filter((entry) => Boolean(entry.name || entry.content));
 
   const cleaned: RisuSheetDraft = {
+    ...(draft.description?.trim() ? { description: draft.description.trim() } : {}),
     ...(draft.creator?.trim() ? { creator: draft.creator.trim() } : {}),
     ...(tags?.length ? { tags } : {}),
     ...(draft.scenario?.trim() ? { scenario: draft.scenario.trim() } : {}),

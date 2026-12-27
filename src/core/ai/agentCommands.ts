@@ -1,5 +1,5 @@
 import { cacheStatusLabel, formatCompactTokens, formatUsd } from './agentMetrics';
-import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption } from './agentPrompt';
+import { AGENT_PROMPT_STYLE_OPTIONS, promptStyleOption, writingLanguages } from './agentPrompt';
 import { validateAgentEndpointUrl } from './agentSecurity';
 import type {
   AgentPromptStyle,
@@ -282,11 +282,13 @@ export function formatContextReport(input: {
 }
 
 export function formatStyleSummary(agent: AgentSettings): string {
+  const { sheet, card } = writingLanguages(agent);
   const charOpt = promptStyleOption(agent.characterPromptStyle);
   const sceneOpt = promptStyleOption(agent.scenePromptStyle);
   const choices = AGENT_PROMPT_STYLE_OPTIONS.map((item) => item.value).join(' · ');
   return [
     `현재 자연어 제어: 캐릭터 [${charOpt.shortLabel}] · 씬 [${sceneOpt.shortLabel}]`,
+    `작성 언어 · 캐릭터 시트 [${sheet}] · Risu 카드 [${card}]`,
     `변경 예: /style char tags-only 또는 /style scene balanced`,
     `단계: ${choices}`,
   ].join('\n');

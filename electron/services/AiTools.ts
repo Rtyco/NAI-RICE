@@ -1320,6 +1320,7 @@ export class AiTools {
       }
       return {
         ...(replace ? {} : current),
+        ...(incoming.description !== undefined ? { description: incoming.description } : {}),
         ...(incoming.creator !== undefined ? { creator: incoming.creator } : {}),
         ...(incoming.tags !== undefined ? { tags: incoming.tags } : {}),
         ...(incoming.scenario !== undefined ? { scenario: incoming.scenario } : {}),
@@ -1441,6 +1442,7 @@ export class AiTools {
           : existing?.risuDraft?.loreEntries;
       nextDraft = {
         ...existing?.risuDraft,
+        ...(incoming.description !== undefined ? { description: incoming.description } : {}),
         ...(incoming.creator !== undefined ? { creator: incoming.creator } : {}),
         ...(incoming.tags !== undefined ? { tags: incoming.tags } : {}),
         ...(incoming.scenario !== undefined ? { scenario: incoming.scenario } : {}),

@@ -97,6 +97,7 @@ const sheetLoreInputSchema = z.object({
 });
 
 export const risuDraftInputSchema = z.object({
+  description: z.string().max(24000).optional(),
   creator: z.string().max(120).optional(),
   tags: z.array(z.string().max(80)).max(40).optional(),
   scenario: z.string().max(6000).optional(),
@@ -529,6 +530,10 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               type: ['object', 'null'],
               description: 'Risu 카드 초안(첫 메시지·태그·로어북)',
               properties: {
+                description: {
+                  type: 'string',
+                  description: '카드 전용 설명. 생략하면 시트 본문으로 구성합니다.',
+                },
                 creator: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } },
                 scenario: { type: 'string' },
@@ -582,6 +587,10 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           type: ['object', 'null'],
           description: '시리즈 Risu 카드 초안 및 공통 로어북',
           properties: {
+            description: {
+              type: 'string',
+              description: '카드 전용 설명. 생략하면 시트 본문으로 구성합니다.',
+            },
             creator: { type: 'string' },
             tags: { type: 'array', items: { type: 'string' } },
             scenario: { type: 'string' },

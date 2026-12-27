@@ -104,6 +104,7 @@ export type SheetLoreEntry = {
 
 /** 캐릭터 시트·시리즈 시트에 선택적으로 보관하는 Risu 카드·로어북 초안 */
 export type RisuSheetDraft = {
+  description?: string;
   creator?: string;
   tags?: string[];
   scenario?: string;

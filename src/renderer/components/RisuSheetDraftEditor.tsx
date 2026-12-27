@@ -90,6 +90,16 @@ export function RisuSheetDraftEditor({
           </div>
 
           <label className="field">
+            <span>카드 설명</span>
+            <textarea
+              rows={4}
+              value={current.description ?? ''}
+              placeholder="비워 두면 시트 본문 사용"
+              onChange={(event) => onChange({ ...current, description: event.target.value })}
+            />
+          </label>
+
+          <label className="field">
             <span>첫 메시지</span>
             <textarea
               rows={3}

@@ -4,7 +4,7 @@ import {
   DEFAULT_EXPORT_FILENAME_TEMPLATE,
   DEFAULT_OUTPUT_FILENAME_TEMPLATE,
 } from '../output/OutputFilename';
-import { DEFAULT_AGENT_SETTINGS, DEFAULT_MCP_SETTINGS } from '../ai/types';
+import { DEFAULT_AGENT_SETTINGS, DEFAULT_MCP_SETTINGS, WRITING_LANGUAGES } from '../ai/types';
 import {
   DEFAULT_DIVIDER,
   DEFAULT_EXPORT_PROCESSING,
@@ -120,6 +120,7 @@ const sheetLoreEntrySchema = z.object({
 
 export const risuSheetDraftSchema = z
   .object({
+    description: optionalTrimmedString,
     creator: optionalTrimmedString,
     tags: z.array(z.string()).optional(),
     scenario: optionalTrimmedString,
@@ -616,6 +617,14 @@ const agentSettingsObjectSchema = z.object({
     .string()
     .catch(DEFAULT_AGENT_SETTINGS.customInstructions)
     .default(DEFAULT_AGENT_SETTINGS.customInstructions),
+  sheetLanguage: z
+    .enum(WRITING_LANGUAGES)
+    .catch(DEFAULT_AGENT_SETTINGS.sheetLanguage)
+    .default(DEFAULT_AGENT_SETTINGS.sheetLanguage),
+  risuCardLanguage: z
+    .enum(WRITING_LANGUAGES)
+    .catch(DEFAULT_AGENT_SETTINGS.risuCardLanguage)
+    .default(DEFAULT_AGENT_SETTINGS.risuCardLanguage),
   characterPromptStyle: z
     .enum(['tags-only', 'tags-first', 'balanced', 'natural-heavy'])
     .catch(DEFAULT_AGENT_SETTINGS.characterPromptStyle)
