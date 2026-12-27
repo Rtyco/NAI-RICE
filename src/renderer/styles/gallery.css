@@ -65,6 +65,24 @@
 .emotion-card.returned {
   animation: returned-flash 1.6s ease-out;
 }
+.emotion-card.picked .emotion-thumb::after {
+  content: '✓';
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 3;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--accent-deep);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 4px #0008;
+  pointer-events: none;
+}
 @keyframes returned-flash {
   from,
   40% {

@@ -126,6 +126,10 @@
 .selectable {
   position: relative;
 }
+.selectable.touch-selecting {
+  touch-action: none;
+  user-select: none;
+}
 /* useBoxSelection이 직접 보이고 위치를 정한다. */
 .select-box {
   display: none;

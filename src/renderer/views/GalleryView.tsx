@@ -436,7 +436,7 @@ export function GalleryView({
         endDrag={endDrag}
         dropOn={dropOn}
         dragging={dragging.includes(emotion.id)}
-        reorderable={!filtering}
+        reorderable={!filtering && !isPhone}
         picked={selection.isSelected(emotion.id)}
         returned={emotion.id === lastEmotionId}
         onPick={selection.clickItem}

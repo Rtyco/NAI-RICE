@@ -10,3 +10,12 @@ export function edgeScrollStep(bounds: DOMRect, y: number): number {
   if (below > 0) return Math.ceil(Math.min(1, below / edge) * MAX_STEP);
   return 0;
 }
+
+export function edgeScrollStepX(bounds: DOMRect, x: number): number {
+  const edge = Math.min(EDGE, bounds.width / 4);
+  const before = bounds.left + edge - x;
+  const after = x - (bounds.right - edge);
+  if (before > 0) return -Math.ceil(Math.min(1, before / edge) * MAX_STEP);
+  if (after > 0) return Math.ceil(Math.min(1, after / edge) * MAX_STEP);
+  return 0;
+}

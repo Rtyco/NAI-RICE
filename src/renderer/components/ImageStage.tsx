@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { toggleFilmstrip, useLayout } from '../layout';
+import { pinchView, type Pinch } from './canvasViewport';
 import { Icon } from './Icon';
 import { clampZoom, useWheel, ZOOM_STEP } from './zoom';
 import { useZoomKeys } from './zoomKeys';
@@ -23,6 +24,9 @@ function ZoomView(props: {
   const [natural, setNatural] = useState<{ src: string; width: number; height: number }>();
   const [box, setBox] = useState({ width: 0, height: 0 });
   const drag = useRef<{ x: number; y: number; from: Offset; pointerId: number } | null>(null);
+  const fingers = useRef(new Map<number, Offset>());
+  const pinch = useRef<Pinch | null>(null);
+  const suppressDoubleUntil = useRef(0);
   const [panning, setPanning] = useState(false);
 
   useEffect(() => {
@@ -90,6 +94,19 @@ function ZoomView(props: {
     drag.current = null;
     setPanning(false);
   };
+  const fromCenter = (point: Offset): Offset => {
+    const rect = viewport.current?.getBoundingClientRect();
+    return rect
+      ? { x: point.x - rect.left - rect.width / 2, y: point.y - rect.top - rect.height / 2 }
+      : point;
+  };
+  const twoFingers = () => {
+    const [a, b] = [...fingers.current.values()];
+    return {
+      distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      mid: fromCenter({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
+    };
+  };
   const moved = offset.x !== 0 || offset.y !== 0;
 
   return (
@@ -102,6 +119,22 @@ function ZoomView(props: {
           if (event.button === 1) event.preventDefault();
         }}
         onPointerDown={(event) => {
+          if (event.pointerType === 'touch') {
+            fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (fingers.current.size === 2) {
+              endPan();
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              pinch.current = {
+                ...twoFingers(),
+                scale: scaleRef.current,
+                from: offsetRef.current,
+              };
+              suppressDoubleUntil.current = Date.now() + 400;
+              return;
+            }
+            if (pinch.current) return;
+          }
           if (event.button !== 0 && event.button !== 1) return;
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -114,6 +147,19 @@ function ZoomView(props: {
           setPanning(true);
         }}
         onPointerMove={(event) => {
+          if (fingers.current.has(event.pointerId)) {
+            fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            const start = pinch.current;
+            if (start) {
+              if (fingers.current.size >= 2) {
+                const next = pinchView(start, twoFingers());
+                setOffset(next.offset);
+                scaleRef.current = next.scale;
+                setZoom(next.scale);
+              }
+              return;
+            }
+          }
           const start = drag.current;
           if (!start || start.pointerId !== event.pointerId) return;
           setOffset({
@@ -121,9 +167,26 @@ function ZoomView(props: {
             y: start.from.y + event.clientY - start.y,
           });
         }}
-        onPointerUp={endPan}
-        onPointerCancel={endPan}
-        onDoubleClick={toggleZoom}
+        onPointerUp={(event) => {
+          fingers.current.delete(event.pointerId);
+          if (pinch.current) {
+            if (!fingers.current.size) {
+              pinch.current = null;
+              suppressDoubleUntil.current = Date.now() + 400;
+            }
+            return;
+          }
+          endPan();
+        }}
+        onPointerCancel={(event) => {
+          fingers.current.delete(event.pointerId);
+          if (!fingers.current.size) pinch.current = null;
+          endPan();
+        }}
+        onDoubleClick={() => {
+          if (Date.now() < suppressDoubleUntil.current) return;
+          toggleZoom();
+        }}
       >
         <img
           src={props.src}

@@ -719,6 +719,16 @@
   .zoom-toolbar {
     opacity: 0.9;
   }
+  /* 터치 롱프레스 다중 선택 시 iOS/안드로이드 이미지 저장 메뉴·텍스트 선택을 억제한다. */
+  .selectable [data-select-id] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .selectable [data-select-id] img {
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
 }
 @media (pointer: coarse) {
   ::-webkit-scrollbar {

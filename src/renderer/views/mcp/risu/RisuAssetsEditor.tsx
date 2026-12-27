@@ -50,7 +50,6 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
   const [compareSwapped, setCompareSwapped] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const filmstripRef = useRef<HTMLDivElement>(null);
   const aspectMeasured = useRef(false);
 
   const imageAssets = useMemo(
@@ -200,9 +199,6 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
     if (!activeId) return;
     const escaped = CSS.escape(activeId);
     gridRef.current?.querySelector(`[data-select-id="${escaped}"]`)?.scrollIntoView({
-      block: 'nearest',
-    });
-    filmstripRef.current?.querySelector(`[data-select-id="${escaped}"]`)?.scrollIntoView({
       block: 'nearest',
       inline: 'nearest',
     });
@@ -688,7 +684,8 @@ export function RisuAssetsEditor({ summary }: { summary: RisuCardSummary }) {
         effectiveMode={effectiveMode}
         filmstripCollapsed={filmstripCollapsed}
         nameInputRef={nameInputRef}
-        filmstripRef={filmstripRef}
+        containerProps={effectiveMode !== 'grid' ? selection.containerProps : undefined}
+        boxElement={effectiveMode !== 'grid' ? selection.boxElement : undefined}
         pickedIds={[...selection.selected]}
         isPicked={selection.isSelected}
         onClickItem={selection.clickItem}

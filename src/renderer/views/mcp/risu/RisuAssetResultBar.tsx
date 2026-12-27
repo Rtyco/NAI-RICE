@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type RefObject } from 'react';
+import { useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { RisuAssetInfo } from '../../../../core/risu/types';
 import { Icon } from '../../../components/Icon';
 import { renameRisuAsset } from '../../../risuStore';
@@ -54,7 +54,8 @@ export function RisuAssetBottomBars({
   effectiveMode,
   filmstripCollapsed,
   nameInputRef,
-  filmstripRef,
+  containerProps,
+  boxElement,
   pickedIds,
   isPicked,
   onClickItem,
@@ -75,7 +76,8 @@ export function RisuAssetBottomBars({
   effectiveMode: AssetViewMode;
   filmstripCollapsed: boolean;
   nameInputRef: RefObject<HTMLInputElement | null>;
-  filmstripRef: RefObject<HTMLDivElement | null>;
+  containerProps?: Record<string, unknown>;
+  boxElement?: ReactNode;
   pickedIds: string[];
   isPicked: (id: string) => boolean;
   onClickItem: (event: MouseEvent, id: string) => boolean;
@@ -135,11 +137,11 @@ export function RisuAssetBottomBars({
 
       {filtered.length > 0 && effectiveMode !== 'grid' && !filmstripCollapsed && (
         <div
-          ref={filmstripRef}
           className="filmstrip selectable"
           role="listbox"
           aria-label="추가 에셋 필름 스트립"
           aria-multiselectable
+          {...containerProps}
         >
           {filtered.map((asset) => {
             const isSelected = asset.id === activeId;
@@ -169,6 +171,7 @@ export function RisuAssetBottomBars({
               </button>
             );
           })}
+          {boxElement}
         </div>
       )}
 

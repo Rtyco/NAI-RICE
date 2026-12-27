@@ -49,12 +49,16 @@ export function ListRow(props: {
     if (name && name !== props.name) props.rename(name);
   };
   const mainClass = `library-item-main${props.project ? ' project-item' : ''}`;
+  // 터치 전용 기기에서 HTML5 draggable이 롱프레스 다중 선택을 가로채지 않도록 끈다.
+  const touchOnly =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
 
   return (
     <div
       className={`library-item${props.project ? ' project-row' : ''} ${props.active ? 'selected' : ''} ${props.picked ? 'picked' : ''} ${over ? 'drop-target' : ''} ${props.dragging ? 'dragging' : ''}`}
       data-select-id={collapsed ? undefined : props.id}
-      draggable={!renaming}
+      draggable={!renaming && !touchOnly}
       onContextMenu={(event) =>
         showContextMenu(
           event,
