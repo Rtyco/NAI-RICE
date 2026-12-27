@@ -1,3 +1,4 @@
+import type { AgentDraft } from '../../src/core/ai/types';
 import { profileKey } from '../../src/core/ai/responseSettings';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_AGENT_SETTINGS } from '../../src/core/ai/types';
@@ -80,6 +81,7 @@ export type AiAgentDeps = {
   getSettings: () => { agent: AgentSettings; mcp: McpSettings };
   /** 지정하면 대화 세션을 디스크에 자동 저장·복원한다. */
   sessionsDir?: string;
+  onDraft?: (draft: AgentDraft) => void;
   onStateChanged?: (state: AgentSessionState) => void;
   fetchImpl?: FetchLike;
 };
@@ -533,6 +535,7 @@ export class AiAgentService {
       this.pendingPlanResolver = undefined;
       resolver.resolve({ planId: resolver.planId, cancelled: true });
     }
+    delete this.state.responseId;
     this.state.running = false;
     this.state.pendingApproval = undefined;
     this.state.pendingPlan = undefined;
@@ -702,6 +705,7 @@ export class AiAgentService {
       await this.runCompactPass(agent, endpoint.url, apiKey, controller.signal, focus);
     } finally {
       if (this.abortController === controller) this.abortController = undefined;
+      delete this.state.responseId;
       this.state.running = false;
       this.state.pendingApproval = undefined;
       this.emit();
@@ -1223,6 +1227,7 @@ export class AiAgentService {
         );
       } finally {
         if (this.abortController === compactController) this.abortController = undefined;
+        delete this.state.responseId;
         this.state.running = false;
       }
       if (compactController.signal.aborted) {
@@ -1313,6 +1318,7 @@ export class AiAgentService {
       let pauseReason = limits.budgetReason();
       while (!controller.signal.aborted && !pauseReason) {
         this.state.stepCount += 1;
+        this.state.responseId = randomUUID();
         this.emit();
 
         const reply = await this.callProvider(
@@ -1324,6 +1330,7 @@ export class AiAgentService {
         );
         if (controller.signal.aborted) break;
 
+        delete this.state.responseId;
         const messageUsage = this.recordTurnUsage(reply.usage, limits);
         if (reply.failure) throw new Error(reply.failure);
 
@@ -1591,6 +1598,7 @@ export class AiAgentService {
       }
     } finally {
       if (this.abortController === controller) this.abortController = undefined;
+      delete this.state.responseId;
       this.state.running = false;
       this.state.pendingApproval = undefined;
       this.state.pendingPlan = undefined;
@@ -1702,7 +1710,21 @@ export class AiAgentService {
     outerSignal: AbortSignal,
     systemPromptOverride?: string,
   ): Promise<ProviderResponse> {
+    const responseId = this.state.responseId;
+    let text = '',
+      last = 0;
+    const onText =
+      responseId && this.deps.onDraft
+        ? (value: string) => {
+            if (outerSignal.aborted || this.state.responseId !== responseId) return;
+            text += value;
+            if (Date.now() - last < 80) return;
+            last = Date.now();
+            this.deps.onDraft?.({ responseId, text });
+          }
+        : undefined;
     return callAgentProvider({
+      onText,
       fetchImpl: this.fetchImpl,
       vertexCache: this.vertexTokenCache,
       conversation: this.conversation,

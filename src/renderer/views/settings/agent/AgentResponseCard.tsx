@@ -1,3 +1,4 @@
+import { appCapabilities } from '../../../desktop';
 import {
   capabilities,
   profileKey,
@@ -8,7 +9,7 @@ import {
   type ResponseOptions,
 } from '../../../../core/ai/responseSettings';
 import type { AgentSettings } from '../../../../core/ai/types';
-import { Card } from '../../../components/ui';
+import { Card, Toggle } from '../../../components/ui';
 const labels: Record<NumericSetting, string> = {
   temperature: '온도',
   maxOutput: '최대 출력 토큰',
@@ -119,6 +120,20 @@ export function AgentResponseCard({
         </button>
       }
     >
+      {appCapabilities().runtime === 'electron' && agent.provider === 'openai-compat' && (
+        <Toggle
+          label="응답 스트리밍"
+          checked={!!options.stream}
+          onChange={(stream) => patch({ stream })}
+        />
+      )}
+      {route === 'custom' && options.stream && (
+        <Toggle
+          label="스트리밍 사용량 요청"
+          checked={!!options.includeUsage}
+          onChange={(includeUsage) => patch({ includeUsage })}
+        />
+      )}
       <div className="two-column-fields">
         {efforts.length > 0 && (
           <label className="field">

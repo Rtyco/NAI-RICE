@@ -185,6 +185,7 @@ async function createServices(): Promise<AppServices> {
       const current = settings();
       return { agent: current.agent, mcp: current.mcp };
     },
+    onDraft: (draft) => broadcast('agent:draft', draft),
     onStateChanged: (state) => broadcast('agent:state', state),
   });
   await aiAgent.initialize();

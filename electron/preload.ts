@@ -1,3 +1,4 @@
+import type { AgentDraft } from '../src/core/ai/types';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AgentSessionState, McpActivityEntry, McpServerStatus } from '../src/core/ai/types';
 import type { RisuCardListItem, RisuCardSummary } from '../src/core/risu/types';
@@ -196,6 +197,7 @@ const api: DesktopApi = {
   agentResolvePlan: (response) => ipcRenderer.invoke('agent:resolve-plan', response),
   agentStop: () => ipcRenderer.invoke('agent:stop'),
   agentReset: () => ipcRenderer.invoke('agent:reset'),
+  onAgentDraft: (listener) => subscribe<AgentDraft>('agent:draft', listener),
   onAgentState: (listener) => subscribe<AgentSessionState>('agent:state', listener),
 
   risuGetSummary: () => ipcRenderer.invoke('risu:summary'),

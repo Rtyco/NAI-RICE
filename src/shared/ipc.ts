@@ -1,3 +1,4 @@
+import type { AgentDraft } from '../core/ai/types';
 import type { DockerApi } from './docker';
 export * from './docker';
 import type {
@@ -634,6 +635,7 @@ export type AgentApi = {
   agentResolvePlan: (response: AgentPlanResponse) => Promise<void>;
   agentStop: () => Promise<void>;
   agentReset: () => Promise<AgentSessionState>;
+  onAgentDraft?: (listener: (draft: AgentDraft) => void) => () => void;
   onAgentState: (listener: (state: AgentSessionState) => void) => () => void;
 };
 

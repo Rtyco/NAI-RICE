@@ -501,7 +501,9 @@ export type AgentPendingApproval = {
   description: string;
 };
 
+export type AgentDraft = { responseId: string; text: string };
 export type AgentSessionState = {
+  responseId?: string;
   sessionId?: string;
   sessionTitle?: string;
   projectId?: string;

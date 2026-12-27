@@ -56,6 +56,7 @@ const INITIAL_KEY_STATUS: AgentKeyStatus = {
 };
 
 export type AgentStoreState = {
+  draft?: string;
   session: AgentSessionState;
   sessions: AgentSessionSummary[];
   /** `/help`, `/context` 등 API를 호출하지 않는 로컬 명령어 결과 */
@@ -103,7 +104,23 @@ export async function initializeAgent(): Promise<void> {
 }
 
 export function subscribeAgent(): () => void {
-  return agentApi().onAgentState((session) => set({ session }));
+  const state = agentApi().onAgentState((session) =>
+    set({
+      session,
+      draft:
+        session.responseId && session.responseId === useAgentStore.getState().session.responseId
+          ? useAgentStore.getState().draft
+          : undefined,
+    }),
+  );
+  const draft = agentApi().onAgentDraft?.((value) => {
+    if (value.responseId === useAgentStore.getState().session.responseId)
+      set({ draft: value.text });
+  });
+  return () => {
+    state();
+    draft?.();
+  };
 }
 
 export async function refreshAgentSessions(): Promise<void> {

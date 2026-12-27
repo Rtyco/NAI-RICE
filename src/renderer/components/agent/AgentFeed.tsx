@@ -20,6 +20,7 @@ export function AgentFeed({
   attachedCard?: RisuCardAttachment;
   insertIntoComposer: (text: string) => void;
 }) {
+  const draft = useAgentStore((s) => s.draft);
   const localMessages = useAgentStore((state) => state.localMessages);
   const feedRef = useRef<HTMLDivElement>(null);
   const lastMessage = session.messages.at(-1);
@@ -45,6 +46,11 @@ export function AgentFeed({
     if (el) el.scrollTop = waiting ? 0 : el.scrollHeight;
   }, [waiting, feedMessages.length, session.pendingApproval, session.pendingPlan, session.running]);
 
+  useEffect(() => {
+    const el = feedRef.current;
+    if (draft && el && el.scrollHeight - el.clientHeight - el.scrollTop < 120)
+      el.scrollTop = el.scrollHeight;
+  }, [draft]);
   const cacheActive =
     session.metrics?.cache.status === 'hit' || session.metrics?.cache.status === 'write';
   const starterExamples = attachedCard
@@ -160,6 +166,7 @@ export function AgentFeed({
           <AgentPlanCard key={session.pendingPlan.planId} plan={session.pendingPlan} />
         )}
 
+        {session.responseId && draft && <div className="agent-msg-text">{draft}</div>}
         {session.running && !session.pendingApproval && !session.pendingPlan && (
           <div className="ai-running-indicator">
             <span className="mcp-dot running" />

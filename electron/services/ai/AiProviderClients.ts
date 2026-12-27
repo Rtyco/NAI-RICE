@@ -1,3 +1,5 @@
+import { openAiStream, type StreamSink } from './AgentStream';
+import { effectiveOptions, capabilities } from '../../../src/core/ai/responseSettings';
 import { profileKey } from '../../../src/core/ai/responseSettings';
 import { responseParameters } from './responseParameters';
 import { createSign, randomUUID } from 'node:crypto';
@@ -549,6 +551,7 @@ async function callOpenAiCompat(
   tools: McpToolDefinition[],
   signal: AbortSignal,
   parameters: Record<string, unknown>,
+  sink?: StreamSink,
 ): Promise<ProviderResponse> {
   const messages: Array<Record<string, unknown>> = [{ role: 'system', content: systemPrompt }];
   for (const turn of conversation) {
@@ -624,7 +627,7 @@ async function callOpenAiCompat(
     throw new Error(`API 오류 (HTTP ${response.status}): ${detail || response.statusText}`);
   }
 
-  const payload = (await response.json()) as {
+  const payload = (await (sink ? openAiStream(response, sink) : response.json())) as {
     choices?: Array<{
       finish_reason?: string;
       message?: {
@@ -1046,6 +1049,7 @@ export async function callAgentProvider(input: {
   tools: McpToolDefinition[];
   outerSignal: AbortSignal;
   systemPromptOverride?: string;
+  onText?: (text: string) => void;
 }): Promise<ProviderResponse> {
   const {
     fetchImpl,
@@ -1063,10 +1067,35 @@ export async function callAgentProvider(input: {
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort();
   outerSignal.addEventListener('abort', onOuterAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
+  const opts = effectiveOptions(agent);
+  const streaming =
+    agent.provider === 'openai-compat' &&
+    systemPromptOverride === undefined &&
+    opts.stream &&
+    input.onText;
+  const timer = setTimeout(() => controller.abort(), streaming ? 600_000 : REQUEST_TIMEOUT_MS);
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const sink: StreamSink | undefined = streaming
+    ? {
+        text: streaming,
+        heartbeat: () => {
+          clearTimeout(idle);
+          idle = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        },
+      }
+    : undefined;
+  sink?.heartbeat();
   try {
-    const parameters = systemPromptOverride === undefined ? responseParameters(agent) : {};
+    const parameters: Record<string, unknown> =
+      systemPromptOverride === undefined ? responseParameters(agent) : {};
+    if (sink) {
+      parameters.stream = true;
+      if (
+        opts.includeUsage ??
+        ['openai', 'ollama', 'openrouter', 'deepseek'].includes(capabilities(agent).route)
+      )
+        parameters.stream_options = { include_usage: true };
+    }
     const systemPrompt = systemPromptOverride ?? buildAgentSystemPrompt(agent, tagValidation);
     if (agent.provider === 'gemini') {
       return await callGeminiEndpoint(
@@ -1125,8 +1154,14 @@ export async function callAgentProvider(input: {
       tools,
       controller.signal,
       parameters,
+      sink,
     );
+  } catch (error) {
+    if (controller.signal.aborted && !outerSignal.aborted)
+      throw new Error('모델 응답 시간이 초과되었습니다. 사용량이 청구될 수 있습니다.');
+    throw error;
   } finally {
+    clearTimeout(idle);
     clearTimeout(timer);
     outerSignal.removeEventListener('abort', onOuterAbort);
   }
