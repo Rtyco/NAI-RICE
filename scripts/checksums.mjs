@@ -4,10 +4,14 @@ import { createHash } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import testBuild from './test-build.cjs';
 
 const directory = path.resolve(process.argv[2] ?? 'release');
 // release/ 에 이전 버전 파일이 남아 있을 수 있으므로 지금 버전의 파일만 고른다.
-const { version } = JSON.parse(await fs.readFile('package.json', 'utf8'));
+const { version } =
+  directory === path.resolve(testBuild.directories.output)
+    ? testBuild.extraMetadata
+    : JSON.parse(await fs.readFile('package.json', 'utf8'));
 
 function hashFile(file) {
   return new Promise((resolve, reject) => {
@@ -20,7 +24,10 @@ function hashFile(file) {
 }
 
 const files = (await fs.readdir(directory))
-  .filter((name) => name.endsWith('.exe') && name.includes(`-${version}-`))
+  .filter((name) => {
+    const prefix = `NAI RICE-${version}-`;
+    return name.startsWith(prefix) && /^\w+-(setup|portable)\.exe$/.test(name.slice(prefix.length));
+  })
   .sort();
 if (!files.length) throw new Error(`${directory}에 ${version} 실행 파일이 없습니다.`);
 const lines = [];

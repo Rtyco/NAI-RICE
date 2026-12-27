@@ -45,6 +45,7 @@ import {
 } from './window';
 
 const APP_NAME = 'NAI RICE';
+const APP_VERSION = app.isPackaged ? app.getVersion() : `${app.getVersion()}-dev`;
 // electron-builder.yml의 appId. 없으면 Windows 알림이 뜨지 않는다.
 // dev가 같은 ID를 쓰면 작업 표시줄·알림이 electron.exe 아이콘을 기억해 패키징본에도 보인다.
 const APP_ID = app.isPackaged ? 'io.nairice.app' : 'io.nairice.app.dev';
@@ -173,7 +174,7 @@ async function createServices(): Promise<AppServices> {
     tools: aiTools,
     vault: aiVault,
     getSettings: () => settings().mcp,
-    version: app.getVersion(),
+    version: APP_VERSION,
     onStatusChanged: (status) => broadcast('mcp:status', status),
   });
   const aiAgent = new AiAgentService({
@@ -190,7 +191,7 @@ async function createServices(): Promise<AppServices> {
   const docker = new DockerService({
     appDir: app.getAppPath(),
     userData,
-    appVersion: app.getVersion(),
+    appVersion: APP_VERSION,
     libraryRoot: library.root,
     desktopDir: app.getPath('desktop'),
     dialog,
@@ -202,7 +203,7 @@ async function createServices(): Promise<AppServices> {
   });
   void docker.syncBundleIfConfigured();
   return {
-    version: app.getVersion(),
+    version: APP_VERSION,
     library,
     workspaceLock,
     workspace: new WorkspaceShell(library, shell),

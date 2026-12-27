@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { appCapabilities, libraryApi, studioMode } from '../desktop';
 import { sectionInfo } from '../sections';
 import {
@@ -66,6 +67,9 @@ export function TitleBar() {
   const saveState = useStore((state) => state.saveState);
   const location = useStore(locationOf);
   const version = useStore((state) => state.version);
+  useEffect(() => {
+    document.title = /-(dev|test)$/.test(version) ? `NAI RICE v${version}` : 'NAI RICE';
+  }, [version]);
   const update = useStore((state) => state.update);
   const mcpRunning = useMcpStore((state) => state.status.running);
   const mcpPort = useMcpStore((state) => state.status.port);

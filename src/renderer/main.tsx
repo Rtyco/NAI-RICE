@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { version as packageVersion } from '../../package.json';
 import { buildMcpConfigSnippet, mcpEndpointUrl } from '../core/ai/mcpConfig';
 import { DEFAULT_AGENT_SETTINGS, DEFAULT_MCP_PORT, type McpServerStatus } from '../core/ai/types';
 import type { Library } from '../core/domain/types';
@@ -135,7 +136,7 @@ function createPreviewApi(): DesktopApi {
     movedWorkspace: async () => null,
     finishWorkspaceMove: async () => undefined,
     capabilities: () => DESKTOP_CAPABILITIES,
-    appVersion: async () => '0.9.0-preview',
+    appVersion: async () => `${packageVersion}-dev`,
     checkForUpdate: unsupported,
     loadTokenizer: unsupported,
     openReleasePage: unsupported,

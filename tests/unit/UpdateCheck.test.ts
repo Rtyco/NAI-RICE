@@ -33,6 +33,12 @@ describe('update check', () => {
     expect(compareVersions('0.17.10', '0.17.3')).toBeGreaterThan(0);
   });
 
+  it.each(['dev', 'test'])('개발용 표기 %s는 업데이트 순서에 영향을 주지 않아', (suffix) => {
+    const version = `1.3.0-${suffix}`;
+    expect(compareVersions(version, '1.3.0')).toBe(0);
+    expect(compareVersions(version, '1.3.1')).toBeLessThan(0);
+  });
+
   it('GitHub 최신 릴리스 응답을 해석해', () => {
     expect(interpretLatestRelease(release, '0.9.0')).toMatchObject({
       latest: '1.0.0',
