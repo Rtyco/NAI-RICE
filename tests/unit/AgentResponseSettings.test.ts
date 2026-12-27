@@ -1,3 +1,4 @@
+import { responseParameters } from '../../electron/services/ai/responseParameters';
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_AGENT_SETTINGS as initial, AGENT_ENDPOINT_PRESETS } from '../../src/core/ai/types';
 import {
@@ -37,4 +38,27 @@ describe('model response settings', () => {
     expect(effectiveOptions(a)).toEqual({ effort: 'xhigh' });
     expect(effectiveOptions({ ...a, vertexLocation: 'us-central1' }).effort).toBeUndefined();
   });
+});
+it.each(AGENT_ENDPOINT_PRESETS)('maps $id to its native payload', (preset) => {
+  const base = { ...initial, ...preset, model: preset.defaultModel };
+  const agent = {
+    ...base,
+    responseProfiles: updateProfiles(base, { maxOutput: 3000, temperature: 0, effort: 'high' }),
+  };
+  expect(JSON.parse(JSON.stringify(responseParameters(base)))).toEqual({});
+  const expected: Record<string, unknown> = {
+    ollama: { temperature: 0, reasoning_effort: 'high', max_tokens: 3000 },
+    lmstudio: { temperature: 0, max_tokens: 3000 },
+    openai: { reasoning_effort: 'high', max_completion_tokens: 3000 },
+    openrouter: { temperature: 0, reasoning: { effort: 'high' }, max_tokens: 3000 },
+    deepseek: { thinking: { type: 'enabled' }, reasoning_effort: 'high', max_tokens: 3000 },
+    gemini: {
+      generationConfig: { maxOutputTokens: 3000, thinkingConfig: { thinkingLevel: 'HIGH' } },
+    },
+    vertex: {
+      generationConfig: { maxOutputTokens: 3000, thinkingConfig: { thinkingLevel: 'HIGH' } },
+    },
+    anthropic: { output_config: { effort: 'high' }, max_tokens: 3000 },
+  };
+  expect(JSON.parse(JSON.stringify(responseParameters(agent)))).toEqual(expected[preset.id]);
 });

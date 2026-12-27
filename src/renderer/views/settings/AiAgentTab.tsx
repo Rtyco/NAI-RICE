@@ -1,3 +1,4 @@
+import { AgentResponseCard } from './agent/AgentResponseCard';
 import { useEffect } from 'react';
 import { refreshAgentKeyStatus } from '../../agentStore';
 import { useLibrary } from '../../store';
@@ -27,6 +28,7 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
       <div className="mcp-connect-grid">
         <div className="mcp-connect-col">
           <AgentConnectionCard agent={agent} layout={layout} onPatch={patchAgent} />
+          <AgentResponseCard agent={agent} onPatch={patchAgent} />
           <AgentPromptCard
             agent={agent}
             tagValidation={mcp.tagValidation}
@@ -47,6 +49,7 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
   return (
     <>
       <AgentConnectionCard agent={agent} layout={layout} onPatch={patchAgent} />
+      <AgentResponseCard agent={agent} onPatch={patchAgent} />
       <AgentContextCostCard agent={agent} onPatch={patchAgent} />
       <AgentPromptCard
         agent={agent}

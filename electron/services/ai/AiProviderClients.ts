@@ -1,3 +1,4 @@
+import { responseParameters } from './responseParameters';
 import { createSign, randomUUID } from 'node:crypto';
 import { buildAgentSystemPrompt } from '../../../src/core/ai/agentPrompt';
 import {
@@ -514,6 +515,7 @@ async function callOpenAiCompat(
   systemPrompt: string,
   tools: McpToolDefinition[],
   signal: AbortSignal,
+  parameters: Record<string, unknown>,
 ): Promise<ProviderResponse> {
   const messages: Array<Record<string, unknown>> = [{ role: 'system', content: systemPrompt }];
   for (const turn of conversation) {
@@ -564,6 +566,7 @@ async function callOpenAiCompat(
     headers,
     body: JSON.stringify({
       model,
+      ...parameters,
       messages,
       ...(tools.length
         ? {
@@ -664,6 +667,7 @@ async function callGeminiEndpoint(
   systemPrompt: string,
   tools: McpToolDefinition[],
   signal: AbortSignal,
+  parameters: Record<string, unknown>,
 ): Promise<ProviderResponse> {
   const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
   const pushContent = (role: 'user' | 'model', parts: Array<Record<string, unknown>>) => {
@@ -712,6 +716,7 @@ async function callGeminiEndpoint(
     method: 'POST',
     headers,
     body: JSON.stringify({
+      ...parameters,
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
       ...(tools.length
@@ -801,6 +806,7 @@ async function callAnthropic(
   tools: McpToolDefinition[],
   enablePromptCaching: boolean,
   signal: AbortSignal,
+  parameters: Record<string, unknown>,
 ): Promise<ProviderResponse> {
   const messages: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> }> =
     [];
@@ -881,6 +887,7 @@ async function callAnthropic(
     body: JSON.stringify({
       model,
       max_tokens: 4096,
+      ...parameters,
       system: systemPayload,
       messages,
       ...(anthropicTools ? { tools: anthropicTools } : {}),
@@ -972,6 +979,7 @@ export async function callAgentProvider(input: {
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
+    const parameters = systemPromptOverride === undefined ? responseParameters(agent) : {};
     const systemPrompt = systemPromptOverride ?? buildAgentSystemPrompt(agent, tagValidation);
     if (agent.provider === 'gemini') {
       return await callGeminiEndpoint(
@@ -983,6 +991,7 @@ export async function callAgentProvider(input: {
         systemPrompt,
         tools,
         controller.signal,
+        parameters,
       );
     }
     if (agent.provider === 'vertex') {
@@ -1002,6 +1011,7 @@ export async function callAgentProvider(input: {
         systemPrompt,
         tools,
         controller.signal,
+        parameters,
       );
     }
     if (agent.provider === 'anthropic') {
@@ -1015,6 +1025,7 @@ export async function callAgentProvider(input: {
         tools,
         agent.enablePromptCaching,
         controller.signal,
+        parameters,
       );
     }
     return await callOpenAiCompat(
@@ -1026,6 +1037,7 @@ export async function callAgentProvider(input: {
       systemPrompt,
       tools,
       controller.signal,
+      parameters,
     );
   } finally {
     clearTimeout(timer);
