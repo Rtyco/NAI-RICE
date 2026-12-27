@@ -662,7 +662,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             properties: {
               id: { type: 'string' },
               name: { type: 'string' },
-              prompt: { type: 'string' },
+              prompt: {
+                type: 'string',
+                description:
+                  '씬 프롬프트. 핵심 표정·동작 강조에는 숫자 가중치(예: 1.2::blush, embarrassed::, looking away)를 선별적으로 활용할 수 있습니다.',
+              },
               negative: { type: 'string' },
               extraPrompts: { type: 'array', items: { type: 'string' } },
               seed: { type: 'integer' },

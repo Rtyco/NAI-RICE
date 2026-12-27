@@ -543,7 +543,9 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       scenePromptStyle: 'natural-heavy',
     });
     expect(defaultPrompt).toContain(DEFAULT_AGENT_SYSTEM_PROMPT);
+    expect(defaultPrompt).toContain('가중치 활용 기준');
     expect(defaultPrompt).toContain('캐릭터 프롬프트 [태그 전용');
+    expect(defaultPrompt).toContain('숫자 가중치(`1.15::tag::`');
     expect(defaultPrompt).toContain('씬 프롬프트 [자연어 중심');
     expect(defaultPrompt).toContain('보안 · 안전 규칙 (변경 불가)');
 
