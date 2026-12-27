@@ -97,7 +97,10 @@ export function capabilities(agent: AgentSettings, options = responseOptions(age
       fields.frequencyPenalty = ranges.frequencyPenalty;
     }
   };
-  if (route === 'vertex' || route === 'gemini') {
+  if (route === 'copilot') {
+    delete fields.maxOutput;
+    if (model !== 'auto') levels = ['minimal', ...common, 'xhigh', 'max'];
+  } else if (route === 'vertex' || route === 'gemini') {
     if (/^gemini-2\.5/.test(model)) {
       sample(true, true);
       fields.budget = model.includes('pro') ? numeric(128, 32768, true) : numeric(0, 24576, true);

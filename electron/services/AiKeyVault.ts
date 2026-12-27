@@ -7,7 +7,13 @@ import { maskMcpToken } from '../../src/core/ai/mcpConfig';
 import type { AgentKeyStatus, AgentProviderKind } from '../../src/core/ai/types';
 import { atomicWrite } from './fsUtils';
 
-const AGENT_PROVIDERS: AgentProviderKind[] = ['openai-compat', 'gemini', 'vertex', 'anthropic'];
+const AGENT_PROVIDERS: AgentProviderKind[] = [
+  'openai-compat',
+  'gemini',
+  'vertex',
+  'anthropic',
+  'copilot',
+];
 
 /** 암호화한 키와 토큰을 base64로 저장한다. */
 type AiVaultFile = {
@@ -120,6 +126,8 @@ export class AiKeyVault {
   async setProviderKey(provider: AgentProviderKind, rawKey: string): Promise<AgentKeyStatus> {
     const trimmed = rawKey.trim();
     if (!trimmed) return this.clearProviderKey(provider);
+    if (provider === 'copilot' && !trimmed.startsWith('github_pat_'))
+      throw new Error('Copilot Requests 권한을 가진 GitHub 개인용 세분화 토큰을 입력하십시오.');
     this.requireCipher('API 키');
     const value =
       provider === 'openai-compat' && this.compatibleEndpoint
@@ -151,12 +159,14 @@ export class AiKeyVault {
       'openai-compat': false,
       gemini: false,
       vertex: false,
+      copilot: false,
       anthropic: false,
     };
     const previews: Record<AgentProviderKind, string> = {
       'openai-compat': '',
       gemini: '',
       vertex: '',
+      copilot: '',
       anthropic: '',
     };
     let vertexAccount: AgentKeyStatus['vertexAccount'];

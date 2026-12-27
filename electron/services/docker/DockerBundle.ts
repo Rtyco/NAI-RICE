@@ -9,7 +9,7 @@ import type {
   DockerWorkspaceMode,
 } from '../../../src/shared/docker';
 
-const RUNTIME_DEP_NAMES = ['fflate', 'sharp', 'zod'] as const;
+const RUNTIME_DEP_NAMES = ['@microsoft/copilot-sdk', 'fflate', 'sharp', 'zod'] as const;
 export const DEFAULT_DOCKER_PROXY_PORT = 38471;
 
 export type BundleMeta = {

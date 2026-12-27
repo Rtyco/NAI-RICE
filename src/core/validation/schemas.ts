@@ -591,7 +591,7 @@ const agentCustomPricingSchema = z.object({
 const agentSettingsObjectSchema = z.object({
   responseProfiles: profilesSchema,
   provider: z
-    .enum(['openai-compat', 'gemini', 'vertex', 'anthropic'])
+    .enum(['openai-compat', 'gemini', 'vertex', 'anthropic', 'copilot'])
     .catch(DEFAULT_AGENT_SETTINGS.provider)
     .default(DEFAULT_AGENT_SETTINGS.provider),
   baseUrl: z.string().catch(DEFAULT_AGENT_SETTINGS.baseUrl).default(DEFAULT_AGENT_SETTINGS.baseUrl),

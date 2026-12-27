@@ -58,6 +58,7 @@ it.each(AGENT_ENDPOINT_PRESETS)('maps $id to its native payload', (preset) => {
     vertex: {
       generationConfig: { maxOutputTokens: 3000, thinkingConfig: { thinkingLevel: 'HIGH' } },
     },
+    copilot: {},
     anthropic: { output_config: { effort: 'high' }, max_tokens: 3000 },
   };
   expect(JSON.parse(JSON.stringify(responseParameters(agent)))).toEqual(expected[preset.id]);

@@ -8,7 +8,7 @@ const agentMentionRefSchema = z.object({
   label: z.string().min(1),
 });
 
-const agentProviderSchema = z.enum(['openai-compat', 'gemini', 'vertex', 'anthropic']);
+const agentProviderSchema = z.enum(['openai-compat', 'gemini', 'vertex', 'anthropic', 'copilot']);
 
 const agentSendSchema = z.object({
   text: z.string(),

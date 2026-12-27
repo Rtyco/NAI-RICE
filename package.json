@@ -27,6 +27,7 @@
     "checksums": "node scripts/checksums.mjs"
   },
   "dependencies": {
+    "@microsoft/copilot-sdk": "2.0.16",
     "fflate": "^0.8.2",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",

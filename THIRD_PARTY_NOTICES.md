@@ -51,20 +51,21 @@ SOFTWARE.
 
 설치 파일과 포터블 실행 파일에 들어 있는 라이브러리입니다(`npm ls --omit=dev` 기준).
 
-| 라이브러리                                              | 버전   | 라이선스                      | 저작권                              | 쓰는 곳                     |
-| ------------------------------------------------------- | ------ | ----------------------------- | ----------------------------------- | --------------------------- |
-| [Electron](https://github.com/electron/electron)        | 44.6.0 | MIT                           | Electron contributors, GitHub Inc.  | 데스크톱 실행 환경          |
-| [React](https://github.com/facebook/react)              | 19.2.8 | MIT                           | Meta Platforms, Inc. and affiliates | 화면                        |
-| [React DOM](https://github.com/facebook/react)          | 19.2.8 | MIT                           | Meta Platforms, Inc. and affiliates | 화면                        |
-| [scheduler](https://github.com/facebook/react)          | 0.27.0 | MIT                           | Meta Platforms, Inc. and affiliates | React 내부                  |
-| [Zustand](https://github.com/pmndrs/zustand)            | 5.0.15 | MIT                           | Paul Henschel                       | 화면 상태 관리              |
-| [Zod](https://github.com/colinhacks/zod)                | 4.5.4  | MIT                           | Colin McDonnell                     | 파일·요청 검증              |
-| [fflate](https://github.com/101arrowz/fflate)           | 0.8.3  | MIT                           | Arjun Barrett                       | NovelAI 응답 ZIP·메타데이터 |
-| [sharp](https://github.com/lovell/sharp)                | 0.35.5 | Apache-2.0                    | Lovell Fuller and contributors      | 이미지 자르기·변환          |
-| [@img/sharp-win32-x64](https://github.com/lovell/sharp) | 0.35.5 | Apache-2.0, LGPL-3.0-or-later | Lovell Fuller and contributors      | sharp의 Windows 실행 파일   |
-| [@img/colour](https://github.com/lovell/colour)         | 1.1.0  | MIT                           | Heather Arthur                      | sharp 내부                  |
-| [detect-libc](https://github.com/lovell/detect-libc)    | 2.1.2  | Apache-2.0                    | Lovell Fuller                       | sharp 내부                  |
-| [semver](https://github.com/npm/node-semver)            | 7.8.5  | ISC                           | Isaac Z. Schlueter and Contributors | sharp 내부                  |
+| 라이브러리                                              | 버전   | 라이선스                      | 저작권                              | 쓰는 곳                              |
+| ------------------------------------------------------- | ------ | ----------------------------- | ----------------------------------- | ------------------------------------ |
+| [Electron](https://github.com/electron/electron)        | 44.6.0 | MIT                           | Electron contributors, GitHub Inc.  | 데스크톱 실행 환경                   |
+| [React](https://github.com/facebook/react)              | 19.2.8 | MIT                           | Meta Platforms, Inc. and affiliates | 화면                                 |
+| [React DOM](https://github.com/facebook/react)          | 19.2.8 | MIT                           | Meta Platforms, Inc. and affiliates | 화면                                 |
+| [scheduler](https://github.com/facebook/react)          | 0.27.0 | MIT                           | Meta Platforms, Inc. and affiliates | React 내부                           |
+| [Zustand](https://github.com/pmndrs/zustand)            | 5.0.15 | MIT                           | Paul Henschel                       | 화면 상태 관리                       |
+| [Copilot SDK](https://github.com/microsoft/copilot-sdk) | 2.0.16 | MIT                           | Microsoft Corporation               | GitHub Copilot 연동 및 플랫폼 런타임 |
+| [Zod](https://github.com/colinhacks/zod)                | 4.5.4  | MIT                           | Colin McDonnell                     | 파일·요청 검증                       |
+| [fflate](https://github.com/101arrowz/fflate)           | 0.8.3  | MIT                           | Arjun Barrett                       | NovelAI 응답 ZIP·메타데이터          |
+| [sharp](https://github.com/lovell/sharp)                | 0.35.5 | Apache-2.0                    | Lovell Fuller and contributors      | 이미지 자르기·변환                   |
+| [@img/sharp-win32-x64](https://github.com/lovell/sharp) | 0.35.5 | Apache-2.0, LGPL-3.0-or-later | Lovell Fuller and contributors      | sharp의 Windows 실행 파일            |
+| [@img/colour](https://github.com/lovell/colour)         | 1.1.0  | MIT                           | Heather Arthur                      | sharp 내부                           |
+| [detect-libc](https://github.com/lovell/detect-libc)    | 2.1.2  | Apache-2.0                    | Lovell Fuller                       | sharp 내부                           |
+| [semver](https://github.com/npm/node-semver)            | 7.8.5  | ISC                           | Isaac Z. Schlueter and Contributors | sharp 내부                           |
 
 각 라이브러리의 라이선스 전문은 설치 폴더의 다음 위치에 함께 들어 있습니다.
 

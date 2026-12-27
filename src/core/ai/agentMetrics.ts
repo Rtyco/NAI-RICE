@@ -258,7 +258,7 @@ export function resolveModelSpec(input: {
       isLocal: false,
     };
   }
-  if (catalogMatch?.pricing) {
+  if (input.provider !== 'copilot' && catalogMatch?.pricing) {
     return {
       contextWindow,
       contextSource,

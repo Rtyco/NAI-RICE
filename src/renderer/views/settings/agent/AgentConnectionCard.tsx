@@ -151,6 +151,7 @@ export function AgentConnectionCard({
           { value: 'openai-compat', label: 'OpenAI 호환' },
           { value: 'gemini', label: 'Google Gemini API' },
           { value: 'vertex', label: 'Google Vertex AI' },
+          { value: 'copilot', label: 'GitHub Copilot' },
           { value: 'anthropic', label: 'Anthropic (Claude)' },
         ]}
         onChange={(provider) => {
@@ -390,7 +391,10 @@ export function AgentConnectionCard({
       {!isVertexServiceAccount && (
         <div className="agent-key-box">
           <div className="agent-key-head">
-            <span>API 키{needsKey ? '' : ' (선택)'}</span>
+            <span>
+              {agent.provider === 'copilot' ? 'GitHub 개인 토큰 (Copilot Requests)' : 'API 키'}
+              {needsKey ? '' : ' (선택)'}
+            </span>
             {keyStored && <code>{keyPreview}</code>}
           </div>
           <div className="agent-key-row">
@@ -398,7 +402,13 @@ export function AgentConnectionCard({
               type="password"
               value={keyInput}
               autoComplete="off"
-              placeholder={keyStored ? '새 API 키 입력' : 'sk-...'}
+              placeholder={
+                agent.provider === 'copilot'
+                  ? 'github_pat_…'
+                  : keyStored
+                    ? '새 API 키 입력'
+                    : 'sk-...'
+              }
               onChange={(event) => setKeyInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') onSaveKey();

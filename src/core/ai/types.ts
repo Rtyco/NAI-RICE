@@ -1,5 +1,5 @@
 import type { ResponseOptions } from './responseSettings';
-export type AgentProviderKind = 'openai-compat' | 'gemini' | 'vertex' | 'anthropic';
+export type AgentProviderKind = 'openai-compat' | 'gemini' | 'vertex' | 'anthropic' | 'copilot';
 
 export type VertexAuthMode = 'service-account' | 'api-key';
 
@@ -104,6 +104,7 @@ export const VERTEX_LOCATIONS: Array<{ value: string; label: string }> = [
 ];
 
 export type AgentModelOption = {
+  efforts?: string[];
   id: string;
   label: string;
   note?: string;
@@ -136,6 +137,13 @@ export const AGENT_ENDPOINT_PRESETS: Array<{
     baseUrl: 'http://127.0.0.1:1234/v1',
     defaultModel: 'gemma4:12b',
     local: true,
+  },
+  {
+    id: 'copilot',
+    label: 'GitHub Copilot',
+    provider: 'copilot',
+    baseUrl: 'https://github.com/copilot',
+    defaultModel: 'auto',
   },
   {
     id: 'openai',
@@ -194,6 +202,7 @@ export const AGENT_MODEL_CATALOG: Record<string, AgentModelOption[]> = {
     { id: 'qwen3.5:9b', label: 'Qwen 3.5 9B', note: '경량 도구 호출' },
     { id: 'qwen3.8:27b', label: 'Qwen 3.8 27B', note: '고성능 로컬' },
   ],
+  copilot: [{ id: 'auto', label: '자동 선택' }],
   openai: [
     { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', note: '에이전트·일상 균형 권장' },
     { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', note: '최상위 추론·복잡한 작업' },

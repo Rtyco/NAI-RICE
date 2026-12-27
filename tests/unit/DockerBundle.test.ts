@@ -153,7 +153,15 @@ describe('DockerBundle helpers', () => {
       packages: Record<string, { integrity?: string }>;
     };
     expect(depsLock.lockfileVersion).toBe(3);
-    expect(Object.keys(depsPkg.dependencies).sort()).toEqual(['fflate', 'sharp', 'zod']);
+    expect(Object.keys(depsPkg.dependencies).sort()).toEqual([
+      '@microsoft/copilot-sdk',
+      'fflate',
+      'sharp',
+      'zod',
+    ]);
+    expect(depsLock.packages['node_modules/@microsoft/copilot-sdk-linux-x64']?.integrity).toMatch(
+      /^sha512-/,
+    );
     expect(depsLock.packages['node_modules/sharp']?.integrity).toMatch(/^sha512-/);
     expect(depsLock.packages['node_modules/@img/sharp-linux-x64']?.integrity).toMatch(/^sha512-/);
     expect(depsLock.packages['node_modules/electron']).toBeUndefined();

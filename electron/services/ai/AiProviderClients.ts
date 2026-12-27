@@ -1,3 +1,4 @@
+import { copilotModels, callCopilot } from './CopilotProvider';
 import { googleStream, anthropicStream } from './AgentStream';
 import { openAiStream, type StreamSink } from './AgentStream';
 import { effectiveOptions, capabilities } from '../../../src/core/ai/responseSettings';
@@ -178,6 +179,22 @@ export async function fetchProviderModels(input: {
     return { result: { ok: false, models: fallback, message: endpoint.error }, updatedMeta: false };
   }
 
+  if (agent.provider === 'copilot') {
+    try {
+      const models = await copilotModels(apiKey);
+      for (const m of models) onModelMeta(m.id, { contextWindow: m.contextWindow });
+      return { result: { ok: true, models }, updatedMeta: models.length > 0 };
+    } catch (e) {
+      return {
+        result: {
+          ok: false,
+          models: fallback,
+          message: e instanceof Error ? e.message : 'Copilot 모델 목록을 불러오지 못했습니다.',
+        },
+        updatedMeta: false,
+      };
+    }
+  }
   if (agent.provider === 'vertex') {
     return {
       result: {
@@ -401,6 +418,25 @@ export async function testProviderConnection(input: {
   const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
   if (!endpoint.ok) return { ok: false, message: endpoint.error };
 
+  if (agent.provider === 'copilot') {
+    try {
+      const models = await copilotModels(apiKey);
+      if (
+        !models.length ||
+        (agent.model !== 'auto' && !models.some((m) => m.id === agent.model.trim()))
+      )
+        return {
+          ok: false,
+          message: '선택한 모델을 사용할 수 없습니다. 모델 목록을 새로 고치십시오.',
+        };
+      return { ok: true, message: 'GitHub Copilot 연결 성공 · 모델 ' + models.length + '개' };
+    } catch (e) {
+      return {
+        ok: false,
+        message: e instanceof Error ? e.message : 'GitHub Copilot에 연결하지 못했습니다.',
+      };
+    }
+  }
   const model = agent.model.trim();
   if (!model) return { ok: false, message: '모델 이름을 입력하십시오.' };
 
@@ -1110,6 +1146,17 @@ export async function callAgentProvider(input: {
         parameters.stream_options = { include_usage: true };
     }
     const systemPrompt = systemPromptOverride ?? buildAgentSystemPrompt(agent, tagValidation);
+    if (agent.provider === 'copilot')
+      return await callCopilot({
+        agent,
+        apiKey,
+        conversation,
+        systemPrompt,
+        tools,
+        signal: controller.signal,
+        sink,
+        compact: systemPromptOverride !== undefined,
+      });
     if (agent.provider === 'gemini') {
       return await callGeminiEndpoint(
         fetchImpl,

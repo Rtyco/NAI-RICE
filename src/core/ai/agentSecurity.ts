@@ -32,6 +32,15 @@ export function validateAgentEndpointUrl(
   provider: AgentProviderKind,
   rawBaseUrl: string,
 ): EndpointValidation {
+  if (provider === 'copilot')
+    return {
+      ok: true,
+      url: 'https://github.com/copilot',
+      isLocal: false,
+      trust: 'cloud-paid',
+      notice:
+        'GitHub Copilot으로 요청 내용이 전송됩니다. 구독 사용량이 차감되거나 추가 요금이 발생할 수 있습니다.',
+    };
   if (provider === 'gemini') {
     return {
       ok: true,

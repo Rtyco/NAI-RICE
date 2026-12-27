@@ -181,8 +181,14 @@ function createPreviewApi(): DesktopApi {
     onMcpLibraryChanged: none,
 
     agentKeyStatus: async () => ({
-      stored: { 'openai-compat': false, gemini: false, vertex: false, anthropic: false },
-      previews: { 'openai-compat': '', gemini: '', vertex: '', anthropic: '' },
+      stored: {
+        'openai-compat': false,
+        gemini: false,
+        vertex: false,
+        copilot: false,
+        anthropic: false,
+      },
+      previews: { 'openai-compat': '', gemini: '', vertex: '', copilot: '', anthropic: '' },
       secureStorageAvailable: true,
     }),
     agentSaveKey: unsupported,

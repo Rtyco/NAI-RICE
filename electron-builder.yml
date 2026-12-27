@@ -21,6 +21,7 @@ extraFiles:
 # Electron 기본 ffmpeg.dll 대신 특허 코덱이 없는 빌드를 넣는다(영상·음성을 쓰지 않으므로 기능 차이 없음).
 afterPack: scripts/free-ffmpeg.cjs
 asarUnpack:
+  - node_modules/@microsoft/copilot-sdk-*/**/*
   - node_modules/sharp/**/*
   - node_modules/@img/**/*
 # 같은 PC의 다른 프로그램이 이 실행 파일을 Node 인터프리터로 쓰거나 app.asar를 바꿔치기하지 못하게 한다.

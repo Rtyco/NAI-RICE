@@ -1,3 +1,4 @@
+import { useAgentStore } from '../../../agentStore';
 import {
   capabilities,
   profileKey,
@@ -38,7 +39,16 @@ export function AgentResponseCard({
   onPatch: (patch: Partial<AgentSettings>) => void;
 }) {
   const options = responseOptions(agent);
-  const { route, fields, levels: efforts } = capabilities(agent, options);
+  const { route, fields, levels: choices } = capabilities(agent, options);
+  const supported = useAgentStore((s) =>
+    s.fetchedModelsKey === agent.provider + ':' + agent.baseUrl.replace(/\/+$/, '')
+      ? s.fetchedModels.find((m) => m.id === agent.model)?.efforts
+      : undefined,
+  );
+  const efforts =
+    route === 'copilot'
+      ? choices.filter((c) => supported?.includes(c) || options.effort === c)
+      : choices;
   const key = profileKey(agent);
   if (!key) return null;
   const save = (next: ResponseOptions) =>
@@ -155,7 +165,7 @@ export function AgentResponseCard({
         )}
         {number('budget')}
         {number('maxOutput')}
-        {fields.temperature ? (
+        {route === 'copilot' ? null : fields.temperature ? (
           number('temperature')
         ) : (
           <label className="field">

@@ -50,8 +50,14 @@ const INITIAL_SESSION: AgentSessionState = {
 };
 
 const INITIAL_KEY_STATUS: AgentKeyStatus = {
-  stored: { 'openai-compat': false, gemini: false, vertex: false, anthropic: false },
-  previews: { 'openai-compat': '', gemini: '', vertex: '', anthropic: '' },
+  stored: {
+    'openai-compat': false,
+    gemini: false,
+    vertex: false,
+    copilot: false,
+    anthropic: false,
+  },
+  previews: { 'openai-compat': '', gemini: '', vertex: '', copilot: '', anthropic: '' },
   secureStorageAvailable: true,
 };
 
