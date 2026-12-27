@@ -1,3 +1,4 @@
+import type * as ChildProcess from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +28,13 @@ import {
   validateTailscaleExtraArgs,
 } from '../../electron/services/docker/DockerBundle';
 import { DockerService } from '../../electron/services/DockerService';
+
+// 실제 Tailscale이 연결돼 있으면 상태 조회만으로 테스트용 키가 지워진다.
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof ChildProcess>()),
+  execFile: (_file: string, _args: string[], _options: unknown, done: (error: Error) => void) =>
+    done(new Error('Docker unavailable')),
+}));
 
 const tempDirs: string[] = [];
 
@@ -324,6 +332,7 @@ describe('DockerService staging & shortcuts', () => {
       extraArgs: '',
     });
     expect(saved.configured).toBe(true);
+    expect(saved.dockerInstalled).toBe(false);
     expect(saved.sharesWorkspace).toBe(true);
     expect(saved.config.networkMode).toBe('tailscale');
     expect(saved.config.hasAuthKey).toBe(true);
