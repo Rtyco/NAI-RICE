@@ -1,6 +1,11 @@
+import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { CopilotClient, CreateSessionOptions } from '@microsoft/copilot-sdk';
-import { callCopilot, createCopilotClient } from '../../electron/services/ai/CopilotProvider';
+import {
+  buildCopilotEnv,
+  callCopilot,
+  createCopilotClient,
+} from '../../electron/services/ai/CopilotProvider';
 import { DEFAULT_AGENT_SETTINGS } from '../../src/core/ai/types';
 import { validateAgentEndpointUrl } from '../../src/core/ai/agentSecurity';
 
@@ -120,4 +125,24 @@ it('enables OS credential storage only for Windows desktop OAuth', async () => {
       runtime: { baseDirectory: 'work', workingDirectory: 'work' },
     },
   });
+});
+
+it('isolates HOME/XDG dirs on Linux, strips undefined vars, and injects fallback SSL_CERT_FILE', () => {
+  const linuxEnv = buildCopilotEnv('/tmp/nai-rice-github-abc', {
+    platform: 'linux',
+    sourceEnv: { PATH: '/usr/bin', HOME: '/home/node', SSL_CERT_FILE: undefined },
+    caCertFile: '/tmp/nai-rice-github-abc/ca-certificates.pem',
+  });
+  expect(linuxEnv.HOME).toBe('/tmp/nai-rice-github-abc');
+  expect(linuxEnv.XDG_CONFIG_HOME).toBe(path.join('/tmp/nai-rice-github-abc', 'config'));
+  expect(linuxEnv.XDG_CACHE_HOME).toBe(path.join('/tmp/nai-rice-github-abc', 'cache'));
+  expect(linuxEnv.SSL_CERT_FILE).toBe('/tmp/nai-rice-github-abc/ca-certificates.pem');
+  expect(Object.values(linuxEnv).every((v) => typeof v === 'string')).toBe(true);
+
+  const customCertEnv = buildCopilotEnv('/tmp/nai-rice-github-abc', {
+    platform: 'linux',
+    sourceEnv: { PATH: '/usr/bin', SSL_CERT_FILE: '/custom/ca.pem' },
+    caCertFile: '/tmp/nai-rice-github-abc/ca-certificates.pem',
+  });
+  expect(customCertEnv.SSL_CERT_FILE).toBe('/custom/ca.pem');
 });

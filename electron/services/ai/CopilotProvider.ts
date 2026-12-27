@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
+import { rootCertificates } from 'node:tls';
 import type { CopilotClient, CreateSessionOptions } from '@microsoft/copilot-sdk';
 import type { AgentModelOption, AgentSettings } from '../../../src/core/ai/types';
 import { effectiveOptions } from '../../../src/core/ai/responseSettings';
@@ -26,6 +27,69 @@ export function savedCopilotAccount(key?: string): CopilotAccount | undefined {
   return JSON.parse(key) as CopilotAccount;
 }
 
+const INHERITED_ENV_KEYS = [
+  'SystemRoot',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'PATH',
+  'HOME',
+  'USERPROFILE',
+  'LOCALAPPDATA',
+  'APPDATA',
+  'LANG',
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
+  'NO_PROXY',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+] as const;
+
+const LINUX_SYSTEM_CA_FILES = [
+  '/etc/ssl/certs/ca-certificates.crt',
+  '/etc/pki/tls/certs/ca-bundle.crt',
+  '/etc/ssl/cert.pem',
+];
+
+export function buildCopilotEnv(
+  home: string,
+  options: {
+    platform?: NodeJS.Platform;
+    sourceEnv?: NodeJS.ProcessEnv;
+    caCertFile?: string;
+  } = {},
+): Record<string, string> {
+  const platform = options.platform ?? process.platform;
+  const sourceEnv = options.sourceEnv ?? process.env;
+  const env: Record<string, string> = {};
+  for (const key of INHERITED_ENV_KEYS) {
+    const value = sourceEnv[key];
+    if (value !== undefined) env[key] = value;
+  }
+  env.GH_CONFIG_DIR = path.join(home, 'gh');
+  if (platform === 'linux') {
+    // Docker 컨테이너는 read_only 루트(/home/node)를 쓰므로 쓰기 가능한 임시 디렉터리로 격리한다.
+    env.HOME = home;
+    env.XDG_CONFIG_HOME = path.join(home, 'config');
+    env.XDG_CACHE_HOME = path.join(home, 'cache');
+    env.XDG_DATA_HOME = path.join(home, 'data');
+    env.XDG_STATE_HOME = path.join(home, 'state');
+  }
+  if (options.caCertFile && !env.SSL_CERT_FILE) {
+    env.SSL_CERT_FILE = options.caCertFile;
+  }
+  return env;
+}
+
+async function ensureLinuxCaCertFile(dir: string): Promise<string | undefined> {
+  if (process.platform !== 'linux' || process.env.SSL_CERT_FILE) return undefined;
+  if (LINUX_SYSTEM_CA_FILES.some((file) => existsSync(file))) return undefined;
+  if (!rootCertificates.length) return undefined;
+  const certFile = path.join(dir, 'ca-certificates.pem');
+  await writeFile(certFile, `${rootCertificates.join('\n')}\n`, { mode: 0o600 });
+  return certFile;
+}
+
 export async function createCopilotClient(
   auth: string | Pick<CopilotAccount, 'directory' | 'temporary'>,
   dir: string,
@@ -33,6 +97,7 @@ export async function createCopilotClient(
   const home = typeof auth === 'string' ? dir : auth.directory;
   const windowsOAuth = typeof auth !== 'string' && !auth.temporary && process.platform === 'win32';
   const { CopilotClient, RuntimeConnection } = await import('@microsoft/copilot-sdk');
+  const caCertFile = await ensureLinuxCaCertFile(dir);
   const platform = 'win32-' + process.arch;
   const exe =
     process.resourcesPath &&
@@ -49,27 +114,7 @@ export async function createCopilotClient(
   const runtime = RuntimeConnection.forSpawnedStdio({
     baseDirectory: home,
     workingDirectory: dir,
-    env: {
-      GH_CONFIG_DIR: path.join(home, 'gh'),
-      ...Object.fromEntries(
-        [
-          'SystemRoot',
-          'TEMP',
-          'TMP',
-          'TMPDIR',
-          'PATH',
-          'HOME',
-          'USERPROFILE',
-          'LOCALAPPDATA',
-          'APPDATA',
-          'LANG',
-          'HTTPS_PROXY',
-          'HTTP_PROXY',
-          'NO_PROXY',
-          'SSL_CERT_FILE',
-        ].map((k) => [k, process.env[k]]),
-      ),
-    },
+    env: buildCopilotEnv(home, { caCertFile }),
     ...(process.platform === 'win32' && exe && existsSync(exe) ? { path: exe } : {}),
   });
   return new CopilotClient({

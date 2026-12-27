@@ -95,6 +95,11 @@ export class CopilotLogin {
       const auth = client.rpc.account.authenticate;
       const flow = await auth.begin({ kind: 'gitHub', method: 'device-code' });
       const code = await auth.advance(flow);
+      if (code.kind === 'failed') {
+        console.error(
+          `[copilot-login] device flow failed (${code.reason}): ${code.message ?? 'unknown'}`,
+        );
+      }
       if (
         code.kind !== 'device-code' ||
         !/^https:\/\/github\.com\/login\/device\/?$/i.test(code.verificationUri) ||
@@ -122,7 +127,10 @@ export class CopilotLogin {
       this.pending = p;
       this.advance(p, false);
       return state;
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message !== failed) {
+        console.error('[copilot-login] start failed:', error.message);
+      }
       await client?.stop().catch(() => undefined);
       if (dir) await discard(dir);
       throw new Error(failed);
@@ -137,7 +145,11 @@ export class CopilotLogin {
     void p.client.rpc.account.authenticate
       .advance({ ...p.flow, ...(consent ? { allowPlaintext: true } : {}) })
       .then((step) => this.receive(p, step, consent))
-      .catch(() => {
+      .catch((error: unknown) => {
+        console.error(
+          '[copilot-login] advance failed:',
+          error instanceof Error ? error.message : String(error),
+        );
         p.error = failed;
       });
   }
@@ -161,11 +173,15 @@ export class CopilotLogin {
     ) {
       const { login, accountId } = step.account;
       p.ready = { login, accountId, directory: p.dir, temporary: this.vault.web };
-    } else
+    } else {
+      if (step.kind === 'failed' && step.reason !== 'cancelled') {
+        console.error(`[copilot-login] auth failed (${step.reason}): ${step.message ?? 'unknown'}`);
+      }
       p.error =
         step.kind === 'failed' && step.reason === 'cancelled'
           ? 'GitHub 로그인이 취소되었습니다.'
           : failed;
+    }
   }
 
   private async close(p: Pending, keep: boolean) {

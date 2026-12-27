@@ -120,6 +120,8 @@ describe('DockerBundle helpers', () => {
     expect(dockerfile).toContain('COPY deps-package.json ./package.json');
     expect(dockerfile).toContain('COPY deps-package-lock.json ./package-lock.json');
     expect(dockerfile).toContain('npm ci --omit=dev --ignore-scripts');
+    expect(dockerfile).toContain('ca-certificates');
+    expect(dockerfile).toContain('libssl3');
     expect(dockerfile).toContain('COPY package.json ./');
 
     const fallbackDockerfile = renderRuntimeDockerfile(false);
