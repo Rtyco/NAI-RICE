@@ -1,3 +1,4 @@
+import { updateProfiles } from '../../src/core/ai/responseSettings';
 import type { CardResult } from '../../src/shared/webRisu';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -404,6 +405,52 @@ describe('WebHttpServer security & RPC', () => {
     return { rpc, headers };
   }
 
+  it('serves only the originating tab its live draft and finalizes once', async () => {
+    const stream = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = stream.writable.getWriter();
+    const encode = (data: unknown) =>
+      new TextEncoder().encode('data: ' + JSON.stringify(data) + '\n\n');
+    const fetcher = vi.fn(
+      async () =>
+        new Response(stream.readable, { headers: { 'Content-Type': 'text/event-stream' } }),
+    );
+    const { baseUrl } = await bootTestServer({ webAgent: true, agentFetch: fetcher });
+    const { rpc } = await agentClient(baseUrl);
+    const { library, revision, instanceId } = await rpc('library:load');
+    library.settings.agent.responseProfiles = updateProfiles(library.settings.agent, {
+      stream: true,
+    });
+    const version = await rpc('library:save', { instanceId, baseRevision: revision, library });
+    const base = { tab: 'stream-test-000001', args: [], version };
+    const { state } = await rpc('agent:state', base);
+    const run = rpc('agent:send', {
+      ...base,
+      sessionId: state.sessionId,
+      args: [{ text: 'test' }],
+    });
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    try {
+      await writer.write(encode({ choices: [{ delta: { content: 'partial' } }] }));
+      const live = await rpc('agent:state', base);
+      const request = { ...base, runId: live.runId, responseId: live.state.responseId };
+      await vi.waitFor(async () =>
+        expect(await rpc('agent:draft', request)).toMatchObject({ text: 'partial' }),
+      );
+      expect(await rpc('agent:draft', { ...request, tab: 'stream-test-000002' })).toBeNull();
+      expect(await rpc('agent:draft', { ...request, runId: 'stale' })).toBeNull();
+      expect(JSON.stringify(live.state)).not.toContain('partial');
+      await writer.write(
+        encode({ choices: [{ delta: { content: ' answer' }, finish_reason: 'stop' }] }),
+      );
+      await writer.write(new TextEncoder().encode('data: [DONE]\n\n'));
+      const final = await run;
+      expect(final.messages.at(-1).text).toBe('partial answer');
+      expect(await rpc('agent:draft', request)).toBeNull();
+    } finally {
+      await writer.close().catch(() => undefined);
+      await run;
+    }
+  });
   it('keeps cards and conversations across agent disable, restart and re-enable', async () => {
     const first = await bootTestServer({
       webAgent: true,

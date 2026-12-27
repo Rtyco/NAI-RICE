@@ -7,7 +7,8 @@
 ### AI 에이전트 · MCP
 
 - AI 에이전트 채팅(`Ctrl+Shift+A`)에서 현재 작업과 첨부한 자료를 바탕으로 캐릭터·씬 모음 작성, 생성 큐 등록, 결과 내보내기
-- OpenAI 호환 서버, Google Gemini·Vertex AI, Anthropic 연결
+- OpenAI 호환 서버, Google Gemini·Vertex AI, Anthropic, GitHub Copilot 연결
+- 모델별 온도·추론 강도·최대 출력 토큰 설정과 응답 스트리밍
 - 대화별 기록과 참조 항목 관리, 단계별 실행 계획, 도구별 승인과 실행 취소
 - 토큰·비용 확인, 요청당 실행 한도 설정과 「계속 진행」
 - 내장 태그 사전 검색과 프롬프트 저장 시 태그 검증

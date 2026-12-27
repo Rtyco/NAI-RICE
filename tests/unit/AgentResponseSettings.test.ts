@@ -63,3 +63,19 @@ it.each(AGENT_ENDPOINT_PRESETS)('maps $id to its native payload', (preset) => {
   };
   expect(JSON.parse(JSON.stringify(responseParameters(agent)))).toEqual(expected[preset.id]);
 });
+it('filters options not advertised by the OpenRouter model', () => {
+  const preset = AGENT_ENDPOINT_PRESETS.find((p) => p.id === 'openrouter')!;
+  const base = { ...initial, ...preset, model: preset.defaultModel };
+  const agent = {
+    ...base,
+    responseProfiles: updateProfiles(base, {
+      effort: 'high',
+      temperature: 0,
+      topK: 5,
+      maxOutput: 9000,
+    }),
+  };
+  expect(
+    JSON.parse(JSON.stringify(responseParameters(agent, ['temperature', 'max_tokens']))),
+  ).toEqual({ temperature: 0, max_tokens: 9000 });
+});

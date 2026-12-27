@@ -91,7 +91,7 @@ export class AiAgentService {
   private readonly sessionStore?: AgentSessionStore;
   private readonly modelMetaCache = new Map<
     string,
-    { contextWindow?: number; pricing?: AgentCustomPricing }
+    { contextWindow?: number; pricing?: AgentCustomPricing; supportedParameters?: string[] }
   >();
   private sessionId: string = randomUUID();
   private sessionTitle = '새 대화';
@@ -135,7 +135,7 @@ export class AiAgentService {
   };
   private cacheModelMeta(
     id: string,
-    meta: { contextWindow?: number; pricing?: AgentCustomPricing },
+    meta: { contextWindow?: number; pricing?: AgentCustomPricing; supportedParameters?: string[] },
   ): void {
     this.modelMetaCache.delete(id);
     this.modelMetaCache.set(id, meta);
@@ -301,7 +301,7 @@ export class AiAgentService {
     const { agent, mcp } = this.deps.getSettings();
     const systemPrompt = buildAgentSystemPrompt(agent, mcp.tagValidation);
     const definitions = this.deps.tools.definitions();
-    const liveMeta = this.modelMetaCache.get(agent.model.trim());
+    const liveMeta = this.modelMetaCache.get(profileKey(agent));
     const spec = resolveModelSpec({
       provider: agent.provider,
       baseUrl: agent.baseUrl,
@@ -640,7 +640,7 @@ export class AiAgentService {
       baseUrl: agent.baseUrl,
       model: agent.model,
       customPricing: agent.customPricing,
-      liveMetadata: this.modelMetaCache.get(agent.model.trim()),
+      liveMetadata: this.modelMetaCache.get(profileKey(agent)),
     });
     const cost = calculateTurnCost(
       {
@@ -1117,8 +1117,8 @@ export class AiAgentService {
       agent,
       apiKey,
       onModelMeta: (id, meta) => {
-        const existing = this.modelMetaCache.get(id);
-        this.cacheModelMeta(id, { ...existing, ...meta });
+        const key = profileKey({ ...agent, model: id });
+        this.cacheModelMeta(key, meta);
       },
     });
     if (updatedMeta) this.emit();
@@ -1724,6 +1724,7 @@ export class AiAgentService {
           }
         : undefined;
     return callAgentProvider({
+      supportedParameters: this.modelMetaCache.get(profileKey(agent))?.supportedParameters,
       onText,
       fetchImpl: this.fetchImpl,
       vertexCache: this.vertexTokenCache,

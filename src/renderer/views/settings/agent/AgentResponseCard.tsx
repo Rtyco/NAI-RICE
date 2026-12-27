@@ -39,15 +39,19 @@ export function AgentResponseCard({
   onPatch: (patch: Partial<AgentSettings>) => void;
 }) {
   const options = responseOptions(agent);
-  const { route, fields, levels: choices } = capabilities(agent, options);
-  const supported = useAgentStore((s) =>
+  const model = useAgentStore((s) =>
     s.fetchedModelsKey === agent.provider + ':' + agent.baseUrl.replace(/\/+$/, '')
-      ? s.fetchedModels.find((m) => m.id === agent.model)?.efforts
+      ? s.fetchedModels.find((m) => m.id === agent.model)
       : undefined,
   );
+  const {
+    route,
+    fields,
+    levels: choices,
+  } = capabilities(agent, options, model?.supportedParameters);
   const efforts =
     route === 'copilot'
-      ? choices.filter((c) => supported?.includes(c) || options.effort === c)
+      ? choices.filter((c) => model?.efforts?.includes(c) || options.effort === c)
       : choices;
   const key = profileKey(agent);
   if (!key) return null;
@@ -125,7 +129,7 @@ export function AgentResponseCard({
           disabled={!Object.values(options).some((v) => v !== undefined)}
           onClick={() => save({})}
         >
-          현재 모델 초기화
+          응답 설정 초기화
         </button>
       }
     >
@@ -170,13 +174,13 @@ export function AgentResponseCard({
         ) : (
           <label className="field">
             <span>온도</span>
-            <input disabled placeholder="현재 모델 또는 추론 설정에서 지원하지 않음" />
+            <input disabled placeholder="현재 모델·추론 설정에서 지원하지 않음" />
           </label>
         )}
       </div>
       {extra.length > 0 && (
         <details>
-          <summary>고급 설정</summary>
+          <summary className="agent-advanced-summary">고급 설정</summary>
           <div className="two-column-fields">
             {extra.map(number)}
             {route === 'custom' && (

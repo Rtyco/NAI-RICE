@@ -79,7 +79,11 @@ export function updateProfiles(agent: AgentSettings, options: ResponseOptions) {
   return profiles.slice(0, 100);
 }
 
-export function capabilities(agent: AgentSettings, options = responseOptions(agent)) {
+export function capabilities(
+  agent: AgentSettings,
+  options = responseOptions(agent),
+  supported?: readonly string[],
+) {
   const route =
     AGENT_ENDPOINT_PRESETS.find(
       (p) => p.provider === agent.provider && p.baseUrl === endpoint(agent),
@@ -138,6 +142,20 @@ export function capabilities(agent: AgentSettings, options = responseOptions(age
     levels = ['none', 'minimal', ...common, 'xhigh', 'max'];
     if (!options.effort) fields.budget = numeric(1, 2_000_000, true);
     sample(true, true);
+    if (supported) {
+      const keys: Partial<Record<NumericSetting, string>> = {
+        temperature: 'temperature',
+        topP: 'top_p',
+        topK: 'top_k',
+        maxOutput: 'max_tokens',
+        frequencyPenalty: 'frequency_penalty',
+        presencePenalty: 'presence_penalty',
+        budget: 'reasoning',
+      };
+      for (const [key, param] of Object.entries(keys))
+        if (!supported.includes(param)) delete fields[key as NumericSetting];
+      if (!supported.includes('reasoning')) levels = [];
+    }
   } else if (route === 'lmstudio') {
     sample(true, true);
     fields.repeatPenalty = ranges.repeatPenalty;
@@ -149,9 +167,9 @@ export function capabilities(agent: AgentSettings, options = responseOptions(age
   return { route, fields, levels };
 }
 
-export function effectiveOptions(agent: AgentSettings) {
+export function effectiveOptions(agent: AgentSettings, supported?: readonly string[]) {
   const opts = responseOptions(agent);
-  const { fields, levels, route } = capabilities(agent, opts);
+  const { fields, levels, route } = capabilities(agent, opts, supported);
   const clean: ResponseOptions = { stream: opts.stream };
   if (opts.effort && levels.includes(opts.effort)) clean.effort = opts.effort;
   for (const key of Object.keys(fields) as NumericSetting[]) {

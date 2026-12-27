@@ -1,7 +1,10 @@
 import { capabilities, effectiveOptions } from '../../../src/core/ai/responseSettings';
 import type { AgentSettings } from '../../../src/core/ai/types';
-export function responseParameters(agent: AgentSettings): Record<string, unknown> {
-  const o = effectiveOptions(agent);
+export function responseParameters(
+  agent: AgentSettings,
+  supported?: readonly string[],
+): Record<string, unknown> {
+  const o = effectiveOptions(agent, supported);
   const { route } = capabilities(agent);
   const { temperature, topP, topK, maxOutput, budget, effort, presencePenalty, frequencyPenalty } =
     o;

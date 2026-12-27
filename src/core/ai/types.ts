@@ -105,6 +105,7 @@ export const VERTEX_LOCATIONS: Array<{ value: string; label: string }> = [
 
 export type AgentModelOption = {
   efforts?: string[];
+  supportedParameters?: string[];
   id: string;
   label: string;
   note?: string;

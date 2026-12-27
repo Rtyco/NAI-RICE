@@ -1,8 +1,6 @@
 import { copilotModels, callCopilot } from './CopilotProvider';
-import { googleStream, anthropicStream } from './AgentStream';
-import { openAiStream, type StreamSink } from './AgentStream';
-import { effectiveOptions, capabilities } from '../../../src/core/ai/responseSettings';
-import { profileKey } from '../../../src/core/ai/responseSettings';
+import { googleStream, anthropicStream, openAiStream, type StreamSink } from './AgentStream';
+import { effectiveOptions, capabilities, profileKey } from '../../../src/core/ai/responseSettings';
 import { responseParameters } from './responseParameters';
 import { createSign, randomUUID } from 'node:crypto';
 import { buildAgentSystemPrompt } from '../../../src/core/ai/agentPrompt';
@@ -170,7 +168,10 @@ export async function fetchProviderModels(input: {
   fetchImpl: FetchLike;
   agent: AgentSettings;
   apiKey?: string;
-  onModelMeta: (id: string, meta: { contextWindow?: number; pricing?: AgentCustomPricing }) => void;
+  onModelMeta: (
+    id: string,
+    meta: { contextWindow?: number; pricing?: AgentCustomPricing; supportedParameters?: string[] },
+  ) => void;
 }): Promise<{ result: AgentModelListResult; updatedMeta: boolean }> {
   const { fetchImpl, agent, apiKey, onModelMeta } = input;
   const fallback = catalogModelsFor(agent.provider, agent.baseUrl);
@@ -241,6 +242,7 @@ export async function fetchProviderModels(input: {
         };
       }
       type RawModelEntry = {
+        supported_parameters?: unknown;
         id?: string;
         name?: string;
         context_length?: number;
@@ -278,10 +280,16 @@ export async function fetchProviderModels(input: {
                   ...(cacheWritePerM !== undefined ? { cacheWritePerMillion: cacheWritePerM } : {}),
                 }
               : undefined;
-          if (contextWindow || pricing) {
-            onModelMeta(id, { contextWindow, pricing });
+          const supportedParameters = Array.isArray(item.supported_parameters)
+            ? item.supported_parameters
+                .filter((v): v is string => typeof v === 'string')
+                .slice(0, 128)
+            : undefined;
+          if (contextWindow || pricing || supportedParameters) {
+            onModelMeta(id, { contextWindow, pricing, supportedParameters });
           }
           const opt: AgentModelOption = {
+            ...(supportedParameters ? { supportedParameters } : {}),
             id,
             label: item.name && item.name !== id ? `${item.name} (${id})` : id,
             ...(contextWindow ? { contextWindow } : {}),
@@ -1102,6 +1110,7 @@ export async function callAgentProvider(input: {
   outerSignal: AbortSignal;
   systemPromptOverride?: string;
   onText?: (text: string) => void;
+  supportedParameters?: string[];
 }): Promise<ProviderResponse> {
   const {
     fetchImpl,
@@ -1135,7 +1144,9 @@ export async function callAgentProvider(input: {
   sink?.heartbeat();
   try {
     const parameters: Record<string, unknown> =
-      systemPromptOverride === undefined ? responseParameters(agent) : {};
+      systemPromptOverride === undefined
+        ? responseParameters(agent, input.supportedParameters)
+        : {};
     if (sink && agent.provider === 'anthropic') parameters.stream = true;
     if (sink && agent.provider === 'openai-compat') {
       parameters.stream = true;
