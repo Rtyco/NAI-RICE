@@ -119,3 +119,105 @@ export async function openAiStream(response: Response, sink: StreamSink) {
     usage,
   };
 }
+export async function googleStream(response: Response, sink: StreamSink) {
+  const parts: Item[] = [];
+  let finishReason = '',
+    usageMetadata: unknown;
+  for await (const event of events(response, sink)) {
+    if (!event) break;
+    if (event.usageMetadata) usageMetadata = event.usageMetadata;
+    if (!Array.isArray(event.candidates) || !event.candidates.length) continue;
+    const first = object(event.candidates[0]);
+    finishReason = string(first.finishReason) || finishReason;
+    const chunk = object(first.content ?? {}).parts;
+    if (!Array.isArray(chunk)) continue;
+    for (const raw of chunk) {
+      const part = object(raw);
+      if (!part.thought && part.text) sink.text(string(part.text));
+      if (part.functionCall) {
+        const fn = object(part.functionCall);
+        if (!fn.name || fn.partialArgs || fn.willContinue)
+          throw new Error('완성되지 않은 도구 호출입니다.');
+      }
+      const last = parts.at(-1);
+      if (
+        last &&
+        typeof last.text === 'string' &&
+        typeof part.text === 'string' &&
+        !last.thoughtSignature &&
+        !last.thought_signature &&
+        !last.thought &&
+        !part.thought
+      ) {
+        parts[parts.length - 1] = { ...part, text: last.text + part.text };
+      } else parts.push(part);
+    }
+  }
+  if (!finishReason) throw new Error('Google 응답이 중단되었습니다. 사용량이 청구될 수 있습니다.');
+  return { candidates: [{ content: { parts }, finishReason }], usageMetadata };
+}
+
+export async function anthropicStream(response: Response, sink: StreamSink) {
+  const content: Item[] = [],
+    usage: Item = {};
+  const open = new Map<number, string>();
+  let stop = '',
+    done = false;
+  for await (const evt of events(response, sink)) {
+    if (!evt) break;
+    if (evt.type === 'message_start') Object.assign(usage, object(evt.message).usage);
+    if (evt.type === 'message_delta') {
+      Object.assign(usage, evt.usage);
+      stop = string(object(evt.delta).stop_reason) || stop;
+    }
+    if (evt.type === 'message_stop') {
+      done = true;
+      break;
+    }
+    if (!string(evt.type).startsWith('content_block_')) continue;
+    const i = evt.index;
+    if (typeof i !== 'number' || !Number.isSafeInteger(i) || i < 0 || i > content.length)
+      throw new Error('Claude 응답 순서가 올바르지 않습니다.');
+    if (evt.type === 'content_block_start') {
+      if (i !== content.length) throw new Error('중복된 Claude 응답입니다.');
+      const item = object(evt.content_block);
+      content.push(item);
+      open.set(i, '');
+      if (item.type === 'text') sink.text(string(item.text));
+      continue;
+    }
+    if (!open.has(i)) throw new Error('Claude 응답의 일부가 누락되었습니다.');
+    const item = content[i];
+    if (evt.type === 'content_block_stop') {
+      const json = open.get(i);
+      if (json) {
+        try {
+          item.input = object(JSON.parse(json));
+        } catch {
+          throw new Error('Claude 도구 인자가 완성되지 않았습니다.');
+        }
+      }
+      open.delete(i);
+    } else if (evt.type === 'content_block_delta') {
+      const delta = object(evt.delta);
+      switch (delta.type) {
+        case 'text_delta':
+          item.text = string(item.text) + string(delta.text);
+          if (item.type === 'text') sink.text(string(delta.text));
+          break;
+        case 'input_json_delta':
+          open.set(i, open.get(i) + string(delta.partial_json));
+          break;
+        case 'thinking_delta':
+          item.thinking = string(item.thinking) + string(delta.thinking);
+          break;
+        case 'signature_delta':
+          item.signature = string(item.signature) + string(delta.signature);
+          break;
+      }
+    }
+  }
+  if (!done || !stop || open.size)
+    throw new Error('Claude 응답이 중단되었습니다. 사용량이 청구될 수 있습니다.');
+  return { content, usage, stop_reason: stop };
+}

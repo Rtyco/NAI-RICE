@@ -196,10 +196,12 @@ export function buildVertexGenerateUrl(
   location: string,
   model: string,
   authMode: VertexAuthMode,
+  stream = false,
 ): string {
+  const action = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
   const cleanModel = encodeURIComponent(model.trim());
   if (authMode === 'api-key') {
-    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${cleanModel}:generateContent`;
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${cleanModel}:${action}`;
   }
   const cleanProject = projectId.trim();
   if (!cleanProject) {
@@ -217,7 +219,7 @@ export function buildVertexGenerateUrl(
     cleanLocation === 'global'
       ? 'aiplatform.googleapis.com'
       : `${cleanLocation}-aiplatform.googleapis.com`;
-  return `https://${host}/v1/projects/${encodeURIComponent(cleanProject)}/locations/${encodeURIComponent(cleanLocation)}/publishers/google/models/${cleanModel}:generateContent`;
+  return `https://${host}/v1/projects/${encodeURIComponent(cleanProject)}/locations/${encodeURIComponent(cleanLocation)}/publishers/google/models/${cleanModel}:${action}`;
 }
 
 function presetKeyFor(provider: AgentProviderKind, baseUrl: string): string {

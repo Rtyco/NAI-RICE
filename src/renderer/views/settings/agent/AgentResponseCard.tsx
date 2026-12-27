@@ -120,7 +120,7 @@ export function AgentResponseCard({
         </button>
       }
     >
-      {appCapabilities().runtime === 'electron' && agent.provider === 'openai-compat' && (
+      {appCapabilities().runtime === 'electron' && (
         <Toggle
           label="응답 스트리밍"
           checked={!!options.stream}

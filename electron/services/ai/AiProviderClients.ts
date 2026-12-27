@@ -1,3 +1,4 @@
+import { googleStream, anthropicStream } from './AgentStream';
 import { openAiStream, type StreamSink } from './AgentStream';
 import { effectiveOptions, capabilities } from '../../../src/core/ai/responseSettings';
 import { profileKey } from '../../../src/core/ai/responseSettings';
@@ -121,6 +122,7 @@ async function resolveVertexRequest(
   agent: AgentSettings,
   storedSecret: string,
   signal: AbortSignal,
+  stream = false,
 ): Promise<{ url: string; headers: Record<string, string> }> {
   const model = agent.model.trim();
   if (agent.vertexAuthMode === 'api-key') {
@@ -130,7 +132,13 @@ async function resolveVertexRequest(
       );
     }
     return {
-      url: buildVertexGenerateUrl(agent.vertexProject, agent.vertexLocation, model, 'api-key'),
+      url: buildVertexGenerateUrl(
+        agent.vertexProject,
+        agent.vertexLocation,
+        model,
+        'api-key',
+        stream,
+      ),
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': storedSecret,
@@ -140,7 +148,13 @@ async function resolveVertexRequest(
 
   const account = parseVertexServiceAccountJson(storedSecret);
   const projectId = agent.vertexProject.trim() || account.projectId;
-  const url = buildVertexGenerateUrl(projectId, agent.vertexLocation, model, 'service-account');
+  const url = buildVertexGenerateUrl(
+    projectId,
+    agent.vertexLocation,
+    model,
+    'service-account',
+    stream,
+  );
   const accessToken = await getVertexAccessToken(fetchImpl, cache, account, signal);
   return {
     url,
@@ -718,6 +732,7 @@ async function callGeminiEndpoint(
   tools: McpToolDefinition[],
   signal: AbortSignal,
   parameters: Record<string, unknown>,
+  sink?: StreamSink,
 ): Promise<ProviderResponse> {
   const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
   const pushContent = (role: 'user' | 'model', parts: Array<Record<string, unknown>>) => {
@@ -809,7 +824,7 @@ async function callGeminiEndpoint(
     throw new Error(`${label} 오류 (HTTP ${response.status}): ${detail || response.statusText}`);
   }
 
-  const payload = (await response.json()) as {
+  const payload = (await (sink ? googleStream(response, sink) : response.json())) as {
     candidates?: Array<{
       finishReason?: string;
       content?: {
@@ -885,6 +900,7 @@ async function callAnthropic(
   enablePromptCaching: boolean,
   signal: AbortSignal,
   parameters: Record<string, unknown>,
+  sink?: StreamSink,
 ): Promise<ProviderResponse> {
   const messages: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> }> =
     [];
@@ -984,7 +1000,7 @@ async function callAnthropic(
     );
   }
 
-  const payload = (await response.json()) as {
+  const payload = (await (sink ? anthropicStream(response, sink) : response.json())) as {
     stop_reason?: string;
     content?: Array<{
       type?: string;
@@ -1068,11 +1084,7 @@ export async function callAgentProvider(input: {
   const onOuterAbort = () => controller.abort();
   outerSignal.addEventListener('abort', onOuterAbort, { once: true });
   const opts = effectiveOptions(agent);
-  const streaming =
-    agent.provider === 'openai-compat' &&
-    systemPromptOverride === undefined &&
-    opts.stream &&
-    input.onText;
+  const streaming = systemPromptOverride === undefined && opts.stream && input.onText;
   const timer = setTimeout(() => controller.abort(), streaming ? 600_000 : REQUEST_TIMEOUT_MS);
   let idle: ReturnType<typeof setTimeout> | undefined;
   const sink: StreamSink | undefined = streaming
@@ -1088,7 +1100,8 @@ export async function callAgentProvider(input: {
   try {
     const parameters: Record<string, unknown> =
       systemPromptOverride === undefined ? responseParameters(agent) : {};
-    if (sink) {
+    if (sink && agent.provider === 'anthropic') parameters.stream = true;
+    if (sink && agent.provider === 'openai-compat') {
       parameters.stream = true;
       if (
         opts.includeUsage ??
@@ -1101,13 +1114,14 @@ export async function callAgentProvider(input: {
       return await callGeminiEndpoint(
         fetchImpl,
         conversation,
-        `${endpointUrl}/models/${encodeURIComponent(agent.model.trim())}:generateContent`,
+        `${endpointUrl}/models/${encodeURIComponent(agent.model.trim())}:${sink ? 'streamGenerateContent?alt=sse' : 'generateContent'}`,
         { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey! },
         'Gemini API',
         systemPrompt,
         tools,
         controller.signal,
         parameters,
+        sink,
       );
     }
     if (agent.provider === 'vertex') {
@@ -1117,6 +1131,7 @@ export async function callAgentProvider(input: {
         agent,
         apiKey!,
         controller.signal,
+        !!sink,
       );
       return await callGeminiEndpoint(
         fetchImpl,
@@ -1128,6 +1143,7 @@ export async function callAgentProvider(input: {
         tools,
         controller.signal,
         parameters,
+        sink,
       );
     }
     if (agent.provider === 'anthropic') {
@@ -1142,6 +1158,7 @@ export async function callAgentProvider(input: {
         agent.enablePromptCaching,
         controller.signal,
         parameters,
+        sink,
       );
     }
     return await callOpenAiCompat(
