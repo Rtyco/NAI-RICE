@@ -1,3 +1,4 @@
+import { profilesSchema } from '../ai/responseSettings';
 import { z } from 'zod';
 import {
   DEFAULT_EXPORT_FILENAME_TEMPLATE,
@@ -588,6 +589,7 @@ const agentCustomPricingSchema = z.object({
 });
 
 const agentSettingsObjectSchema = z.object({
+  responseProfiles: profilesSchema,
   provider: z
     .enum(['openai-compat', 'gemini', 'vertex', 'anthropic'])
     .catch(DEFAULT_AGENT_SETTINGS.provider)

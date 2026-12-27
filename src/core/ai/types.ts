@@ -1,3 +1,4 @@
+import type { ResponseOptions } from './responseSettings';
 export type AgentProviderKind = 'openai-compat' | 'gemini' | 'vertex' | 'anthropic';
 
 export type VertexAuthMode = 'service-account' | 'api-key';
@@ -20,6 +21,7 @@ export type AgentCustomPricing = {
 };
 
 export type AgentSettings = {
+  responseProfiles?: Array<{ key: string; options: ResponseOptions }>;
   provider: AgentProviderKind;
   /** OpenAI 호환 엔드포인트 (로컬 주소 외에는 https://만 허용) */
   baseUrl: string;
