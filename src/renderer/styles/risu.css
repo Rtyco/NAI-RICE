@@ -597,6 +597,10 @@
   background: var(--bg-1);
   padding: 5px 12px;
 }
+.risu-assets-stage .filmstrip-bar.selecting {
+  border-top-color: var(--accent-line);
+  background: var(--accent-bg);
+}
 
 @media (max-width: 960px) {
   .risu-lore-split {
@@ -683,6 +687,9 @@
   }
   .risu-asset-name-input {
     width: 120px;
+  }
+  .risu-assets-stage .filmstrip-bar {
+    flex-wrap: nowrap;
   }
   /* 휴대폰에서는 목록·편집을 한 화면씩 전환해 프롬프트 입력 공간을 확보한다. */
   .risu-lore-split {

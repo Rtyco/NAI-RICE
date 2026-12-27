@@ -173,10 +173,10 @@ export function RisuAssetBottomBars({
       )}
 
       {filtered.length > 0 && (
-        <div className="filmstrip-bar">
+        <div className={`filmstrip-bar ${pickedIds.length > 0 ? 'selecting' : ''}`}>
           {pickedIds.length > 0 ? (
             <>
-              <span>{pickedIds.length}개 선택</span>
+              <span className="filmstrip-selection-count">{pickedIds.length}개 선택</span>
               <button
                 type="button"
                 className="with-icon"

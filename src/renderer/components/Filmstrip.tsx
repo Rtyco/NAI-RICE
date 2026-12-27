@@ -65,10 +65,10 @@ export function Filmstrip(props: {
           {picking.boxElement}
         </div>
       )}
-      <div className="filmstrip-bar">
+      <div className={`filmstrip-bar ${picking.selected.size > 0 ? 'selecting' : ''}`}>
         {picking.selected.size > 0 ? (
           <>
-            <span>{picking.selected.size}장 선택</span>
+            <span className="filmstrip-selection-count">{picking.selected.size}장 선택</span>
             <button
               className="with-icon"
               title="선택한 결과 내보내기"

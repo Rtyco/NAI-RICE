@@ -123,85 +123,86 @@ export function MobileShell() {
     <>
       {showThumbDock && (
         <div className="mobile-thumb-dock" role="toolbar" aria-label="빠른 조작">
-          {librarySection && (
-            <button
-              type="button"
-              className={`mobile-dock-btn ${peek === 'left' && peekPart === 'leftPanel' ? 'active' : ''}`}
-              data-panel-toggle
-              onClick={() => {
-                setSheet(undefined);
-                cycleLibraryList();
-              }}
-            >
-              <Icon name={librarySection.icon} size={16} />
-              <span>{librarySection.label} 목록</span>
-            </button>
-          )}
-          {mcpListDock && (
-            <button
-              type="button"
-              className={`mobile-dock-btn ${mcpListDock.active ? 'active' : ''}`}
-              data-panel-toggle
-              onClick={() => {
-                setSheet(undefined);
-                mcpListDock.onClick();
-              }}
-            >
-              <Icon name={mcpListDock.icon} size={16} />
-              <span>{mcpListDock.label}</span>
-            </button>
-          )}
-          {hasConfig && (
-            <button
-              type="button"
-              className={`mobile-dock-btn ${activeSheet === 'config' ? 'active' : ''} ${configMissing ? 'missing' : ''}`}
-              aria-expanded={activeSheet === 'config'}
-              onClick={() => toggleSheet('config')}
-            >
-              <Icon name="preset" size={16} />
-              <span>구성</span>
-            </button>
-          )}
-          {showPromptAndHistory && (
-            <button
-              type="button"
-              className={`mobile-dock-btn ${peek === 'left' && peekPart === 'leftPanel' ? 'active' : ''}`}
-              data-panel-toggle
-              onClick={() => {
-                setSheet(undefined);
-                cyclePromptPanel();
-              }}
-            >
-              <Icon name="prompt" size={16} />
-              <span>프롬프트</span>
-            </button>
-          )}
-          {hasPanel && (
-            <button
-              type="button"
-              className={`mobile-dock-btn ${activeSheet === 'side' ? 'active' : ''}`}
-              aria-expanded={activeSheet === 'side'}
-              onClick={() => toggleSheet('side')}
-            >
-              <Icon name="input-panel" size={16} />
-              <span>입력</span>
-            </button>
-          )}
-          {showPromptAndHistory && (
-            <button
-              type="button"
-              className={`mobile-dock-btn ${peek === 'right' && peekPart === 'history' ? 'active' : ''}`}
-              data-panel-toggle
-              onClick={() => {
-                setSheet(undefined);
-                toggleHistory();
-              }}
-            >
-              <Icon name="panel-right" size={16} />
-              <span>히스토리</span>
-            </button>
-          )}
-          <div className="header-spacer" />
+          <div className="mobile-dock-tools">
+            {librarySection && (
+              <button
+                type="button"
+                className={`mobile-dock-btn ${peek === 'left' && peekPart === 'leftPanel' ? 'active' : ''}`}
+                data-panel-toggle
+                onClick={() => {
+                  setSheet(undefined);
+                  cycleLibraryList();
+                }}
+              >
+                <Icon name={librarySection.icon} size={16} />
+                <span>{librarySection.label} 목록</span>
+              </button>
+            )}
+            {mcpListDock && (
+              <button
+                type="button"
+                className={`mobile-dock-btn ${mcpListDock.active ? 'active' : ''}`}
+                data-panel-toggle
+                onClick={() => {
+                  setSheet(undefined);
+                  mcpListDock.onClick();
+                }}
+              >
+                <Icon name={mcpListDock.icon} size={16} />
+                <span>{mcpListDock.label}</span>
+              </button>
+            )}
+            {hasConfig && (
+              <button
+                type="button"
+                className={`mobile-dock-btn ${activeSheet === 'config' ? 'active' : ''} ${configMissing ? 'missing' : ''}`}
+                aria-expanded={activeSheet === 'config'}
+                onClick={() => toggleSheet('config')}
+              >
+                <Icon name="preset" size={16} />
+                <span>구성</span>
+              </button>
+            )}
+            {showPromptAndHistory && (
+              <button
+                type="button"
+                className={`mobile-dock-btn ${peek === 'left' && peekPart === 'leftPanel' ? 'active' : ''}`}
+                data-panel-toggle
+                onClick={() => {
+                  setSheet(undefined);
+                  cyclePromptPanel();
+                }}
+              >
+                <Icon name="prompt" size={16} />
+                <span>프롬프트</span>
+              </button>
+            )}
+            {hasPanel && (
+              <button
+                type="button"
+                className={`mobile-dock-btn ${activeSheet === 'side' ? 'active' : ''}`}
+                aria-expanded={activeSheet === 'side'}
+                onClick={() => toggleSheet('side')}
+              >
+                <Icon name="input-panel" size={16} />
+                <span>입력</span>
+              </button>
+            )}
+            {showPromptAndHistory && (
+              <button
+                type="button"
+                className={`mobile-dock-btn ${peek === 'right' && peekPart === 'history' ? 'active' : ''}`}
+                data-panel-toggle
+                onClick={() => {
+                  setSheet(undefined);
+                  toggleHistory();
+                }}
+              >
+                <Icon name="panel-right" size={16} />
+                <span>히스토리</span>
+              </button>
+            )}
+          </div>
           <div className="mobile-dock-slot" ref={setPaletteSlot} />
         </div>
       )}
