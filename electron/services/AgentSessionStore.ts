@@ -12,6 +12,7 @@ const MAX_SESSIONS = 50;
 const SESSION_ID_RE = /^[a-z0-9-]+$/i;
 
 export type PersistedToolCall = {
+  providerId?: string;
   id: string;
   name: string;
   args: Record<string, unknown>;
@@ -34,6 +35,8 @@ export type PersistedTurn =
       messageId?: string;
       text: string;
       reasoningContent?: string;
+      responseProfile?: string;
+      providerBlocks?: Record<string, unknown>[];
       toolCalls?: PersistedToolCall[];
     }
   | {

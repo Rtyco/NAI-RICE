@@ -1,3 +1,4 @@
+import { profileKey } from '../../src/core/ai/responseSettings';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_AGENT_SETTINGS } from '../../src/core/ai/types';
 import { AgentRunLimits, stepLimit } from './ai/AgentRunLimits';
@@ -737,6 +738,7 @@ export class AiAgentService {
         signal,
         COMPACT_SYSTEM_PROMPT,
       );
+      if (reply.failure) throw new Error(reply.failure);
       if (signal.aborted) {
         this.conversation = savedConversation;
         return false;
@@ -868,6 +870,9 @@ export class AiAgentService {
     msg.text = nextText;
     msg.edited = true;
     turn.text = nextText;
+    delete turn.providerBlocks;
+    delete turn.reasoningContent;
+    for (const call of turn.toolCalls ?? []) delete call.thoughtSignature;
     this.lastPromptTokens = undefined;
     this.emit();
     await this.persistCurrent();
@@ -1320,7 +1325,21 @@ export class AiAgentService {
         if (controller.signal.aborted) break;
 
         const messageUsage = this.recordTurnUsage(reply.usage, limits);
+        if (reply.failure) throw new Error(reply.failure);
 
+        const usedIds = new Set(
+          this.conversation.flatMap((t) =>
+            t.role === 'assistant' ? (t.toolCalls?.map((c) => c.id) ?? []) : [],
+          ),
+        );
+        const remote = new Set<string>();
+        for (const call of reply.toolCalls) {
+          if (call.providerId && remote.has(call.providerId))
+            throw new Error('모델이 같은 도구 호출 ID를 두 번 보냈습니다.');
+          if (call.providerId) remote.add(call.providerId);
+          if (usedIds.has(call.id)) call.id = randomUUID();
+          usedIds.add(call.id);
+        }
         const steps: AgentToolStep[] = reply.toolCalls.map((call) => ({
           id: call.id,
           tool: call.name,
@@ -1344,6 +1363,8 @@ export class AiAgentService {
           role: 'assistant',
           messageId: assistantMsg.id,
           text: reply.text,
+          responseProfile: profileKey(agent),
+          ...(reply.providerBlocks ? { providerBlocks: reply.providerBlocks } : {}),
           ...(reply.reasoningContent ? { reasoningContent: reply.reasoningContent } : {}),
           ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}),
         });

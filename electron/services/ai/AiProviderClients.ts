@@ -1,3 +1,4 @@
+import { profileKey } from '../../../src/core/ai/responseSettings';
 import { responseParameters } from './responseParameters';
 import { createSign, randomUUID } from 'node:crypto';
 import { buildAgentSystemPrompt } from '../../../src/core/ai/agentPrompt';
@@ -506,6 +507,38 @@ export async function testProviderConnection(input: {
   }
 }
 
+function incomplete(reason: string | undefined) {
+  if (
+    !reason ||
+    ['STOP', 'stop', 'end_turn', 'tool_use', 'tool_calls', 'stop_sequence'].includes(reason)
+  )
+    return;
+  return ['MAX_TOKENS', 'max_tokens', 'length'].includes(reason)
+    ? '출력 토큰 한도에 도달했습니다. 한도를 늘리거나 요청을 나누십시오.'
+    : '모델 응답이 완료되지 않아 도구 실행을 중단했습니다.';
+}
+
+function scopedHistory(turns: InternalTurn[], key: string) {
+  const ids = new Map<string, string>();
+  return turns.map((turn): InternalTurn => {
+    if (turn.role === 'user') return turn;
+    if (turn.role === 'tool') return { ...turn, callId: ids.get(turn.callId) ?? turn.callId };
+    if (turn.responseProfile !== key) {
+      return {
+        role: 'assistant',
+        text: turn.text,
+        toolCalls: turn.toolCalls?.map(({ id, name, args }) => ({ id, name, args })),
+      };
+    }
+    const toolCalls = turn.toolCalls?.map((call) => {
+      const id = call.providerId ?? call.id;
+      ids.set(call.id, id);
+      return { ...call, id };
+    });
+    return { ...turn, toolCalls };
+  });
+}
+
 async function callOpenAiCompat(
   fetchImpl: FetchLike,
   conversation: InternalTurn[],
@@ -538,6 +571,7 @@ async function callOpenAiCompat(
       messages.push({
         role: 'assistant',
         content: turn.text || null,
+        ...(turn.providerBlocks ? { reasoning_details: turn.providerBlocks } : {}),
         ...(turn.reasoningContent ? { reasoning_content: turn.reasoningContent } : {}),
         ...(turn.toolCalls?.length
           ? {
@@ -592,7 +626,10 @@ async function callOpenAiCompat(
 
   const payload = (await response.json()) as {
     choices?: Array<{
+      finish_reason?: string;
       message?: {
+        reasoning_details?: Record<string, unknown>[];
+        refusal?: string;
         content?: string | null;
         reasoning_content?: string | null;
         tool_calls?: Array<{
@@ -617,10 +654,18 @@ async function callOpenAiCompat(
     };
   };
   const msg = payload.choices?.[0]?.message;
-  const toolCalls: InternalToolCall[] = (msg?.tool_calls ?? [])
+  const failure =
+    incomplete(payload.choices?.[0]?.finish_reason) ??
+    (msg?.refusal
+      ? '모델이 요청을 거절했습니다.'
+      : !msg
+        ? '모델 응답이 비어 있습니다.'
+        : undefined);
+  const toolCalls: InternalToolCall[] = (failure ? [] : (msg?.tool_calls ?? []))
     .filter((tc) => Boolean(tc.function?.name))
     .map((tc) => ({
       id: tc.id || randomUUID(),
+      providerId: tc.id,
       name: tc.function!.name!,
       args: parseJsonArgs(tc.function?.arguments),
     }));
@@ -641,6 +686,8 @@ async function callOpenAiCompat(
       : undefined;
 
   return {
+    failure,
+    ...(msg?.reasoning_details ? { providerBlocks: msg.reasoning_details } : {}),
     text: typeof msg?.content === 'string' ? msg.content.trim() : '',
     ...(typeof msg?.reasoning_content === 'string' && msg.reasoning_content
       ? { reasoningContent: msg.reasoning_content }
@@ -680,6 +727,7 @@ async function callGeminiEndpoint(
     }
   };
 
+  const callIds = new Set<string>();
   for (const turn of conversation) {
     if (turn.role === 'user') {
       const parts: Array<Record<string, unknown>> = [{ text: turn.text }];
@@ -688,11 +736,20 @@ async function callGeminiEndpoint(
       }
       pushContent('user', parts);
     } else if (turn.role === 'assistant') {
+      for (const call of turn.toolCalls ?? []) if (call.providerId) callIds.add(call.providerId);
+      if (turn.providerBlocks?.length) {
+        pushContent('model', [...turn.providerBlocks]);
+        continue;
+      }
       const parts: Array<Record<string, unknown>> = [];
       if (turn.text) parts.push({ text: turn.text });
       for (const call of turn.toolCalls ?? []) {
         parts.push({
-          functionCall: { name: call.name, args: call.args },
+          functionCall: {
+            ...(call.providerId ? { id: call.providerId } : {}),
+            name: call.name,
+            args: call.args,
+          },
           ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
         });
       }
@@ -708,7 +765,15 @@ async function callGeminiEndpoint(
         parsedResponse && typeof parsedResponse === 'object' && !Array.isArray(parsedResponse)
           ? parsedResponse
           : { result: parsedResponse };
-      pushContent('user', [{ functionResponse: { name: turn.name, response: responseObj } }]);
+      pushContent('user', [
+        {
+          functionResponse: {
+            ...(callIds.has(turn.callId) ? { id: turn.callId } : {}),
+            name: turn.name,
+            response: responseObj,
+          },
+        },
+      ]);
     }
   }
 
@@ -743,13 +808,14 @@ async function callGeminiEndpoint(
 
   const payload = (await response.json()) as {
     candidates?: Array<{
+      finishReason?: string;
       content?: {
         parts?: Array<{
           text?: string;
           thought?: boolean;
           thoughtSignature?: string;
           thought_signature?: string;
-          functionCall?: { name?: string; args?: Record<string, unknown> };
+          functionCall?: { id?: string; name?: string; args?: Record<string, unknown> };
         }>;
       };
     }>;
@@ -760,7 +826,11 @@ async function callGeminiEndpoint(
       thoughtsTokenCount?: number;
     };
   };
-  const parts = payload.candidates?.[0]?.content?.parts ?? [];
+  const candidate = payload.candidates?.[0];
+  const failure = candidate
+    ? incomplete(candidate.finishReason)
+    : 'Google에서 응답을 반환하지 않았습니다.';
+  const parts = failure ? [] : (candidate?.content?.parts ?? []);
   const text = parts
     .filter((p) => !p.thought && Boolean(p.text))
     .map((p) => p.text!)
@@ -772,6 +842,7 @@ async function callGeminiEndpoint(
       const sig = p.thoughtSignature ?? p.thought_signature;
       return {
         id: randomUUID(),
+        providerId: p.functionCall?.id,
         name: p.functionCall!.name!,
         args: parseJsonArgs(p.functionCall?.args),
         ...(sig ? { thoughtSignature: sig } : {}),
@@ -783,6 +854,10 @@ async function callGeminiEndpoint(
   const reasoningTokens = payload.usageMetadata?.thoughtsTokenCount ?? 0;
   const candidatesTokens = payload.usageMetadata?.candidatesTokenCount ?? 0;
   return {
+    failure,
+    providerBlocks: parts.filter(
+      (p) => p.functionCall || p.thoughtSignature || p.thought_signature || (!p.thought && p.text),
+    ),
     text,
     toolCalls,
     usage: {
@@ -831,6 +906,10 @@ async function callAnthropic(
       }
       pushMessage('user', content);
     } else if (turn.role === 'assistant') {
+      if (turn.providerBlocks?.length) {
+        pushMessage('assistant', [...turn.providerBlocks]);
+        continue;
+      }
       const content: Array<Record<string, unknown>> = [];
       if (turn.text) content.push({ type: 'text', text: turn.text });
       for (const call of turn.toolCalls ?? []) {
@@ -903,6 +982,7 @@ async function callAnthropic(
   }
 
   const payload = (await response.json()) as {
+    stop_reason?: string;
     content?: Array<{
       type?: string;
       text?: string;
@@ -917,7 +997,8 @@ async function callAnthropic(
       cache_read_input_tokens?: number;
     };
   };
-  const blocks = payload.content ?? [];
+  const failure = incomplete(payload.stop_reason);
+  const blocks = failure ? [] : (payload.content ?? []);
   const text = blocks
     .filter((b) => b.type === 'text' && b.text)
     .map((b) => b.text!)
@@ -927,6 +1008,7 @@ async function callAnthropic(
     .filter((b) => b.type === 'tool_use' && b.name)
     .map((b) => ({
       id: b.id || randomUUID(),
+      providerId: b.id,
       name: b.name!,
       args: parseJsonArgs(b.input),
     }));
@@ -936,6 +1018,10 @@ async function callAnthropic(
   const cacheWrite = payload.usage?.cache_creation_input_tokens ?? 0;
   const cacheRead = payload.usage?.cache_read_input_tokens ?? 0;
   return {
+    failure,
+    providerBlocks: blocks.filter(
+      (b) => b.type && ['text', 'tool_use', 'thinking', 'redacted_thinking'].includes(b.type),
+    ),
     text,
     toolCalls,
     usage: {
@@ -964,7 +1050,7 @@ export async function callAgentProvider(input: {
   const {
     fetchImpl,
     vertexCache,
-    conversation,
+    conversation: history,
     agent,
     tagValidation,
     endpointUrl,
@@ -973,6 +1059,7 @@ export async function callAgentProvider(input: {
     outerSignal,
     systemPromptOverride,
   } = input;
+  const conversation = scopedHistory(history, profileKey(agent));
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort();
   outerSignal.addEventListener('abort', onOuterAbort, { once: true });

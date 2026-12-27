@@ -33,6 +33,8 @@ export type RawProviderUsage = {
 };
 
 export type ProviderResponse = {
+  providerBlocks?: Record<string, unknown>[];
+  failure?: string;
   text: string;
   reasoningContent?: string;
   toolCalls: InternalToolCall[];
@@ -492,20 +494,18 @@ export function formatContextBlock(context?: AgentContextSummary): string {
 }
 
 export function parseJsonArgs(raw: unknown): Record<string, unknown> {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    return raw as Record<string, unknown>;
-  }
-  if (typeof raw === 'string' && raw.trim()) {
+  if (raw === undefined) return {};
+  let value = raw;
+  if (typeof raw === 'string') {
     try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
+      value = JSON.parse(raw);
     } catch {
-      return {};
+      throw new Error('도구 인자를 읽지 못해 실행을 중단했습니다.');
     }
   }
-  return {};
+  if (value && typeof value === 'object' && !Array.isArray(value))
+    return value as Record<string, unknown>;
+  throw new Error('도구 인자 형식이 올바르지 않습니다.');
 }
 
 export async function readErrorBody(response: Response): Promise<string> {
