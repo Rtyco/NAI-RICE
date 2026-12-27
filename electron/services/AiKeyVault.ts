@@ -32,6 +32,7 @@ type AiVaultFile = {
 
 export type AiKeyVaultStatus = {
   tokenStored: boolean;
+  tokenUnreadable?: boolean;
   tokenPreview: string;
   secureStorageAvailable: boolean;
 };
@@ -96,9 +97,11 @@ export class AiKeyVault {
   }
 
   async readMcpToken(): Promise<string | undefined> {
-    if (!this.cipher.isEncryptionAvailable()) return undefined;
-    const file = await this.load();
-    if (!file.mcpToken) return undefined;
+    return this.mcpToken(await this.load());
+  }
+
+  private mcpToken(file: AiVaultFile) {
+    if (!this.cipher.isEncryptionAvailable() || !file.mcpToken) return undefined;
     try {
       return this.cipher.decryptString(Buffer.from(file.mcpToken, 'base64'));
     } catch {
@@ -108,9 +111,12 @@ export class AiKeyVault {
 
   async getStatus(): Promise<AiKeyVaultStatus> {
     const secureStorageAvailable = this.cipher.isEncryptionAvailable();
-    const token = await this.readMcpToken();
+    const file = await this.load();
+    const token = this.mcpToken(file);
+    const tokenUnreadable = secureStorageAvailable && !token && !!file.mcpToken;
     return {
       tokenStored: Boolean(token),
+      ...(tokenUnreadable ? { tokenUnreadable } : {}),
       tokenPreview: token ? maskMcpToken(token) : '',
       secureStorageAvailable,
     };
@@ -118,8 +124,14 @@ export class AiKeyVault {
 
   async ensureMcpToken(): Promise<string> {
     return withVaultLock(this.filePath, async () => {
-      const existing = await this.readMcpToken();
+      const file = await this.load();
+      const existing = this.mcpToken(file);
       if (existing) return existing;
+      this.requireCipher();
+      if (file.mcpToken)
+        throw new Error(
+          '저장된 MCP 토큰을 읽을 수 없습니다. 보안 저장소를 확인하거나 토큰을 재발급하십시오.',
+        );
       return this.replaceMcpToken();
     });
   }
@@ -138,7 +150,15 @@ export class AiKeyVault {
   }
 
   private decrypt(encoded: string) {
-    return this.cipher.decryptString(Buffer.from(encoded, 'base64'));
+    try {
+      const value = this.cipher.decryptString(Buffer.from(encoded, 'base64'));
+      if (value) return value;
+    } catch {
+      // Keep platform errors out of the renderer.
+    }
+    throw new Error(
+      '저장된 인증 정보를 읽을 수 없습니다. 보안 저장소를 확인하거나 인증 정보를 다시 등록하십시오.',
+    );
   }
 
   private compatibleKey(file: AiVaultFile, endpoint: string) {
@@ -166,12 +186,13 @@ export class AiKeyVault {
         throw new Error('기존 키를 연결할 수 없습니다. API 주소와 저장된 키를 확인하십시오.');
       key = this.decrypt(legacy);
       delete file.providerKeys?.['openai-compat'];
-    } else if (
-      this.web &&
-      legacy &&
-      this.compatibleKey({ providerKeys: file.providerKeys }, endpoint)
-    ) {
-      delete file.providerKeys?.['openai-compat'];
+    } else if (this.web && legacy) {
+      try {
+        if (this.compatibleKey({ providerKeys: file.providerKeys }, endpoint))
+          delete file.providerKeys?.['openai-compat'];
+      } catch {
+        // An unreadable legacy binding may belong to a different address.
+      }
     }
     const id = addressId(endpoint);
     if (key) {
@@ -206,8 +227,14 @@ export class AiKeyVault {
       else if (key.startsWith('{')) throw new Error('서비스 계정 JSON 탭에서 파일을 불러오십시오.');
     }
     const file = await this.load();
-    if (file.providerKeys?.vertex && this.vertexKey({ providerKeys: file.providerKeys }, mode))
-      delete file.providerKeys.vertex;
+    if (file.providerKeys?.vertex) {
+      try {
+        if (this.vertexKey({ providerKeys: file.providerKeys }, mode))
+          delete file.providerKeys.vertex;
+      } catch {
+        // The old slot may belong to the other authentication method.
+      }
+    }
     if (key) {
       file.vertexKeys ??= {};
       file.vertexKeys[mode] = this.cipher.encryptString(key).toString('base64');
@@ -220,22 +247,30 @@ export class AiKeyVault {
     provider: AgentProviderKind,
     agent = this.settings?.(),
   ): Promise<string | undefined> {
-    if (!this.cipher.isEncryptionAvailable()) return undefined;
     const file = await this.load();
-    if (provider === 'copilot' && this.temporaryCopilot) return this.temporaryCopilot;
+    if (!this.cipher.isEncryptionAvailable()) {
+      if (
+        file.providerKeys?.[provider] ||
+        (provider === 'openai-compat' && file.compatibleKeys) ||
+        (provider === 'vertex' && file.vertexKeys)
+      )
+        throw new Error('보안 저장소를 사용할 수 없어 인증 정보를 읽지 못했습니다.');
+      return;
+    }
     if (provider === 'openai-compat')
       return this.compatibleKey(file, compatibleAddress(agent?.baseUrl ?? ''));
     if (provider === 'vertex')
       return this.vertexKey(file, agent?.vertexAuthMode ?? 'service-account');
+    return this.singleKey(file, provider);
+  }
+
+  private singleKey(file: AiVaultFile, provider: AgentProviderKind) {
+    if (provider === 'copilot' && this.temporaryCopilot) return this.temporaryCopilot;
     const encoded = file.providerKeys?.[provider];
-    if (!encoded) return undefined;
-    try {
-      const value = this.cipher.decryptString(Buffer.from(encoded, 'base64'));
-      if (provider === 'copilot' && this.web && value.startsWith('{')) return undefined;
-      return value;
-    } catch {
-      return undefined;
-    }
+    if (!encoded) return;
+    const value = this.decrypt(encoded);
+    if (provider === 'copilot' && this.web && value.startsWith('{')) return;
+    return value;
   }
 
   async saveCopilotAccount(account: CopilotAccount) {
@@ -287,7 +322,13 @@ export class AiKeyVault {
         return this.changeCompatibleKey(compatibleAddress(agent?.baseUrl ?? ''));
       const file = await this.load();
       if (provider === 'copilot') {
-        const account = savedCopilotAccount(await this.readProviderKey(provider));
+        let account: CopilotAccount | undefined;
+        this.requireCipher('GitHub 인증 정보');
+        try {
+          account = savedCopilotAccount(this.singleKey(file, provider));
+        } catch {
+          // Explicit removal can still discard an unreadable local record.
+        }
         if (account) await removeCopilotAccount(account, this.copilotPrefix);
         this.temporaryCopilot = undefined;
       }
@@ -318,60 +359,69 @@ export class AiKeyVault {
       anthropic: '',
     };
     const compatiblePreviews: Record<string, string> = {};
+    const unreadable = new Set<AgentProviderKind>();
     let unboundKeyPreview: string | undefined;
-    if (secureStorageAvailable) {
-      const file = await this.load();
-      const encoded = Object.values(file.compatibleKeys ?? {});
-      const legacy = file.providerKeys?.['openai-compat'];
-      if (legacy && this.web) encoded.unshift(legacy);
-      if (legacy && !this.web) unboundKeyPreview = maskMcpToken(this.decrypt(legacy));
-      for (const item of encoded) {
+    let vertexApiKeyPreview: string | undefined;
+    let vertexAccount: AgentKeyStatus['vertexAccount'];
+    let copilotAccount: AgentKeyStatus['copilotAccount'];
+    const agent = this.settings?.();
+    const file = await this.load();
+    function inspect(provider: AgentProviderKind, read: () => void) {
+      if (!secureStorageAvailable) return;
+      try {
+        read();
+      } catch {
+        unreadable.add(provider);
+      }
+    }
+    const encoded = Object.values(file.compatibleKeys ?? {});
+    const legacy = file.providerKeys?.['openai-compat'];
+    if (legacy && this.web) encoded.unshift(legacy);
+    if (legacy && !this.web)
+      inspect('openai-compat', () => {
+        unboundKeyPreview = maskMcpToken(this.decrypt(legacy));
+      });
+    for (const item of encoded)
+      inspect('openai-compat', () => {
         const binding = JSON.parse(this.decrypt(item)) as { endpoint: string; key: string };
         const address = compatibleAddress(binding.endpoint);
         if (address) compatiblePreviews[address] = maskMcpToken(binding.key);
-      }
-    }
-    let copilotAccount: AgentKeyStatus['copilotAccount'];
-    let vertexAccount: AgentKeyStatus['vertexAccount'];
-    let vertexApiKeyPreview: string | undefined;
-    if (secureStorageAvailable) {
-      const file = await this.load();
+      });
+    previews['openai-compat'] = compatiblePreviews[compatibleAddress(agent?.baseUrl ?? '')] ?? '';
+    inspect('vertex', () => {
       const json = this.vertexKey(file, 'service-account');
-      if (json) {
-        const parsed = parseVertexServiceAccountJson(json);
-        vertexAccount = { projectId: parsed.projectId, clientEmail: parsed.clientEmail };
-      }
-      const apiKey = this.vertexKey(file, 'api-key');
-      if (apiKey) vertexApiKeyPreview = maskMcpToken(apiKey);
-    }
+      if (!json) return;
+      const { projectId, clientEmail } = parseVertexServiceAccountJson(json);
+      vertexAccount = { projectId, clientEmail };
+      if (agent?.vertexAuthMode !== 'api-key') previews.vertex = clientEmail;
+    });
+    inspect('vertex', () => {
+      const key = this.vertexKey(file, 'api-key');
+      if (!key) return;
+      vertexApiKeyPreview = maskMcpToken(key);
+      if (agent?.vertexAuthMode === 'api-key') previews.vertex = vertexApiKeyPreview;
+    });
     for (const provider of AGENT_PROVIDERS) {
-      const key = await this.readProviderKey(provider);
-      stored[provider] = Boolean(key);
-      if (provider === 'copilot') {
-        const account = savedCopilotAccount(key);
-        if (account) {
-          const { login, temporary } = account;
-          copilotAccount = { login, temporary };
-          previews[provider] = login;
-          continue;
-        }
-      }
-      previews[provider] =
-        provider === 'vertex' && key?.startsWith('{')
-          ? (vertexAccount?.clientEmail ?? '')
-          : key
-            ? maskMcpToken(key)
-            : '';
+      if (provider !== 'openai-compat' && provider !== 'vertex')
+        inspect(provider, () => {
+          const key = this.singleKey(file, provider);
+          if (!key) return;
+          const account = provider === 'copilot' ? savedCopilotAccount(key) : undefined;
+          if (account) copilotAccount = { login: account.login, temporary: account.temporary };
+          previews[provider] = account?.login ?? maskMcpToken(key);
+        });
+      stored[provider] = !!previews[provider];
     }
     return {
       stored,
+      previews,
       compatiblePreviews,
       unboundKeyPreview,
-      previews,
-      ...(copilotAccount ? { copilotAccount } : {}),
       vertexApiKeyPreview,
-      ...(vertexAccount ? { vertexAccount } : {}),
+      vertexAccount,
+      copilotAccount,
       secureStorageAvailable,
+      ...(unreadable.size ? { unreadable: [...unreadable] } : {}),
     };
   }
 }

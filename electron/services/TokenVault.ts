@@ -23,6 +23,7 @@ export async function withVaultLock<T>(file: string, edit: () => Promise<T>): Pr
 }
 
 export type TokenVaultStatus = {
+  unreadableIds?: string[];
   stored: boolean;
   secureStorageAvailable: boolean;
 };
@@ -60,6 +61,7 @@ function readVaultFile(text: string): VaultFile {
 export class TokenVault {
   private readonly filePath: string;
   private readonly legacyPath: string;
+  private verified = new Set<string>();
 
   constructor(
     userDataDirectory: string,
@@ -71,9 +73,24 @@ export class TokenVault {
 
   async getStatus(): Promise<TokenVaultStatus> {
     return withVaultLock(this.filePath, async () => {
+      const { activeId, accounts } = await this.load();
+      const secureStorageAvailable = this.cipher.isEncryptionAvailable();
+      const unreadableIds: string[] = [];
+      const verified = new Set<string>();
+      if (secureStorageAvailable)
+        for (const { id, token } of accounts) {
+          try {
+            if (!this.verified.has(token)) this.decryptToken(token);
+            verified.add(token);
+          } catch {
+            unreadableIds.push(id);
+          }
+        }
+      this.verified = verified;
       return {
-        stored: (await this.load()).accounts.length > 0,
-        secureStorageAvailable: this.cipher.isEncryptionAvailable(),
+        stored: secureStorageAvailable && !!activeId && !unreadableIds.includes(activeId),
+        secureStorageAvailable,
+        ...(unreadableIds.length ? { unreadableIds } : {}),
       };
     });
   }
@@ -110,6 +127,16 @@ export class TokenVault {
     });
   }
 
+  private decryptToken(token: string) {
+    try {
+      const value = this.cipher.decryptString(Buffer.from(token, 'base64'));
+      if (value) return value;
+    } catch {
+      // The platform error can include implementation details.
+    }
+    throw new Error('저장된 NovelAI 토큰을 읽을 수 없습니다. 계정을 다시 등록하십시오.');
+  }
+
   async read(id?: string): Promise<string> {
     return withVaultLock(this.filePath, async () => {
       if (!this.cipher.isEncryptionAvailable())
@@ -117,7 +144,7 @@ export class TokenVault {
       const file = await this.load();
       const account = file.accounts.find((item) => item.id === (id ?? file.activeId));
       if (!account) throw new Error('저장된 NovelAI 토큰이 없습니다.');
-      return this.cipher.decryptString(Buffer.from(account.token, 'base64'));
+      return this.decryptToken(account.token);
     });
   }
 

@@ -137,3 +137,24 @@ it('serializes read-modify-write across services and keeps the caller’s addres
   expect(await a.readProviderKey('gemini')).toBeUndefined();
   expect(await b.readProviderKey('anthropic')).toBe('a');
 });
+it('distinguishes unreadable keys and preserves the MCP token until explicit replacement', async () => {
+  const agent = settings(first);
+  const original = new AiKeyVault(dir, cipher, () => agent);
+  const token = await original.ensureMcpToken();
+  await original.setProviderKey('openai-compat', 'original-key');
+  await original.setProviderKey('vertex', json);
+  await original.setProviderKey('gemini', 'original-gemini');
+  const other = new AiKeyVault(dir, new NodeAesCipher({ key: Buffer.alloc(32, 2) }), () => agent);
+  expect((await other.getStatus()).tokenUnreadable).toBe(true);
+  await expect(other.ensureMcpToken()).rejects.toThrow('읽을 수 없습니다');
+  expect(await original.readMcpToken()).toBe(token);
+  const status = await other.setProviderKey('anthropic', 'other-key');
+  expect(status.stored.anthropic).toBe(true);
+  expect(status.stored.gemini).toBe(false);
+  expect(status.unreadable?.sort()).toEqual(['gemini', 'openai-compat', 'vertex']);
+  await expect(other.readProviderKey('gemini')).rejects.toThrow('읽을 수 없습니다');
+  await other.setProviderKey('gemini', 'replacement');
+  expect((await other.getProviderKeyStatus()).unreadable).not.toContain('gemini');
+  expect(await other.regenerateMcpToken()).not.toBe(token);
+  expect((await other.getStatus()).tokenStored).toBe(true);
+});

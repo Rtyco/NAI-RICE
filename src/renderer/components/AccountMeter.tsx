@@ -39,6 +39,7 @@ export function AccountMeter() {
     return () => clearTimeout(timer);
   }, [token.anlas, total, token.checkedAt]);
 
+  if (token.unreadable) return <span className="pill token-missing">NovelAI 토큰 읽기 실패</span>;
   if (!token.stored) return <span className="pill token-missing">NovelAI 토큰 미설정</span>;
   const signed = (value: number) =>
     value > 0 ? `+${value.toLocaleString()}` : value.toLocaleString();

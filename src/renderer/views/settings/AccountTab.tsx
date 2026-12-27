@@ -156,7 +156,7 @@ function AccountRow({ account, busy }: { account: AccountSummary; busy: boolean 
           boost > 0 ? `V5 기본 ${quota ?? 0}% · Usage Boost +${boost}%` : 'V5 무료 생성 할당량'
         }
       >
-        V5 {quota === undefined ? '—' : `${quota}%`}
+        {account.unreadable ? '읽기 실패' : `V5 ${quota === undefined ? '—' : `${quota}%`}`}
         {boost > 0 && <span className="quota-boost">+{boost}%</span>}
       </span>
       <span className="account-row-value">{account.anlas?.toLocaleString() ?? '—'} Anlas</span>
@@ -185,6 +185,11 @@ export function AccountTab() {
         {!token.secureStorageAvailable && (
           <div className="warning-box">
             운영체제 보안 저장소를 사용할 수 없어 토큰을 저장할 수 없습니다.
+          </div>
+        )}
+        {token.accounts?.some((account) => account.unreadable) && (
+          <div className="warning-box">
+            토큰을 읽을 수 없는 계정이 있습니다. 해당 계정을 다시 등록하십시오.
           </div>
         )}
         {(token.accounts ?? []).map((account) => (
@@ -248,7 +253,15 @@ export function AccountTab() {
         <div className="account-cards">
           <div className="account-card">
             <span>상태</span>
-            <strong>{token.valid ? '연결됨' : token.stored ? '토큰 저장됨' : '미설정'}</strong>
+            <strong>
+              {token.unreadable
+                ? '읽기 실패'
+                : token.valid
+                  ? '연결됨'
+                  : token.stored
+                    ? '토큰 저장됨'
+                    : '미설정'}
+            </strong>
             <small>
               {token.checkedAt
                 ? `조회 ${new Date(token.checkedAt).toLocaleTimeString()}`

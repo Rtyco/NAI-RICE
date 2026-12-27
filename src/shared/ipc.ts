@@ -156,6 +156,7 @@ export type PreparedSourceInput = PreparedImage & {
 
 /** 계정 하나의 마지막 조회 결과 */
 export type AccountState = {
+  unreadable?: boolean;
   valid?: boolean;
   anlas?: number;
   /** 3이 Opus */

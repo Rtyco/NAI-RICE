@@ -16,6 +16,7 @@ export class AccountService {
   private tokens = new Map<string, string>();
   private list: StoredAccounts = { accounts: [] };
   private secureStorageAvailable = false;
+  private unreadable = new Set<string>();
   private ticks = 0;
 
   constructor(
@@ -36,13 +37,15 @@ export class AccountService {
     const { activeId, accounts } = this.list;
     const others = accounts.filter((account) => account.id !== activeId);
     return {
-      stored: accounts.length > 0,
+      stored: this.secureStorageAvailable && !!activeId && !this.unreadable.has(activeId),
+      ...(activeId && this.unreadable.has(activeId) ? { unreadable: true } : {}),
       secureStorageAvailable: this.secureStorageAvailable,
       ...(activeId ? this.states.get(activeId) : {}),
       accounts: accounts.map((account) => ({
         ...account,
         ...this.states.get(account.id),
         active: account.id === activeId,
+        ...(this.unreadable.has(account.id) ? { unreadable: true } : {}),
       })),
       ...(this.rotate() && others.some((account) => hasV5Quota(this.states.get(account.id) ?? {}))
         ? { v5Spare: true }
@@ -52,7 +55,17 @@ export class AccountService {
   }
 
   private async load(): Promise<void> {
-    this.secureStorageAvailable = (await this.vault.getStatus()).secureStorageAvailable;
+    const status = await this.vault.getStatus();
+    this.secureStorageAvailable = status.secureStorageAvailable;
+    this.unreadable = new Set(status.unreadableIds);
+    for (const id of this.unreadable) {
+      this.tokens.delete(id);
+      this.states.delete(id);
+    }
+    if (!this.secureStorageAvailable) {
+      this.tokens.clear();
+      this.states.clear();
+    }
     this.list = await this.vault.accounts();
     const ids = new Set(this.list.accounts.map((account) => account.id));
     for (const id of [...this.states.keys()]) if (!ids.has(id)) this.states.delete(id);

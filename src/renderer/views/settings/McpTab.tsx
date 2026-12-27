@@ -113,7 +113,14 @@ export function McpTab() {
           />
           <div className="mcp-settings-inline">
             <span className="mcp-token-info">
-              토큰: {status.tokenStored ? <code>{status.tokenPreview}</code> : '미발급'}
+              토큰:{' '}
+              {status.tokenUnreadable ? (
+                '읽기 실패'
+              ) : status.tokenStored ? (
+                <code>{status.tokenPreview}</code>
+              ) : (
+                '미발급'
+              )}
             </span>
             <div className="mcp-settings-buttons">
               {portChanged && (
@@ -137,6 +144,11 @@ export function McpTab() {
             </div>
           </div>
         </div>
+        {status.tokenUnreadable && (
+          <p className="field-error">
+            저장된 MCP 토큰을 읽을 수 없습니다. 보안 저장소를 확인하거나 토큰을 재발급하십시오.
+          </p>
+        )}
         {status.error && <p className="field-error">{status.error}</p>}
       </Card>
 

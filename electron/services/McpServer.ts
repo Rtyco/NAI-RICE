@@ -112,6 +112,7 @@ export class McpServer {
       port,
       url: mcpEndpointUrl(port, MCP_HOST),
       tokenStored: vault.tokenStored,
+      tokenUnreadable: vault.tokenUnreadable,
       tokenPreview: vault.tokenPreview,
       secureStorageAvailable: vault.secureStorageAvailable,
       ...(this.startedAt ? { startedAt: this.startedAt } : {}),

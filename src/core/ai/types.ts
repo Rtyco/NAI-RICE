@@ -264,6 +264,7 @@ export type CopilotLoginState =
   | { kind: 'cancelled' };
 
 export type AgentKeyStatus = {
+  unreadable?: AgentProviderKind[];
   compatiblePreviews?: Record<string, string>;
   unboundKeyPreview?: string;
   vertexApiKeyPreview?: string;
@@ -604,6 +605,7 @@ export type McpServerStatus = {
   port: number;
   url: string;
   tokenStored: boolean;
+  tokenUnreadable?: boolean;
   tokenPreview: string;
   secureStorageAvailable: boolean;
   startedAt?: string;

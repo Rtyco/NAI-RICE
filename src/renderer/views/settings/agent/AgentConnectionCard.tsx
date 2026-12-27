@@ -179,6 +179,21 @@ export function AgentConnectionCard({
         </label>
       )}
 
+      {keyStatus.unreadable?.includes(agent.provider) && (
+        <div className="field-error">
+          이 서비스에서 읽을 수 없는 인증 정보가 있습니다. 보안 저장소를 확인하거나 인증 정보를 다시
+          등록하십시오.
+          {agent.provider === 'copilot' && (
+            <button
+              type="button"
+              className="danger-quiet"
+              onClick={() => void clearAgentKey('copilot')}
+            >
+              읽을 수 없는 연결 정보 삭제
+            </button>
+          )}
+        </div>
+      )}
       {agent.provider === 'copilot' && <CopilotConnection modelCacheKey={modelCacheKey} />}
       <div className="agent-model-section">
         <div className="agent-model-head">
@@ -442,14 +457,12 @@ export function AgentConnectionCard({
               </button>
             )}
           </div>
-          {!keyStatus.secureStorageAvailable && (
-            <p className="field-error">
-              운영체제 보안 저장소(safeStorage)를 사용할 수 없어 API 키를 저장할 수 없습니다.
-            </p>
-          )}
         </div>
       )}
 
+      {agent.provider !== 'copilot' && !keyStatus.secureStorageAvailable && (
+        <p className="field-error">보안 저장소를 사용할 수 없어 인증 정보를 저장할 수 없습니다.</p>
+      )}
       {testResult && testResult.profile === profileKey(agent) && (
         <p className={`hint ${testResult.ok ? 'agent-test-ok' : 'field-error'}`}>
           {testResult.message}
