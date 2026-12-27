@@ -53,6 +53,7 @@ import {
   toMessageUsage,
   toolKindOf,
   truncateToolPayload,
+  type InternalToolCall,
   type InternalTurn,
   type ProviderResponse,
   type RawProviderUsage,
@@ -1376,77 +1377,13 @@ export class AiAgentService {
           }
 
           if (call.name === 'ask_plan') {
-            const parsed = parseAskPlanArgs(call.args);
-            const planId = randomUUID();
-            uiStep.kind = 'read';
-            uiStep.summary = parsed.title;
-            const response = await this.waitForPlan({
-              planId,
-              stepId: uiStep.id,
-              messageId: assistantMsg.id,
-              title: parsed.title,
-              stages: parsed.stages,
-              questions: parsed.questions,
-            });
-            if (controller.signal.aborted || response.cancelled) {
-              uiStep.status = 'rejected';
-              uiStep.summary = '사용자가 계획을 취소했습니다.';
-              this.conversation.push({
-                role: 'tool',
-                messageId: assistantMsg.id,
-                callId: call.id,
-                name: call.name,
-                content: JSON.stringify({
-                  cancelled: true,
-                  message: '사용자가 계획을 취소했습니다. 추가 도구 호출 없이 종료하십시오.',
-                }),
-                isError: true,
-              });
-              this.emit();
-              continue;
-            }
-            const pickedStage =
-              parsed.stages.find((s) => s.id === response.stageId) ??
-              parsed.stages.find((s) => s.recommended) ??
-              parsed.stages[0];
-            runAutoScopes.clear();
-            if (response.autoRun) {
-              runAutoScopes.add('read');
-              for (const sc of pickedStage.scopes) runAutoScopes.add(sc);
-              this.state.activePlan = {
-                title: parsed.title,
-                stageLabel: pickedStage.label,
-                autoScopes: [...runAutoScopes],
-              };
-            } else {
-              this.state.activePlan = {
-                title: parsed.title,
-                stageLabel: pickedStage.label,
-                autoScopes: [],
-              };
-            }
-            uiStep.status = 'done';
-            uiStep.summary = `목표 확정: ${pickedStage.label}${response.autoRun ? ' (자동 실행)' : ' (단계별 확인)'}`;
-            const planPayload = {
-              approved: true,
-              selectedStage: pickedStage,
-              autoRun: Boolean(response.autoRun),
-              ...(response.answers && Object.keys(response.answers).length
-                ? { answers: response.answers }
-                : {}),
-              ...(response.note?.trim() ? { note: response.note.trim() } : {}),
-              instruction:
-                '선택한 목표 단계까지 중간에 되묻지 말고 한 번에 완료하십시오. 선택한 단계 범위를 벗어나는 추가 작업은 실행하지 마십시오.',
-            };
-            uiStep.resultSummary = JSON.stringify(planPayload, null, 2);
-            this.conversation.push({
-              role: 'tool',
-              messageId: assistantMsg.id,
-              callId: call.id,
-              name: call.name,
-              content: truncateToolPayload(planPayload),
-            });
-            this.emit();
+            await this.handlePlanRequest(
+              call,
+              uiStep,
+              assistantMsg.id,
+              controller.signal,
+              runAutoScopes,
+            );
             continue;
           }
 
@@ -1642,6 +1579,80 @@ export class AiAgentService {
     }
 
     return this.getState();
+  }
+
+  private async handlePlanRequest(
+    call: InternalToolCall,
+    uiStep: AgentToolStep,
+    messageId: string,
+    signal: AbortSignal,
+    runAutoScopes: Set<AgentAutoScope>,
+  ): Promise<void> {
+    const parsed = parseAskPlanArgs(call.args);
+    const planId = randomUUID();
+    uiStep.kind = 'read';
+    uiStep.summary = parsed.title;
+    const response = await this.waitForPlan({
+      planId,
+      stepId: uiStep.id,
+      messageId,
+      title: parsed.title,
+      stages: parsed.stages,
+      questions: parsed.questions,
+    });
+    if (signal.aborted || response.cancelled) {
+      uiStep.status = 'rejected';
+      uiStep.summary = '사용자가 계획을 취소했습니다.';
+      this.conversation.push({
+        role: 'tool',
+        messageId,
+        callId: call.id,
+        name: call.name,
+        content: JSON.stringify({
+          cancelled: true,
+          message: '사용자가 계획을 취소했습니다. 추가 도구 호출 없이 종료하십시오.',
+        }),
+        isError: true,
+      });
+      this.emit();
+      return;
+    }
+    const pickedStage =
+      parsed.stages.find((s) => s.id === response.stageId) ??
+      parsed.stages.find((s) => s.recommended) ??
+      parsed.stages[0];
+    runAutoScopes.clear();
+    if (response.autoRun) {
+      runAutoScopes.add('read');
+      for (const sc of pickedStage.scopes) runAutoScopes.add(sc);
+    }
+    this.state.activePlan = {
+      title: parsed.title,
+      stageLabel: pickedStage.label,
+      autoScopes: [...runAutoScopes],
+    };
+    uiStep.status = 'done';
+    uiStep.summary = `목표 확정: ${pickedStage.label}${response.autoRun ? ' (자동 실행)' : ' (단계별 확인)'}`;
+    const planPayload = {
+      approved: true,
+      selectedStage: pickedStage,
+      autoRun: Boolean(response.autoRun),
+      ...(response.answers && Object.keys(response.answers).length
+        ? { answers: response.answers }
+        : {}),
+      ...(response.note?.trim() ? { note: response.note.trim() } : {}),
+      instruction:
+        '선택한 목표 단계까지 중간에 되묻지 말고 한 번에 완료하십시오. 선택한 단계 범위를 벗어나는 추가 작업은 실행하지 마십시오.',
+    };
+    uiStep.resultSummary = JSON.stringify(planPayload, null, 2);
+    this.conversation.push({
+      role: 'tool',
+      messageId,
+      callId: call.id,
+      name: call.name,
+      content: truncateToolPayload(planPayload),
+    });
+    this.emit();
   }
 
   private waitForApproval(
