@@ -172,6 +172,7 @@ const api: DesktopApi = {
     subscribe<McpExternalLibraryChange>('mcp:library-changed', listener),
 
   agentCopilotLogin: (action, id) => ipcRenderer.invoke('agent:copilot-login', action, id),
+  agentBindCompatibleKey: (baseUrl) => ipcRenderer.invoke('agent:bind-compatible-key', baseUrl),
   agentKeyStatus: () => ipcRenderer.invoke('agent:key-status'),
   agentSaveKey: (provider, key) => ipcRenderer.invoke('agent:save-key', provider, key),
   agentImportVertexJson: (jsonText) => ipcRenderer.invoke('agent:import-vertex-json', jsonText),

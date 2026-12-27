@@ -587,6 +587,7 @@ export type AgentSendRequest = {
 
 export type AgentApi = {
   agentCopilotLogin: (action: CopilotLoginAction, id: string) => Promise<CopilotLoginState>;
+  agentBindCompatibleKey?: (baseUrl: string) => Promise<AgentKeyStatus>;
   agentKeyStatus: () => Promise<AgentKeyStatus>;
   agentSaveKey: (provider: AgentProviderKind, key: string) => Promise<AgentKeyStatus>;
   agentImportVertexJson: (

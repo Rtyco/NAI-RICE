@@ -264,6 +264,8 @@ export type CopilotLoginState =
   | { kind: 'cancelled' };
 
 export type AgentKeyStatus = {
+  compatiblePreviews?: Record<string, string>;
+  unboundKeyPreview?: string;
   copilotAccount?: { login: string; temporary: boolean };
   stored: Record<AgentProviderKind, boolean>;
   previews: Record<AgentProviderKind, string>;

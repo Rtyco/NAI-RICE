@@ -1,10 +1,10 @@
 import type { TokenCipher } from './TokenVault';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { parseVertexServiceAccountJson } from '../../src/core/ai/agentSecurity';
+import { compatibleAddress, parseVertexServiceAccountJson } from '../../src/core/ai/agentSecurity';
 import { maskMcpToken } from '../../src/core/ai/mcpConfig';
-import type { AgentKeyStatus, AgentProviderKind } from '../../src/core/ai/types';
+import type { AgentKeyStatus, AgentProviderKind, AgentSettings } from '../../src/core/ai/types';
 import { copilotPrefix, removeCopilotAccount } from './ai/CopilotLogin';
 import { savedCopilotAccount, type CopilotAccount } from './ai/CopilotProvider';
 import { atomicWrite } from './fsUtils';
@@ -20,6 +20,7 @@ const AGENT_PROVIDERS: AgentProviderKind[] = [
 /** 암호화한 키와 토큰을 base64로 저장한다. */
 type AiVaultFile = {
   mcpToken?: string;
+  compatibleKeys?: Record<string, string>;
   providerKeys?: Partial<Record<AgentProviderKind, string>>;
 };
 
@@ -40,22 +41,27 @@ function readVaultFile(text: string): AiVaultFile {
   }
   return {
     ...(typeof value.mcpToken === 'string' && value.mcpToken ? { mcpToken: value.mcpToken } : {}),
+    ...(value.compatibleKeys && typeof value.compatibleKeys === 'object'
+      ? { compatibleKeys: value.compatibleKeys }
+      : {}),
     ...(Object.keys(providerKeys).length ? { providerKeys } : {}),
   };
+}
+
+function addressId(endpoint: string) {
+  return createHash('sha256').update(endpoint).digest('hex');
 }
 
 export class AiKeyVault {
   private readonly filePath: string;
   readonly copilotPrefix: string;
   private temporaryCopilot?: string;
-  get web() {
-    return this.compatibleEndpoint !== undefined;
-  }
 
   constructor(
     userDataDirectory: string,
     private readonly cipher: TokenCipher,
-    private readonly compatibleEndpoint?: () => string,
+    private readonly settings?: () => AgentSettings,
+    readonly web = false,
   ) {
     this.filePath = path.join(userDataDirectory, 'ai-keys.vault');
     this.copilotPrefix = copilotPrefix(userDataDirectory, this.web);
@@ -116,18 +122,72 @@ export class AiKeyVault {
     return token;
   }
 
-  async readProviderKey(provider: AgentProviderKind): Promise<string | undefined> {
+  private decrypt(encoded: string) {
+    return this.cipher.decryptString(Buffer.from(encoded, 'base64'));
+  }
+
+  private compatibleKey(file: AiVaultFile, endpoint: string) {
+    if (!endpoint) return;
+    const encoded =
+      file.compatibleKeys?.[addressId(endpoint)] ??
+      (this.web ? file.providerKeys?.['openai-compat'] : undefined);
+    if (!encoded) return;
+    const binding = JSON.parse(this.decrypt(encoded)) as { endpoint: string; key: string };
+    return compatibleAddress(binding.endpoint) === endpoint ? binding.key : undefined;
+  }
+
+  private async changeCompatibleKey(endpoint: string, key?: string, bind = false) {
+    if (!endpoint) throw new Error('OpenAI 호환 API 주소를 확인하십시오.');
+    this.requireCipher('API 키');
+    const file = await this.load();
+    const legacy = file.providerKeys?.['openai-compat'];
+    if (bind) {
+      if (
+        this.web ||
+        !legacy ||
+        this.compatibleKey(file, endpoint) ||
+        endpoint !== compatibleAddress(this.settings?.().baseUrl ?? '')
+      )
+        throw new Error('기존 키를 연결할 수 없습니다. API 주소와 저장된 키를 확인하십시오.');
+      key = this.decrypt(legacy);
+      delete file.providerKeys?.['openai-compat'];
+    } else if (
+      this.web &&
+      legacy &&
+      this.compatibleKey({ providerKeys: file.providerKeys }, endpoint)
+    ) {
+      delete file.providerKeys?.['openai-compat'];
+    }
+    const id = addressId(endpoint);
+    if (key) {
+      file.compatibleKeys ??= {};
+      file.compatibleKeys[id] = this.cipher
+        .encryptString(JSON.stringify({ endpoint, key }))
+        .toString('base64');
+    } else delete file.compatibleKeys?.[id];
+    await this.write(file);
+    return this.getProviderKeyStatus();
+  }
+
+  bindCompatibleKey(baseUrl: string) {
+    return this.changeCompatibleKey(compatibleAddress(baseUrl), undefined, true);
+  }
+
+  async readProviderKey(
+    provider: AgentProviderKind,
+    agent = this.settings?.(),
+  ): Promise<string | undefined> {
     if (!this.cipher.isEncryptionAvailable()) return undefined;
     const file = await this.load();
     if (provider === 'copilot' && this.temporaryCopilot) return this.temporaryCopilot;
+    if (provider === 'openai-compat')
+      return this.compatibleKey(file, compatibleAddress(agent?.baseUrl ?? ''));
     const encoded = file.providerKeys?.[provider];
     if (!encoded) return undefined;
     try {
       const value = this.cipher.decryptString(Buffer.from(encoded, 'base64'));
       if (provider === 'copilot' && this.web && value.startsWith('{')) return undefined;
-      if (provider !== 'openai-compat' || !this.compatibleEndpoint) return value;
-      const binding = JSON.parse(value) as { endpoint: string; key: string };
-      return binding.endpoint === this.compatibleEndpoint() ? binding.key : undefined;
+      return value;
     } catch {
       return undefined;
     }
@@ -155,10 +215,9 @@ export class AiKeyVault {
 
   private async storeKey(provider: AgentProviderKind, trimmed: string) {
     this.requireCipher('API 키');
-    const value =
-      provider === 'openai-compat' && this.compatibleEndpoint
-        ? JSON.stringify({ endpoint: this.compatibleEndpoint(), key: trimmed })
-        : trimmed;
+    if (provider === 'openai-compat')
+      return this.changeCompatibleKey(compatibleAddress(this.settings?.().baseUrl ?? ''), trimmed);
+    const value = trimmed;
     const file = await this.load();
     file.providerKeys = {
       ...(file.providerKeys ?? {}),
@@ -169,6 +228,8 @@ export class AiKeyVault {
   }
 
   async clearProviderKey(provider: AgentProviderKind): Promise<AgentKeyStatus> {
+    if (provider === 'openai-compat')
+      return this.changeCompatibleKey(compatibleAddress(this.settings?.().baseUrl ?? ''));
     const file = await this.load();
     if (provider === 'copilot') {
       const account = savedCopilotAccount(await this.readProviderKey(provider));
@@ -200,6 +261,20 @@ export class AiKeyVault {
       copilot: '',
       anthropic: '',
     };
+    const compatiblePreviews: Record<string, string> = {};
+    let unboundKeyPreview: string | undefined;
+    if (secureStorageAvailable) {
+      const file = await this.load();
+      const encoded = Object.values(file.compatibleKeys ?? {});
+      const legacy = file.providerKeys?.['openai-compat'];
+      if (legacy && this.web) encoded.unshift(legacy);
+      if (legacy && !this.web) unboundKeyPreview = maskMcpToken(this.decrypt(legacy));
+      for (const item of encoded) {
+        const binding = JSON.parse(this.decrypt(item)) as { endpoint: string; key: string };
+        const address = compatibleAddress(binding.endpoint);
+        if (address) compatiblePreviews[address] = maskMcpToken(binding.key);
+      }
+    }
     let copilotAccount: AgentKeyStatus['copilotAccount'];
     let vertexAccount: AgentKeyStatus['vertexAccount'];
     for (const provider of AGENT_PROVIDERS) {
@@ -228,6 +303,8 @@ export class AiKeyVault {
     }
     return {
       stored,
+      compatiblePreviews,
+      unboundKeyPreview,
       previews,
       ...(copilotAccount ? { copilotAccount } : {}),
       ...(vertexAccount ? { vertexAccount } : {}),

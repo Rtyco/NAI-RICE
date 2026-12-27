@@ -687,7 +687,7 @@ export class AiAgentService {
     const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
     if (!endpoint.ok) throw new Error(endpoint.error);
     if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
-    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider, agent);
     if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
       throw new Error(
         agent.provider === 'copilot'
@@ -1115,7 +1115,7 @@ export class AiAgentService {
 
   async listModels(): Promise<AgentModelListResult> {
     const { agent } = this.deps.getSettings();
-    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider, agent);
     const { result, updatedMeta } = await fetchProviderModels({
       fetchImpl: this.fetchImpl,
       agent,
@@ -1131,7 +1131,7 @@ export class AiAgentService {
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {
     const { agent } = this.deps.getSettings();
-    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider, agent);
     return testProviderConnection({
       fetchImpl: this.fetchImpl,
       vertexCache: this.vertexTokenCache,
@@ -1200,7 +1200,7 @@ export class AiAgentService {
     const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
     if (!endpoint.ok) throw new Error(endpoint.error);
     if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
-    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider, agent);
     if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
       throw new Error(
         agent.provider === 'copilot'
@@ -1288,7 +1288,7 @@ export class AiAgentService {
     const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
     if (!endpoint.ok) throw new Error(endpoint.error);
     if (!agent.model.trim()) throw new Error('AI 에이전트 설정에서 모델 이름을 입력하십시오.');
-    const apiKey = await this.deps.vault.readProviderKey(agent.provider);
+    const apiKey = await this.deps.vault.readProviderKey(agent.provider, agent);
     if (requiresApiKey(agent.provider, agent.baseUrl) && !apiKey) {
       throw new Error(
         agent.provider === 'copilot'

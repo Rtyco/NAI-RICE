@@ -1,3 +1,4 @@
+import { profileKey } from '../core/ai/responseSettings';
 import { DEFAULT_AGENT_SETTINGS } from '../core/ai/types';
 import { create } from 'zustand';
 import {
@@ -74,7 +75,7 @@ export type AgentStoreState = {
   fetchedModelsKey: string;
   fetchingModels: boolean;
   testing: boolean;
-  testResult?: { ok: boolean; message: string };
+  testResult?: { ok: boolean; message: string; profile: string };
 };
 
 export const useAgentStore = create<AgentStoreState>(() => ({
@@ -173,8 +174,21 @@ export async function importVertexServiceAccountJson(
   }
 }
 
+export async function bindCompatibleKey(baseUrl: string) {
+  try {
+    const bind = agentApi().agentBindCompatibleKey;
+    if (!bind || !(await flushSaves())) return;
+    const keyStatus = await bind(baseUrl);
+    set({ keyStatus, testResult: undefined });
+    toast('기존 API 키를 연결했습니다.');
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
 export async function clearAgentKey(provider: AgentProviderKind): Promise<void> {
   try {
+    if (!(await flushSaves())) return;
     const keyStatus = await agentApi().agentClearKey(provider);
     set({ keyStatus, testResult: undefined });
     if (provider === 'copilot') set({ fetchedModels: [], fetchedModelsKey: '' });
@@ -202,15 +216,18 @@ export async function fetchAgentModels(cacheKey: string): Promise<void> {
 }
 
 export async function testAgentConnection(): Promise<void> {
+  const agent = useStore.getState().library?.settings.agent;
+  if (!agent) return;
+  const profile = profileKey(agent);
   set({ testing: true, testResult: undefined });
   try {
     if (!(await flushSaves())) return;
     const testResult = await agentApi().agentTestConnection();
-    set({ testResult });
+    set({ testResult: { ...testResult, profile } });
     toast(testResult.message, testResult.ok ? 'info' : 'error');
   } catch (error) {
     const message = errorMessage(error);
-    set({ testResult: { ok: false, message } });
+    set({ testResult: { ok: false, message, profile } });
     toast(message, 'error');
   } finally {
     set({ testing: false });

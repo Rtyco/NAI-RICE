@@ -16,7 +16,11 @@ import {
   TAG_VALIDATION_OPTIONS,
   tagValidationOption,
 } from '../../core/ai/agentPrompt';
-import { requiresApiKey, validateAgentEndpointUrl } from '../../core/ai/agentSecurity';
+import {
+  agentKeyPreview,
+  requiresApiKey,
+  validateAgentEndpointUrl,
+} from '../../core/ai/agentSecurity';
 import type {
   AgentContextRefItem,
   AgentPromptStyle,
@@ -156,7 +160,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
 
   const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
   const needsKey = requiresApiKey(agent.provider, agent.baseUrl);
-  const hasKey = keyStatus.stored[agent.provider];
+  const hasKey = Boolean(agentKeyPreview(keyStatus, agent));
   const ready =
     endpoint.ok &&
     Boolean(agent.model.trim()) &&

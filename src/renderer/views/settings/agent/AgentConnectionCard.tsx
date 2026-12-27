@@ -1,6 +1,8 @@
+import { profileKey } from '../../../../core/ai/responseSettings';
 import { CopilotConnection } from './CopilotConnection';
 import { useRef, useState } from 'react';
 import {
+  agentKeyPreview,
   catalogModelsFor,
   requiresApiKey,
   validateAgentEndpointUrl,
@@ -13,6 +15,7 @@ import {
   type VertexAuthMode,
 } from '../../../../core/ai/types';
 import {
+  bindCompatibleKey,
   clearAgentKey,
   fetchAgentModels,
   importVertexServiceAccountJson,
@@ -50,8 +53,8 @@ export function AgentConnectionCard({
 
   const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
   const needsKey = requiresApiKey(agent.provider, agent.baseUrl);
-  const keyStored = keyStatus.stored[agent.provider];
-  const keyPreview = keyStatus.previews[agent.provider];
+  const keyPreview = agentKeyPreview(keyStatus, agent);
+  const keyStored = Boolean(keyPreview);
   const isVertexServiceAccount =
     agent.provider === 'vertex' && agent.vertexAuthMode === 'service-account';
 
@@ -396,6 +399,20 @@ export function AgentConnectionCard({
             <span>API 키{needsKey ? '' : ' (선택)'}</span>
             {keyStored && <code>{keyPreview}</code>}
           </div>
+          {agent.provider === 'openai-compat' &&
+            keyStatus.unboundKeyPreview &&
+            !keyStored &&
+            endpoint.ok && (
+              <div>
+                <p className="hint">
+                  기존 키({keyStatus.unboundKeyPreview})에 연결된 주소가 없습니다. {endpoint.url}
+                  에서 사용하는 키인지 확인하십시오.
+                </p>
+                <button type="button" onClick={() => void bindCompatibleKey(endpoint.url)}>
+                  이 주소에 기존 키 연결
+                </button>
+              </div>
+            )}
           <div className="agent-key-row">
             <input
               type="password"
@@ -410,7 +427,7 @@ export function AgentConnectionCard({
             <button
               type="button"
               className="accent"
-              disabled={!keyInput.trim()}
+              disabled={!keyInput.trim() || !endpoint.ok}
               onClick={onSaveKey}
             >
               저장
@@ -433,7 +450,7 @@ export function AgentConnectionCard({
         </div>
       )}
 
-      {testResult && (
+      {testResult && testResult.profile === profileKey(agent) && (
         <p className={`hint ${testResult.ok ? 'agent-test-ok' : 'field-error'}`}>
           {testResult.message}
         </p>

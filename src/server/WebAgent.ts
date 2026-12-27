@@ -10,7 +10,6 @@ import { AiKeyVault } from '../../electron/services/AiKeyVault';
 import { registerAgentHandlers, type AgentHandler } from '../../electron/services/ai/agentHandlers';
 import type { TokenCipher } from '../../electron/services/TokenVault';
 import type { AppSettings } from '../core/domain/types';
-import { validateAgentEndpointUrl } from '../core/ai/agentSecurity';
 import type { LibrarySync } from './LibrarySync';
 
 type Options = {
@@ -46,11 +45,7 @@ export class WebAgent {
 
   constructor(private readonly options: Options) {
     const settings = () => this.frozen ?? options.settings();
-    const vault = new AiKeyVault(options.stateDir, options.cipher, () => {
-      const endpoint = validateAgentEndpointUrl('openai-compat', settings().agent.baseUrl);
-      if (!endpoint.ok) throw new Error(endpoint.error);
-      return endpoint.url;
-    });
+    const vault = new AiKeyVault(options.stateDir, options.cipher, () => settings().agent, true);
     this.tools = new WebAgentTools({ ...options.tools, librarySync: options.librarySync });
     this.service = new AiAgentService({
       vault,

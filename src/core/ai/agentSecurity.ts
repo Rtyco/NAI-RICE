@@ -1,5 +1,7 @@
 import {
   AGENT_MODEL_CATALOG,
+  type AgentKeyStatus,
+  type AgentSettings,
   type AgentModelOption,
   type AgentProviderKind,
   type AgentTrustLevel,
@@ -137,6 +139,17 @@ export function validateAgentEndpointUrl(
     notice:
       '사용자 지정 HTTPS API: 해당 API 제공자의 데이터 보관·학습 정책과 콘텐츠 약관을 확인하십시오.',
   };
+}
+
+export function compatibleAddress(baseUrl: string) {
+  const endpoint = validateAgentEndpointUrl('openai-compat', baseUrl);
+  return endpoint.ok ? new URL(endpoint.url).href.replace(/\/+$/, '') : '';
+}
+
+export function agentKeyPreview(status: AgentKeyStatus, agent: AgentSettings) {
+  if (agent.provider === 'openai-compat')
+    return status.compatiblePreviews?.[compatibleAddress(agent.baseUrl)] ?? '';
+  return status.previews[agent.provider];
 }
 
 export function requiresApiKey(provider: AgentProviderKind, baseUrl: string): boolean {

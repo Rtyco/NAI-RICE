@@ -115,6 +115,8 @@ export function registerAgentHandlers(
       z.object({ sid: z.string(), tab: z.string() }).optional().parse(owner),
     ),
   );
+  if (!aiVault.web)
+    handle('agent:bind-compatible-key', (url) => aiVault.bindCompatibleKey(z.string().parse(url)));
   handle('agent:key-status', () => aiVault.getProviderKeyStatus());
   handle('agent:save-key', async (provider: unknown, key: unknown) => {
     const parsedProvider = agentProviderSchema.parse(provider);

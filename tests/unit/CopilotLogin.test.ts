@@ -33,7 +33,7 @@ afterEach(async () => {
 async function setup(steps: unknown[], web = false, memory = true) {
   const dir = await mkdtemp(path.join(tmpdir(), 'rice-oauth-test-'));
   dirs.push(dir);
-  const vault = new AiKeyVault(dir, cipher, web ? () => 'https://example.org' : undefined);
+  const vault = new AiKeyVault(dir, cipher, undefined, web);
   const auth = {
     begin: vi.fn(async () => ({ flowId: 'private-flow' })),
     advance: vi.fn(async () => steps.shift()),
@@ -75,7 +75,9 @@ it('uses SDK device flow, sends only the user code and binds the result to the i
   expect(savedCopilotAccount(await reopened.readProviderKey('copilot'))?.accountId).toBe(
     'account-id',
   );
-  expect(await new AiKeyVault(dir, cipher, () => '').readProviderKey('copilot')).toBeUndefined();
+  expect(
+    await new AiKeyVault(dir, cipher, undefined, true).readProviderKey('copilot'),
+  ).toBeUndefined();
   await expect(reopened.setProviderKey('copilot', 'github_pat_test')).rejects.toThrow('해제');
 });
 
@@ -95,7 +97,9 @@ it('accepts temporary Docker storage only after consent and does not persist it 
   expect(auth.advance).toHaveBeenLastCalledWith({ flowId: 'private-flow', allowPlaintext: true });
   expect(await poll()).toEqual({ kind: 'complete' });
   expect((await vault.getProviderKeyStatus()).copilotAccount?.temporary).toBe(true);
-  expect(await new AiKeyVault(dir, cipher, () => '').readProviderKey('copilot')).toBeUndefined();
+  expect(
+    await new AiKeyVault(dir, cipher, undefined, true).readProviderKey('copilot'),
+  ).toBeUndefined();
 });
 
 it.each([false, true])('refuses plaintext on disk, web=%s', async (web) => {

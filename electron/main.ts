@@ -149,7 +149,7 @@ async function createServices(): Promise<AppServices> {
   });
   await queue.initialize();
   const requests = new GenerationRequests(queue, account, library);
-  const aiVault = new AiKeyVault(userData, safeStorage);
+  const aiVault = new AiKeyVault(userData, safeStorage, () => settings().agent);
   const risu = new RisuWorkspace(library, dialog, (summary) => broadcast('risu:changed', summary), {
     cardsDir: path.join(userData, 'risu-cards'),
     onListChanged: (cards) => broadcast('risu:list-changed', cards),
