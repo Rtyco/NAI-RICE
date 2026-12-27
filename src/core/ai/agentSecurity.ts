@@ -149,6 +149,10 @@ export function compatibleAddress(baseUrl: string) {
 export function agentKeyPreview(status: AgentKeyStatus, agent: AgentSettings) {
   if (agent.provider === 'openai-compat')
     return status.compatiblePreviews?.[compatibleAddress(agent.baseUrl)] ?? '';
+  if (agent.provider === 'vertex')
+    return agent.vertexAuthMode === 'service-account'
+      ? (status.vertexAccount?.clientEmail ?? '')
+      : (status.vertexApiKeyPreview ?? '');
   return status.previews[agent.provider];
 }
 

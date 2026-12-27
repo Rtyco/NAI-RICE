@@ -65,3 +65,47 @@ it('keeps the original web binding until it is removed', async () => {
   await vault.clearProviderKey('openai-compat');
   expect(await vault.readProviderKey('openai-compat')).toBeUndefined();
 });
+
+const json = JSON.stringify({
+  type: 'service_account',
+  project_id: 'test',
+  client_email: 'test@example.org',
+  private_key: '-----BEGIN PRIVATE KEY-----',
+});
+it.each([false, true])(
+  'keeps both Vertex credentials through restarts and selective deletion, web=%s',
+  async (web) => {
+    const agent = { ...DEFAULT_AGENT_SETTINGS, provider: 'vertex' as const };
+    const open = () => new AiKeyVault(dir, cipher, () => agent, web);
+    const saved = await open().setProviderKey('vertex', json);
+    agent.vertexAuthMode = 'api-key';
+    expect(agentKeyPreview(saved, agent)).toBe('');
+    expect(await open().readProviderKey('vertex')).toBeUndefined();
+    await open().setProviderKey('vertex', 'express-key');
+    expect(await open().readProviderKey('vertex')).toBe('express-key');
+    agent.vertexAuthMode = 'service-account';
+    expect(await open().readProviderKey('vertex')).toBe(json);
+    const cleared = await open().clearProviderKey('vertex');
+    expect(cleared.vertexAccount).toBeUndefined();
+    expect(agentKeyPreview(cleared, agent)).toBe('');
+    agent.vertexAuthMode = 'api-key';
+    expect(agentKeyPreview(cleared, agent)).toBeTruthy();
+    expect(await open().readProviderKey('vertex')).toBe('express-key');
+  },
+);
+it.each([true, false])(
+  'retains legacy Vertex secret while adding the other method, JSON=%s',
+  async (service) => {
+    const agent = { ...DEFAULT_AGENT_SETTINGS, provider: 'vertex' as const };
+    const original = service ? json : 'express';
+    await legacy('vertex', original);
+    const vault = new AiKeyVault(dir, cipher, () => agent);
+    agent.vertexAuthMode = service ? 'api-key' : 'service-account';
+    expect(await vault.readProviderKey('vertex')).toBeUndefined();
+    await vault.setProviderKey('vertex', service ? 'express' : json);
+    agent.vertexAuthMode = service ? 'service-account' : 'api-key';
+    expect(await vault.readProviderKey('vertex')).toBe(original);
+    await vault.clearProviderKey('vertex');
+    expect(await vault.readProviderKey('vertex')).toBeUndefined();
+  },
+);

@@ -4,7 +4,12 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { compatibleAddress, parseVertexServiceAccountJson } from '../../src/core/ai/agentSecurity';
 import { maskMcpToken } from '../../src/core/ai/mcpConfig';
-import type { AgentKeyStatus, AgentProviderKind, AgentSettings } from '../../src/core/ai/types';
+import type {
+  AgentKeyStatus,
+  AgentProviderKind,
+  AgentSettings,
+  VertexAuthMode,
+} from '../../src/core/ai/types';
 import { copilotPrefix, removeCopilotAccount } from './ai/CopilotLogin';
 import { savedCopilotAccount, type CopilotAccount } from './ai/CopilotProvider';
 import { atomicWrite } from './fsUtils';
@@ -21,6 +26,7 @@ const AGENT_PROVIDERS: AgentProviderKind[] = [
 type AiVaultFile = {
   mcpToken?: string;
   compatibleKeys?: Record<string, string>;
+  vertexKeys?: Partial<Record<VertexAuthMode, string>>;
   providerKeys?: Partial<Record<AgentProviderKind, string>>;
 };
 
@@ -41,6 +47,9 @@ function readVaultFile(text: string): AiVaultFile {
   }
   return {
     ...(typeof value.mcpToken === 'string' && value.mcpToken ? { mcpToken: value.mcpToken } : {}),
+    ...(value.vertexKeys && typeof value.vertexKeys === 'object'
+      ? { vertexKeys: value.vertexKeys }
+      : {}),
     ...(value.compatibleKeys && typeof value.compatibleKeys === 'object'
       ? { compatibleKeys: value.compatibleKeys }
       : {}),
@@ -173,6 +182,32 @@ export class AiKeyVault {
     return this.changeCompatibleKey(compatibleAddress(baseUrl), undefined, true);
   }
 
+  private vertexKey(file: AiVaultFile, mode: VertexAuthMode) {
+    const encoded = file.vertexKeys?.[mode];
+    if (encoded) return this.decrypt(encoded);
+    const legacy = file.providerKeys?.vertex;
+    if (!legacy) return;
+    const value = this.decrypt(legacy);
+    return value.trim().startsWith('{') === (mode === 'service-account') ? value : undefined;
+  }
+
+  private async changeVertexKey(mode: VertexAuthMode, key?: string) {
+    if (key) {
+      this.requireCipher('Vertex AI 인증 정보');
+      if (mode === 'service-account') parseVertexServiceAccountJson(key);
+      else if (key.startsWith('{')) throw new Error('서비스 계정 JSON 탭에서 파일을 불러오십시오.');
+    }
+    const file = await this.load();
+    if (file.providerKeys?.vertex && this.vertexKey({ providerKeys: file.providerKeys }, mode))
+      delete file.providerKeys.vertex;
+    if (key) {
+      file.vertexKeys ??= {};
+      file.vertexKeys[mode] = this.cipher.encryptString(key).toString('base64');
+    } else delete file.vertexKeys?.[mode];
+    await this.write(file);
+    return this.getProviderKeyStatus();
+  }
+
   async readProviderKey(
     provider: AgentProviderKind,
     agent = this.settings?.(),
@@ -182,6 +217,8 @@ export class AiKeyVault {
     if (provider === 'copilot' && this.temporaryCopilot) return this.temporaryCopilot;
     if (provider === 'openai-compat')
       return this.compatibleKey(file, compatibleAddress(agent?.baseUrl ?? ''));
+    if (provider === 'vertex')
+      return this.vertexKey(file, agent?.vertexAuthMode ?? 'service-account');
     const encoded = file.providerKeys?.[provider];
     if (!encoded) return undefined;
     try {
@@ -217,17 +254,20 @@ export class AiKeyVault {
     this.requireCipher('API 키');
     if (provider === 'openai-compat')
       return this.changeCompatibleKey(compatibleAddress(this.settings?.().baseUrl ?? ''), trimmed);
-    const value = trimmed;
+    if (provider === 'vertex')
+      return this.changeVertexKey(this.settings?.().vertexAuthMode ?? 'service-account', trimmed);
     const file = await this.load();
     file.providerKeys = {
       ...(file.providerKeys ?? {}),
-      [provider]: this.cipher.encryptString(value).toString('base64'),
+      [provider]: this.cipher.encryptString(trimmed).toString('base64'),
     };
     await this.write(file);
     return this.getProviderKeyStatus();
   }
 
   async clearProviderKey(provider: AgentProviderKind): Promise<AgentKeyStatus> {
+    if (provider === 'vertex')
+      return this.changeVertexKey(this.settings?.().vertexAuthMode ?? 'service-account');
     if (provider === 'openai-compat')
       return this.changeCompatibleKey(compatibleAddress(this.settings?.().baseUrl ?? ''));
     const file = await this.load();
@@ -277,6 +317,17 @@ export class AiKeyVault {
     }
     let copilotAccount: AgentKeyStatus['copilotAccount'];
     let vertexAccount: AgentKeyStatus['vertexAccount'];
+    let vertexApiKeyPreview: string | undefined;
+    if (secureStorageAvailable) {
+      const file = await this.load();
+      const json = this.vertexKey(file, 'service-account');
+      if (json) {
+        const parsed = parseVertexServiceAccountJson(json);
+        vertexAccount = { projectId: parsed.projectId, clientEmail: parsed.clientEmail };
+      }
+      const apiKey = this.vertexKey(file, 'api-key');
+      if (apiKey) vertexApiKeyPreview = maskMcpToken(apiKey);
+    }
     for (const provider of AGENT_PROVIDERS) {
       const key = await this.readProviderKey(provider);
       stored[provider] = Boolean(key);
@@ -289,17 +340,12 @@ export class AiKeyVault {
           continue;
         }
       }
-      if (provider === 'vertex' && key && key.trim().startsWith('{')) {
-        try {
-          const parsed = parseVertexServiceAccountJson(key);
-          vertexAccount = { projectId: parsed.projectId, clientEmail: parsed.clientEmail };
-          previews[provider] = parsed.clientEmail;
-          continue;
-        } catch {
-          // JSON 형식이 아니면 일반 API 키로 마스킹한다.
-        }
-      }
-      previews[provider] = key ? maskMcpToken(key) : '';
+      previews[provider] =
+        provider === 'vertex' && key?.startsWith('{')
+          ? (vertexAccount?.clientEmail ?? '')
+          : key
+            ? maskMcpToken(key)
+            : '';
     }
     return {
       stored,
@@ -307,6 +353,7 @@ export class AiKeyVault {
       unboundKeyPreview,
       previews,
       ...(copilotAccount ? { copilotAccount } : {}),
+      vertexApiKeyPreview,
       ...(vertexAccount ? { vertexAccount } : {}),
       secureStorageAvailable,
     };
