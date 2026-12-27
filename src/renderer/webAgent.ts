@@ -1,5 +1,5 @@
 import type { CardTarget } from '../shared/webRisu';
-import type { AgentSessionState } from '../core/ai/types';
+import type { AgentDraft, AgentSessionState } from '../core/ai/types';
 import type { AgentApi, LibraryVersion } from '../shared/ipc';
 
 function sessionTab() {
@@ -24,6 +24,33 @@ export function createWebAgent(
   let sessionId: string | undefined;
   let runId: string | undefined;
   let sequence = 0;
+  let responseId: string | undefined;
+  let loading = false,
+    dirty = false;
+  const draftListeners = new Set<(draft: AgentDraft) => void>();
+  function notifyDraft() {
+    if (!runId || !responseId || !draftListeners.size) return;
+    if (loading) {
+      dirty = true;
+      return;
+    }
+    loading = true;
+    const id = responseId,
+      run = runId;
+    void rpc<AgentDraft | null>('agent:draft', { tab, runId, sessionId, responseId })
+      .then((draft) => {
+        if (draft && draft.responseId === id && id === responseId && run === runId)
+          for (const l of draftListeners) l(draft);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        loading = false;
+        if (dirty) {
+          dirty = false;
+          notifyDraft();
+        }
+      });
+  }
   const listeners = new Set<(session: AgentSessionState) => void>();
   const invoke = <T>(name: string, ...args: unknown[]) =>
     rpc<T>(name, {
@@ -39,6 +66,8 @@ export function createWebAgent(
     const data = await invoke<{ state: AgentSessionState; runId?: string }>('agent:state');
     if (current === sequence) {
       runId = data.runId;
+      responseId = data.state.responseId;
+      if (responseId) queueMicrotask(notifyDraft);
       sessionId = data.state.sessionId;
     }
     return data.state;
@@ -80,6 +109,10 @@ export function createWebAgent(
     agentStop: () => invoke('agent:stop'),
     agentReset: () => invoke('agent:reset'),
 
+    onAgentDraft: (listener) => {
+      draftListeners.add(listener);
+      return () => draftListeners.delete(listener);
+    },
     onAgentState: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -88,6 +121,7 @@ export function createWebAgent(
   return {
     api,
     notify,
+    notifyDraft,
     undo: (id: string) => invoke<{ message: string; activities: [] }>('agent:undo', id),
   };
 }

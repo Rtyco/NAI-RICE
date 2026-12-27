@@ -173,6 +173,7 @@ export async function createWebServer(options: ServerBootOptions) {
           onGenerationAdded: (record) => broadcast('generation:added', toGenerationSummary(record)),
         },
         fetchImpl: options.agentFetch,
+        notifyDraft: (sid) => serverRef.current?.broadcast('agent:draft', {}, sid),
         notify: (sid) => serverRef.current?.broadcast('agent:changed', {}, sid),
       })
     : undefined;

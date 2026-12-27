@@ -237,6 +237,9 @@ export function createWebApi(
       const change = changeSchema.safeParse(JSON.parse((event as MessageEvent<string>).data));
       if (change.success) receiveLibrary(change.data);
     });
+    source.addEventListener('agent:draft', () => {
+      if (eventSource === source) agent.notifyDraft();
+    });
     source.addEventListener('agent:changed', () => {
       if (eventSource === source) agent.notify();
     });

@@ -1,4 +1,3 @@
-import { appCapabilities } from '../../../desktop';
 import {
   capabilities,
   profileKey,
@@ -120,13 +119,11 @@ export function AgentResponseCard({
         </button>
       }
     >
-      {appCapabilities().runtime === 'electron' && (
-        <Toggle
-          label="응답 스트리밍"
-          checked={!!options.stream}
-          onChange={(stream) => patch({ stream })}
-        />
-      )}
+      <Toggle
+        label="응답 스트리밍"
+        checked={!!options.stream}
+        onChange={(stream) => patch({ stream })}
+      />
       {route === 'custom' && options.stream && (
         <Toggle
           label="스트리밍 사용량 요청"

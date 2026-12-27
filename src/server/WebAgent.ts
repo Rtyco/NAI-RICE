@@ -1,3 +1,4 @@
+import type { AgentDraft } from '../core/ai/types';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
@@ -19,6 +20,7 @@ type Options = {
   tools: Omit<WebToolOptions, 'librarySync'>;
   librarySync: LibrarySync;
   notify: (sid?: string) => void;
+  notifyDraft?: (sid: string) => void;
   fetchImpl?: typeof fetch;
 };
 
@@ -35,6 +37,7 @@ const readOnly = new Set(['agent:key-status', 'agent:list-sessions', 'agent:expo
 export class WebAgent {
   private readonly handlers = new Map<string, AgentHandler>();
   private readonly service: AiAgentService;
+  private draft?: AgentDraft;
   private running?: { sid: string; tab: string; id: string };
   private readonly tools: WebAgentTools;
   private busy = false;
@@ -67,7 +70,15 @@ export class WebAgent {
           mcp: { ...mcp, freeOnly: true, pauseOnEnqueue: true },
         };
       },
-      onStateChanged: () => options.notify(this.running?.sid),
+      onDraft: (draft) => {
+        if (!this.running) return;
+        this.draft = draft;
+        options.notifyDraft?.(this.running.sid);
+      },
+      onStateChanged: (state) => {
+        if (this.draft?.responseId !== state.responseId) this.draft = undefined;
+        options.notify(this.running?.sid);
+      },
     });
     this.handlers.set('agent:undo', async (value) => {
       const id = z.string().uuid().parse(value);
@@ -91,10 +102,22 @@ export class WebAgent {
     if (this.running && !valid(this.running.sid)) this.stop();
   }
   has(name: string) {
-    return this.handlers.has(name);
+    return name === 'agent:draft' || this.handlers.has(name);
   }
 
   async handle(name: string, body: Record<string, unknown>, sid: string) {
+    if (name === 'agent:draft') {
+      const run = this.running;
+      if (
+        !run ||
+        run.sid !== sid ||
+        run.tab !== body.tab ||
+        run.id !== body.runId ||
+        this.draft?.responseId !== body.responseId
+      )
+        return null;
+      return this.draft ?? null;
+    }
     const handler = this.handlers.get(name);
     if (!handler) throw new Error('지원하지 않는 에이전트 요청입니다.');
     const tab = z.string().min(16).max(100).parse(body.tab);
@@ -103,6 +126,7 @@ export class WebAgent {
     if (name === 'agent:state') {
       const state = this.service.getState();
       if (!owner) {
+        delete state.responseId;
         delete state.pendingApproval;
         delete state.pendingPlan;
       }
@@ -148,6 +172,7 @@ export class WebAgent {
       this.tools.stop();
       this.frozen = undefined;
       this.busy = false;
+      this.draft = undefined;
       this.running = undefined;
       this.options.notify();
     }
