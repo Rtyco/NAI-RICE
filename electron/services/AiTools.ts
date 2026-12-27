@@ -79,6 +79,7 @@ import {
   handleAddRisuAsset,
   handleBuildRisuCardFromSheet,
   handleGetOpenRisuCard,
+  handleGetRisuCardGuide,
   handleImportSceneResult,
   handleUpdateOpenRisuCard,
 } from './ai/AiRisuHandlers';
@@ -89,6 +90,7 @@ import {
   enqueueScenesArgsSchema,
   exportProjectArgsSchema,
   getProjectArgsSchema,
+  getRisuCardGuideArgsSchema,
   getSceneResultsArgsSchema,
   importSceneResultArgsSchema,
   listLibraryArgsSchema,
@@ -167,9 +169,14 @@ export type AiToolsRisuPort = {
     upsertLoreEntries?: Array<{
       name: string;
       keys?: string[];
+      secondaryKeys?: string[];
       content: string;
       enabled?: boolean;
       constant?: boolean;
+      selective?: boolean;
+      useRegex?: boolean;
+      insertionOrder?: number;
+      activationPercent?: number | null;
     }>;
   }): { summary: RisuCardSummary; changes: string[] };
   addAssetFromBuffer?(input: {
@@ -600,6 +607,8 @@ export class AiTools {
         return this.enqueueScenes(enqueueScenesArgsSchema.parse(rawArgs), mcp);
       case 'export_project':
         return this.exportProject(exportProjectArgsSchema.parse(rawArgs));
+      case 'get_risu_card_guide':
+        return handleGetRisuCardGuide(this.deps, getRisuCardGuideArgsSchema.parse(rawArgs));
       case 'get_open_risu_card':
         return handleGetOpenRisuCard(this.deps);
       case 'update_open_risu_card':

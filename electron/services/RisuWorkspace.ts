@@ -537,9 +537,14 @@ export class RisuWorkspace {
     upsertLoreEntries?: Array<{
       name: string;
       keys?: string[];
+      secondaryKeys?: string[];
       content: string;
       enabled?: boolean;
       constant?: boolean;
+      selective?: boolean;
+      useRegex?: boolean;
+      insertionOrder?: number;
+      activationPercent?: number | null;
     }>;
   }): { summary: RisuCardSummary; changes: string[] } {
     const session = this.requireSession();
@@ -581,6 +586,10 @@ export class RisuWorkspace {
       if (f.firstMessage !== undefined) {
         session.fields.firstMessage = f.firstMessage;
         changes.push('첫 메시지');
+      }
+      if (f.alternateGreetings !== undefined) {
+        session.fields.alternateGreetings = [...f.alternateGreetings];
+        changes.push('추가 첫 메시지');
       }
       if (f.exampleMessage !== undefined) {
         session.fields.exampleMessage = f.exampleMessage;
@@ -628,23 +637,48 @@ export class RisuWorkspace {
         const existing = session.loreEntries.find(
           (entry) => entry.name.toLowerCase() === incoming.name.trim().toLowerCase(),
         );
+        const clampedOrder =
+          incoming.insertionOrder !== undefined
+            ? Math.max(0, Math.min(1000, Math.round(incoming.insertionOrder)))
+            : undefined;
+        const normalizedPercent =
+          incoming.activationPercent === null
+            ? undefined
+            : incoming.activationPercent !== undefined
+              ? Math.max(0, Math.min(100, Math.round(incoming.activationPercent)))
+              : undefined;
         if (existing) {
           existing.content = incoming.content;
           if (incoming.keys) existing.keys = [...incoming.keys];
+          if (incoming.secondaryKeys) existing.secondaryKeys = [...incoming.secondaryKeys];
           if (incoming.enabled !== undefined) existing.enabled = incoming.enabled;
           if (incoming.constant !== undefined) existing.constant = incoming.constant;
+          if (incoming.useRegex !== undefined) existing.useRegex = incoming.useRegex;
+          if (incoming.selective !== undefined) {
+            existing.selective = existing.useRegex ? false : incoming.selective;
+          } else if (existing.useRegex) {
+            existing.selective = false;
+          }
+          if (clampedOrder !== undefined) existing.insertionOrder = clampedOrder;
+          if (incoming.activationPercent !== undefined) {
+            if (normalizedPercent === undefined) delete existing.activationPercent;
+            else existing.activationPercent = normalizedPercent;
+          }
         } else {
+          const useRegex = incoming.useRegex ?? false;
+          const selective = useRegex ? false : (incoming.selective ?? false);
           session.loreEntries.push({
             uid: `new:${randomUUID()}`,
             name: incoming.name.trim(),
             keys: incoming.keys ? [...incoming.keys] : [incoming.name.trim()],
-            secondaryKeys: [],
+            secondaryKeys: incoming.secondaryKeys ? [...incoming.secondaryKeys] : [],
             content: incoming.content,
             enabled: incoming.enabled ?? true,
             constant: incoming.constant ?? false,
-            selective: false,
-            useRegex: false,
-            insertionOrder: 100,
+            selective,
+            useRegex,
+            insertionOrder: clampedOrder ?? 100,
+            ...(normalizedPercent !== undefined ? { activationPercent: normalizedPercent } : {}),
           });
         }
       }

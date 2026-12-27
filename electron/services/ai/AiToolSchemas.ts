@@ -233,6 +233,10 @@ export const exportProjectArgsSchema = z.object({
   subfolder: z.string().trim().min(1).optional(),
 });
 
+export const getRisuCardGuideArgsSchema = z.object({
+  language: z.enum(['ko', 'en']).optional(),
+});
+
 export const updateOpenRisuCardArgsSchema = z.object({
   name: z.string().trim().min(1).optional(),
   nickname: z.string().optional(),
@@ -243,6 +247,7 @@ export const updateOpenRisuCardArgsSchema = z.object({
   personality: z.string().optional(),
   scenario: z.string().optional(),
   firstMessage: z.string().optional(),
+  alternateGreetings: z.array(z.string()).optional(),
   exampleMessage: z.string().optional(),
   systemPrompt: z.string().optional(),
   postHistoryInstructions: z.string().optional(),
@@ -258,9 +263,14 @@ export const updateOpenRisuCardArgsSchema = z.object({
       z.object({
         name: z.string().trim().min(1),
         keys: z.array(z.string()).optional(),
+        secondaryKeys: z.array(z.string()).optional(),
         content: z.string(),
         enabled: z.boolean().optional(),
         constant: z.boolean().optional(),
+        selective: z.boolean().optional(),
+        useRegex: z.boolean().optional(),
+        insertionOrder: z.number().int().min(0).max(1000).optional(),
+        activationPercent: z.number().int().min(0).max(100).nullable().optional(),
       }),
     )
     .optional(),
@@ -491,7 +501,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'upsert_character',
     description:
-      '캐릭터와 의상/버전별 프롬프트 세트 및 캐릭터 시트(profile: 성격·외형 요약·연출 규칙·권장 프리셋/씬 모음)를 새로 만들거나 수정합니다.',
+      '캐릭터와 의상/버전별 프롬프트 세트 및 캐릭터 시트(profile: 성격·외형 요약·연출 규칙·권장 프리셋/씬 모음)를 새로 만들거나 수정합니다. profile.risuDraft를 작성할 때는 먼저 get_risu_card_guide로 작성 규칙을 확인하십시오.',
     inputSchema: {
       type: 'object',
       required: ['name'],
@@ -571,7 +581,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'upsert_folder_brief',
     description:
-      '작업 폴더(시리즈, 예: 라피스) 단위의 공통 시트(세계관·공통 화풍·금지 사항·권장 구성·선택적 시리즈 Risu 초안/공통 로어북)를 저장하거나 삭제합니다.',
+      '작업 폴더(시리즈, 예: 라피스) 단위의 공통 시트(세계관·공통 화풍·금지 사항·권장 구성·선택적 시리즈 Risu 초안/공통 로어북)를 저장하거나 삭제합니다. risuDraft를 작성할 때는 먼저 get_risu_card_guide로 작성 규칙을 확인하십시오.',
     inputSchema: {
       type: 'object',
       required: ['folder'],
@@ -769,6 +779,23 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     annotations: { readOnlyHint: false },
   },
   {
+    name: 'get_risu_card_guide',
+    description:
+      'RisuAI 캐릭터 카드(단일봇·시뮬봇)와 시트 risuDraft를 작성·수정하기 전에 참조하는 공식 문법 가이드(마크다운 서식, 필드 역할, 기초 템플릿, 로어북·데코레이터, CBS·토글·CSS 규칙 및 사용자 커스텀 지침)를 조회합니다. Risu 카드를 작성하거나 수정하기 전에 먼저 호출하십시오.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        language: {
+          type: 'string',
+          enum: ['ko', 'en'],
+          description: '가이드 언어 지정 (생략 시 현재 Risu 카드 언어 및 가이드 언어 설정을 따름)',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  },
+  {
     name: 'get_open_risu_card',
     description:
       '현재 NAI RICE의 「Risu 카드」 탭에 열려 있는 캐릭터 카드(.charx/.png/.json)의 기본 정보, 로어북 항목, 이미지 에셋 이름 목록을 조회합니다.',
@@ -778,7 +805,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'update_open_risu_card',
     description:
-      '현재 「Risu 카드」 탭에 열려 있는 캐릭터 카드의 기본 정보(설명·첫 메시지·제작자 코멘트·닉네임·태그), 고급 설정(시스템 프롬프트·글로벌 노트 덮어쓰기·추가 디스크립션·예시 대화·깊이 프롬프트·백그라운드 임베딩·기본 변수·커스텀 토글) 또는 로어북을 수정·추가합니다. 현행 RisuAI 기준에 맞춰 성격·배경 설정은 설명(description)이나 로어북에 작성하며, 원본의 Risu 확장 설정은 보존됩니다.',
+      '현재 「Risu 카드」 탭에 열려 있는 캐릭터 카드의 기본 정보(설명·첫 메시지·추가 첫 메시지·제작자 코멘트·닉네임·태그), 고급 설정(시스템 프롬프트·글로벌 노트 덮어쓰기·추가 디스크립션·예시 대화·깊이 프롬프트·백그라운드 임베딩·기본 변수·커스텀 토글) 또는 로어북을 수정·추가합니다. 작성 전 get_risu_card_guide로 문법과 기초 템플릿을 확인하십시오. 현행 RisuAI 기준에 맞춰 성격·배경 설정은 설명(description)이나 로어북에 작성하며, 원본의 Risu 확장 설정은 보존됩니다.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -788,9 +815,22 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         characterVersion: { type: 'string' },
         tags: { type: 'array', items: { type: 'string' } },
         description: { type: 'string' },
-        personality: { type: 'string' },
-        scenario: { type: 'string' },
+        personality: {
+          type: 'string',
+          description:
+            '레거시 호환 전용. 현행 RisuAI에서는 비워 두고 description이나 로어북을 사용하십시오.',
+        },
+        scenario: {
+          type: 'string',
+          description:
+            '레거시 호환 전용. 현행 RisuAI에서는 비워 두고 description이나 로어북을 사용하십시오.',
+        },
         firstMessage: { type: 'string' },
+        alternateGreetings: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '추가 첫 메시지 목록',
+        },
         exampleMessage: { type: 'string' },
         systemPrompt: { type: 'string' },
         postHistoryInstructions: { type: 'string' },
@@ -809,9 +849,34 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             properties: {
               name: { type: 'string' },
               keys: { type: 'array', items: { type: 'string' } },
+              secondaryKeys: {
+                type: 'array',
+                items: { type: 'string' },
+                description: '멀티플 키(selective=true)일 때 함께 매칭할 두번째 키 목록',
+              },
               content: { type: 'string' },
               enabled: { type: 'boolean' },
               constant: { type: 'boolean' },
+              selective: {
+                type: 'boolean',
+                description: 'true면 keys와 secondaryKeys 모두 매칭 시 활성화',
+              },
+              useRegex: {
+                type: 'boolean',
+                description: 'true면 keys를 /패턴/플래그 정규식으로 해석',
+              },
+              insertionOrder: {
+                type: 'integer',
+                minimum: 0,
+                maximum: 1000,
+                description: '배치 순서 (기본 100)',
+              },
+              activationPercent: {
+                type: ['integer', 'null'],
+                minimum: 0,
+                maximum: 100,
+                description: '발동 확률 (0~100, null이면 100% 기본값)',
+              },
             },
             additionalProperties: false,
           },
@@ -883,7 +948,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'build_risu_card_from_sheet',
     description:
-      '캐릭터 시트(characterId/characterName) 또는 시리즈 시트(folder)의 설정·로어북으로 새 Risu 카드 초안을 만들어 「Risu 카드」 탭에 엽니다. packScenes=true와 projectId를 지정하면 생성된 대표 씬 이미지도 함께 에셋으로 패킹합니다.',
+      '캐릭터 시트(characterId/characterName) 또는 시리즈 시트(folder)의 설정·로어북으로 새 Risu 카드 초안을 만들어 「Risu 카드」 탭에 엽니다. packScenes=true와 projectId를 지정하면 생성된 대표 씬 이미지도 함께 에셋으로 패킹합니다. 카드 본문을 다듬기 전에는 get_risu_card_guide로 작성 규칙을 확인하십시오.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -917,6 +982,7 @@ export function toolKind(name: string): McpActivityKind {
     name === 'get_queue_status' ||
     name === 'get_scene_results' ||
     name === 'get_open_risu_card' ||
+    name === 'get_risu_card_guide' ||
     name === 'search_danbooru_tags' ||
     name === 'validate_prompt_tags'
   ) {

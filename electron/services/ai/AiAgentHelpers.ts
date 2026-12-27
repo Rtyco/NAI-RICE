@@ -315,6 +315,18 @@ export function extractToolRef(
       approxTokens,
     };
   }
+  if (toolName === 'get_risu_card_guide') {
+    const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined;
+    const lang = obj?.language === 'en' ? '영문' : '한국어';
+    return {
+      key: `tool:risu_guide:${lang}`,
+      source: 'tool',
+      targetKind: 'settings',
+      label: `Risu 카드 작성 가이드 (${lang})`,
+      detail: toolName,
+      approxTokens,
+    };
+  }
   if (
     toolName === 'get_open_risu_card' ||
     toolName === 'update_open_risu_card' ||

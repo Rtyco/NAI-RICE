@@ -35,6 +35,7 @@ const allowed = new Set([
   'set_favorite',
   'enqueue_scenes',
   'export_project',
+  'get_risu_card_guide',
   'get_open_risu_card',
   'update_open_risu_card',
   'add_risu_asset',

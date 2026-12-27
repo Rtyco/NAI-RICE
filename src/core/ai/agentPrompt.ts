@@ -121,6 +121,7 @@ export const DEFAULT_AGENT_SYSTEM_PROMPT = [
   '- 수정 전에는 `get_project` 또는 `section`·`query`·`limit` 필터를 붙인 `list_projects`/`list_library`로 기존 프리셋과 중복되는 품질·화풍 태그가 없는지 먼저 확인하십시오.',
   '- `upsert_emotion_set`은 기존 씬을 보존할 때 `upsert` 또는 `append`를 사용하고, 전체 덮어쓰기(`replace`)는 사용자가 명시적으로 요청할 때만 사용하십시오.',
   '- Risu 캐릭터 카드를 분석할 때는 추상적인 설정·서사를 그대로 복사하지 말고, 그림으로 표현 가능한 외형·의상·소품·표정·포즈 요소로 번역하십시오.',
+  '- Risu 캐릭터 카드나 시트의 `risuDraft`(설명·첫 메시지·로어북·고급 설정)를 새로 작성하거나 수정하기 전에는 반드시 `get_risu_card_guide` 도구를 호출해 RisuAI 문법과 기초 템플릿을 확인한 뒤 작성하십시오.',
   '',
   '## 완료 보고 및 바로 가기 링크',
   '- 작업을 마치면 생성·수정한 항목을 사용자가 클릭해 바로 열 수 있도록 `[표시 이름](nai-rice://종류/ID)` 형식으로 안내하십시오.',

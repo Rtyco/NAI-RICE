@@ -315,8 +315,8 @@ describe('AiTools', () => {
   it('도구 카탈로그와 읽기 전용 도구 테스트 실행기를 안전하게 제공한다', async () => {
     const fixture = await makeFixture();
     const catalog = fixture.tools.getToolCatalog();
-    expect(catalog.length).toBe(21);
-    expect(catalog.filter((tool) => tool.readOnly).length).toBe(8);
+    expect(catalog.length).toBe(22);
+    expect(catalog.filter((tool) => tool.readOnly).length).toBe(9);
 
     const res = await fixture.tools.testReadOnlyTool('list_projects', {});
     expect(res.ok).toBe(true);
@@ -350,6 +350,73 @@ describe('AiTools', () => {
     const allowedRead = await allowedFixture.tools.callTool('get_open_risu_card', {});
     expect(allowedRead.isError).toBeUndefined();
     expect((allowedRead.data as { open: boolean }).open).toBe(false);
+  });
+
+  it('get_risu_card_guide는 allowRisuCardRead와 무관하게 조회되고 언어 설정·기본/커스텀 지침과 강조 자제 규칙을 반영한다', async () => {
+    const fixture = await makeFixture((lib) => {
+      lib.settings.mcp.allowRisuCardRead = false;
+      lib.settings.agent.risuCardLanguage = 'ko';
+      lib.settings.agent.risuGuideLanguage = 'auto';
+    });
+
+    const koRes = await fixture.tools.callTool('get_risu_card_guide', {});
+    expect(koRes.isError).toBeUndefined();
+    const koData = koRes.data as {
+      language: string;
+      isCustomBase: boolean;
+      hasCustom: boolean;
+      guide: string;
+    };
+    expect(koData.language).toBe('ko');
+    expect(koData.isCustomBase).toBe(false);
+    expect(koData.hasCustom).toBe(false);
+    expect(koData.guide).toContain('단일봇 기초 템플릿');
+    expect(koData.guide).toContain('시뮬봇 기초 템플릿');
+    expect(koData.guide).not.toMatch(/\*\*|`/);
+
+    // 영문 카드 설정 시 auto 모드는 영문 기본 가이드를 반환한다.
+    const enAutoFixture = await makeFixture((lib) => {
+      lib.settings.agent.risuCardLanguage = 'en';
+      lib.settings.agent.risuGuideLanguage = 'auto';
+      lib.settings.agent.risuGuideCustom = '모든 대사는 간결하게 유지하십시오.';
+    });
+    const enRes = await enAutoFixture.tools.callTool('get_risu_card_guide', {});
+    expect(enRes.isError).toBeUndefined();
+    const enData = enRes.data as {
+      language: string;
+      isCustomBase: boolean;
+      hasCustom: boolean;
+      guide: string;
+    };
+    expect(enData.language).toBe('en');
+    expect(enData.isCustomBase).toBe(false);
+    expect(enData.hasCustom).toBe(true);
+    expect(enData.guide).toContain('Single-Character Bot Base Template');
+    expect(enData.guide).toContain('Simulation Bot Base Template');
+    expect(enData.guide).toContain('## Custom Instructions\n모든 대사는 간결하게 유지하십시오.');
+    expect(enData.guide).not.toMatch(/\*\*|`/);
+
+    // 기본 가이드 수정본과 명시적 language 파라미터를 우선 적용한다.
+    const customBaseFixture = await makeFixture((lib) => {
+      lib.settings.agent.risuGuideLanguage = 'en';
+      lib.settings.agent.risuGuidePromptKo = '# 내 한국어 가이드\n- 3인칭 평문 유지';
+      lib.settings.agent.risuGuideCustom = '- 상태창 생략';
+    });
+    const overrideRes = await customBaseFixture.tools.callTool('get_risu_card_guide', {
+      language: 'ko',
+    });
+    expect(overrideRes.isError).toBeUndefined();
+    const overrideData = overrideRes.data as {
+      language: string;
+      isCustomBase: boolean;
+      hasCustom: boolean;
+      guide: string;
+    };
+    expect(overrideData.language).toBe('ko');
+    expect(overrideData.isCustomBase).toBe(true);
+    expect(overrideData.hasCustom).toBe(true);
+    expect(overrideData.guide).toContain('# 내 한국어 가이드');
+    expect(overrideData.guide).toContain('## 사용자 커스텀 지침\n- 상태창 생략');
   });
 
   it('import_scene_result로 외부 이미지를 씬 결과·썸네일·대표로 등록하고 비이미지·상대 경로를 차단한다', async () => {

@@ -31,6 +31,7 @@ const MCP_TOOL_TITLE: Record<string, string> = {
   set_favorite: '대표 이미지 지정',
   enqueue_scenes: '씬 생성 큐 등록',
   export_project: '씬 이미지 내보내기',
+  get_risu_card_guide: 'Risu 카드 작성 가이드 조회',
   get_open_risu_card: '열린 Risu 카드 조회',
   update_open_risu_card: '열린 Risu 카드 수정',
   import_scene_result: '외부 이미지 씬 등록',

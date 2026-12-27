@@ -12,6 +12,7 @@ import type {
 } from '../../../src/core/domain/types';
 import { DEFAULT_GENERATION_SETTINGS, resolveProject } from '../../../src/core/model/defaults';
 import { sanitizeFilenameStem } from '../../../src/core/output/OutputFilename';
+import { buildRisuCardGuide } from '../../../src/core/ai/risuCardGuide';
 import {
   buildRisuDraftFromCharacter,
   buildRisuDraftFromFolder,
@@ -23,6 +24,7 @@ import { encodeForStorage, makeThumbnail } from '../Images';
 import type {
   addRisuAssetArgsSchema,
   buildRisuCardFromSheetArgsSchema,
+  getRisuCardGuideArgsSchema,
   importSceneResultArgsSchema,
   updateOpenRisuCardArgsSchema,
 } from './AiToolSchemas';
@@ -94,6 +96,19 @@ async function readExternalImageBuffer(input: {
   return { buffer: raw, width, height, format };
 }
 
+export async function handleGetRisuCardGuide(
+  deps: AiToolsDeps,
+  args: z.infer<typeof getRisuCardGuideArgsSchema>,
+) {
+  const library = await deps.library.readCurrent();
+  const result = buildRisuCardGuide(library.settings.agent, args.language);
+  const langLabel = result.language === 'ko' ? '한국어' : '영문';
+  return {
+    data: result,
+    summary: `Risu 카드 작성 가이드(${langLabel}${result.hasCustom ? ' + 커스텀 지침' : ''})를 조회했습니다.`,
+  };
+}
+
 export async function handleGetOpenRisuCard(deps: AiToolsDeps) {
   const summary = deps.risu?.getSummary();
   if (!summary) {
@@ -113,8 +128,15 @@ export async function handleGetOpenRisuCard(deps: AiToolsDeps) {
       loreEntries: summary.loreEntries.slice(0, 60).map((entry) => ({
         name: entry.name,
         keys: entry.keys,
+        secondaryKeys: entry.secondaryKeys,
         enabled: entry.enabled,
         constant: entry.constant,
+        selective: entry.selective,
+        useRegex: entry.useRegex,
+        insertionOrder: entry.insertionOrder,
+        ...(entry.activationPercent !== undefined
+          ? { activationPercent: entry.activationPercent }
+          : {}),
         content: entry.content.slice(0, 1200),
       })),
       imageAssetNames: summary.assets

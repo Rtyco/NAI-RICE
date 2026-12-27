@@ -16,6 +16,7 @@ ForTest/
 docs/아카라이브-*.html
 
 # Local only: agent instructions and working notes
+.agents/
 AGENTS.md
 CLAUDE.md
 docs/dev-guide.md

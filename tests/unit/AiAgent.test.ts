@@ -1159,7 +1159,7 @@ describe('AiAgentService Cline loop & permission isolation', () => {
       }
     };
 
-    expect(MCP_TOOL_DEFINITIONS.length).toBe(21);
+    expect(MCP_TOOL_DEFINITIONS.length).toBe(22);
     for (const def of [...MCP_TOOL_DEFINITIONS, ASK_PLAN_TOOL_DEFINITION]) {
       const g = toGeminiSchema(def.inputSchema);
       expect(g.type).toBe('OBJECT');

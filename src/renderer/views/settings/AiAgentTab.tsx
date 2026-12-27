@@ -7,6 +7,7 @@ import { AgentConnectionCard } from './agent/AgentConnectionCard';
 import { AgentContextCostCard } from './agent/AgentContextCostCard';
 import { AgentGuardrailsCard, AgentPermissionsCard } from './agent/AgentPermissionsCard';
 import { AgentPromptCard } from './agent/AgentPromptCard';
+import { AgentRisuGuideCard } from './agent/AgentRisuGuideCard';
 
 export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact' | 'wide' }) {
   const settings = useLibrary().settings;
@@ -39,6 +40,7 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
         </div>
         <div className="mcp-connect-col">
           <AgentContextCostCard agent={agent} onPatch={patchAgent} />
+          <AgentRisuGuideCard agent={agent} layout={layout} onPatch={patchAgent} />
           <AgentPermissionsCard agent={agent} onPatch={patchAgent} />
           <AgentGuardrailsCard mcp={mcp} onPatch={patchMcp} />
         </div>
@@ -58,6 +60,7 @@ export function AiAgentSettingsPanel({ layout = 'compact' }: { layout?: 'compact
         onPatch={patchAgent}
         onChangeTagValidation={(tagValidation) => patchMcp({ tagValidation })}
       />
+      <AgentRisuGuideCard agent={agent} layout={layout} onPatch={patchAgent} />
       <AgentPermissionsCard agent={agent} onPatch={patchAgent} />
       <AgentGuardrailsCard mcp={mcp} onPatch={patchMcp} />
     </>

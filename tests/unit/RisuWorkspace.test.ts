@@ -234,11 +234,57 @@ describe('RisuWorkspace lossless editor & scene asset packager', () => {
 
     // Agent patch updates fields & lorebook live.
     const patched = ws.patchFromAgent({
-      fields: { personality: 'cheerful' },
-      upsertLoreEntries: [{ name: '감정 안내', keys: ['emotion'], content: cbs, constant: true }],
+      fields: {
+        personality: 'cheerful',
+        alternateGreetings: ['두 번째 인사입니다.', '세 번째 인사입니다.'],
+      },
+      upsertLoreEntries: [
+        {
+          name: '감정 안내',
+          keys: ['emotion'],
+          secondaryKeys: ['mood'],
+          content: cbs,
+          constant: false,
+          selective: true,
+          insertionOrder: 250,
+          activationPercent: 80,
+        },
+        {
+          name: '정규식 규칙',
+          keys: ['/검(술|사)/i'],
+          content: '검술 설정',
+          useRegex: true,
+          selective: true,
+        },
+      ],
     });
     expect(patched.summary.fields.personality).toBe('cheerful');
-    expect(patched.summary.loreEntries.some((e) => e.name === '감정 안내')).toBe(true);
+    expect(patched.summary.fields.alternateGreetings).toEqual([
+      '두 번째 인사입니다.',
+      '세 번째 인사입니다.',
+    ]);
+    const emoLore = patched.summary.loreEntries.find((e) => e.name === '감정 안내')!;
+    expect(emoLore.secondaryKeys).toEqual(['mood']);
+    expect(emoLore.selective).toBe(true);
+    expect(emoLore.insertionOrder).toBe(250);
+    expect(emoLore.activationPercent).toBe(80);
+    const regexLore = patched.summary.loreEntries.find((e) => e.name === '정규식 규칙')!;
+    expect(regexLore.useRegex).toBe(true);
+    expect(regexLore.selective).toBe(false);
+
+    // activationPercent: null resets back to default (undefined / 100%).
+    const clearedPercent = ws.patchFromAgent({
+      upsertLoreEntries: [
+        {
+          name: '감정 안내',
+          content: cbs,
+          activationPercent: null,
+        },
+      ],
+    });
+    expect(
+      clearedPercent.summary.loreEntries.find((e) => e.name === '감정 안내')?.activationPercent,
+    ).toBeUndefined();
   });
 
   it('persists multiple cards with source links across restarts, supports switching and deletion', async () => {

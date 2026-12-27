@@ -4,7 +4,12 @@ import {
   DEFAULT_EXPORT_FILENAME_TEMPLATE,
   DEFAULT_OUTPUT_FILENAME_TEMPLATE,
 } from '../output/OutputFilename';
-import { DEFAULT_AGENT_SETTINGS, DEFAULT_MCP_SETTINGS, WRITING_LANGUAGES } from '../ai/types';
+import {
+  DEFAULT_AGENT_SETTINGS,
+  DEFAULT_MCP_SETTINGS,
+  RISU_GUIDE_LANGUAGE_MODES,
+  WRITING_LANGUAGES,
+} from '../ai/types';
 import {
   DEFAULT_DIVIDER,
   DEFAULT_EXPORT_PROCESSING,
@@ -625,6 +630,22 @@ const agentSettingsObjectSchema = z.object({
     .enum(WRITING_LANGUAGES)
     .catch(DEFAULT_AGENT_SETTINGS.risuCardLanguage)
     .default(DEFAULT_AGENT_SETTINGS.risuCardLanguage),
+  risuGuideLanguage: z
+    .enum(RISU_GUIDE_LANGUAGE_MODES)
+    .catch(DEFAULT_AGENT_SETTINGS.risuGuideLanguage)
+    .default(DEFAULT_AGENT_SETTINGS.risuGuideLanguage),
+  risuGuidePromptKo: z
+    .string()
+    .catch(DEFAULT_AGENT_SETTINGS.risuGuidePromptKo)
+    .default(DEFAULT_AGENT_SETTINGS.risuGuidePromptKo),
+  risuGuidePromptEn: z
+    .string()
+    .catch(DEFAULT_AGENT_SETTINGS.risuGuidePromptEn)
+    .default(DEFAULT_AGENT_SETTINGS.risuGuidePromptEn),
+  risuGuideCustom: z
+    .string()
+    .catch(DEFAULT_AGENT_SETTINGS.risuGuideCustom)
+    .default(DEFAULT_AGENT_SETTINGS.risuGuideCustom),
   characterPromptStyle: z
     .enum(['tags-only', 'tags-first', 'balanced', 'natural-heavy'])
     .catch(DEFAULT_AGENT_SETTINGS.characterPromptStyle)

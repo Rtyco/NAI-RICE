@@ -6,6 +6,10 @@ export type VertexAuthMode = 'service-account' | 'api-key';
 export const WRITING_LANGUAGES = ['ko', 'en', 'ja', 'zh-Hans', 'zh-Hant'] as const;
 export type WritingLanguage = (typeof WRITING_LANGUAGES)[number];
 
+export const RISU_GUIDE_LANGUAGE_MODES = ['auto', 'ko', 'en'] as const;
+export type RisuGuideLanguageMode = (typeof RISU_GUIDE_LANGUAGE_MODES)[number];
+export type RisuGuideLanguage = 'ko' | 'en';
+
 export type AgentPromptStyle = 'tags-only' | 'tags-first' | 'balanced' | 'natural-heavy';
 
 export type TagValidationMode = 'off' | 'warn' | 'strict';
@@ -37,6 +41,13 @@ export type AgentSettings = {
   customInstructions: string;
   sheetLanguage: WritingLanguage;
   risuCardLanguage: WritingLanguage;
+  risuGuideLanguage: RisuGuideLanguageMode;
+  /** 빈 문자열이면 내장 한국어 Risu 카드 작성 가이드를 사용한다. */
+  risuGuidePromptKo: string;
+  /** 빈 문자열이면 내장 영문 Risu 카드 작성 가이드를 사용한다. */
+  risuGuidePromptEn: string;
+  /** Risu 카드 작성 가이드 뒤에 추가하는 공통 커스텀 지침. */
+  risuGuideCustom: string;
   characterPromptStyle: AgentPromptStyle;
   scenePromptStyle: AgentPromptStyle;
   autoApproveRead: boolean;
@@ -79,6 +90,10 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   customInstructions: '',
   sheetLanguage: 'ko',
   risuCardLanguage: 'ko',
+  risuGuideLanguage: 'auto',
+  risuGuidePromptKo: '',
+  risuGuidePromptEn: '',
+  risuGuideCustom: '',
   characterPromptStyle: 'tags-first',
   scenePromptStyle: 'tags-first',
   autoApproveRead: true,
