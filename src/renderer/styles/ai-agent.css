@@ -751,6 +751,10 @@
   flex-direction: column;
   gap: 6px;
 }
+.agent-key-box bdi {
+  overflow-wrap: anywhere;
+}
+
 .agent-key-box .copilot-code {
   color: var(--text);
   font-size: 18px;

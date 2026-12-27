@@ -1,11 +1,11 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
 import { NodeAesCipher } from '../../src/server/NodeAesCipher';
 import { DEFAULT_AGENT_SETTINGS } from '../../src/core/ai/types';
-import { agentKeyPreview } from '../../src/core/ai/agentSecurity';
+import { agentKeyPreview, agentKeyScope } from '../../src/core/ai/agentSecurity';
 
 let dir: string;
 const cipher = new NodeAesCipher({ key: Buffer.alloc(32, 1) });
@@ -157,4 +157,68 @@ it('distinguishes unreadable keys and preserves the MCP token until explicit rep
   expect((await other.getProviderKeyStatus()).unreadable).not.toContain('gemini');
   expect(await other.regenerateMcpToken()).not.toBe(token);
   expect((await other.getStatus()).tokenStored).toBe(true);
+});
+it('separates drafts and saved keys by address, path, port and Vertex method', async () => {
+  const agent = settings(first);
+  const vault = new AiKeyVault(dir, cipher, () => agent);
+  const status = await vault.setProviderKey('openai-compat', 'example-value-for-test');
+  expect(agentKeyScope(settings('https://ONE.example.org:443/v1/'))).toBe(agentKeyScope(agent));
+  for (const target of [
+    first + '/other',
+    'https://one.example.org:9443/v1',
+    'http://127.0.0.1:11434/v1',
+  ]) {
+    expect(agentKeyScope(settings(target))).not.toBe(agentKeyScope(agent));
+    expect(agentKeyPreview(status, settings(target))).toBe('');
+    expect(await vault.readProviderKey('openai-compat', settings(target))).toBeUndefined();
+  }
+  const vertex = { ...agent, provider: 'vertex' as const };
+  expect(agentKeyScope({ ...vertex, vertexAuthMode: 'api-key' })).not.toBe(
+    agentKeyScope({ ...vertex, vertexAuthMode: 'service-account' }),
+  );
+});
+it('preserves the desktop key until explicitly assigned and never overwrites a new one', async () => {
+  await legacy('openai-compat', 'original-credential');
+  let agent = settings(first);
+  const vault = new AiKeyVault(dir, cipher, () => agent);
+  await vault.setProviderKey('openai-compat', 'new-credential');
+  await expect(vault.bindCompatibleKey(first)).rejects.toThrow();
+  expect(await vault.readProviderKey('openai-compat')).toBe('new-credential');
+  agent = settings(second);
+  await vault.bindCompatibleKey(second);
+  expect(await vault.readProviderKey('openai-compat')).toBe('original-credential');
+  await expect(vault.bindCompatibleKey(second)).rejects.toThrow();
+});
+it('keeps keys out of previews and vault plaintext and blocks JSON in Express mode', async () => {
+  const agent = {
+    ...settings(first),
+    provider: 'vertex' as const,
+    vertexAuthMode: 'api-key' as const,
+  };
+  const vault = new AiKeyVault(dir, cipher, () => agent);
+  const key = 'synthetic-test-credential';
+  await vault.setProviderKey('vertex', key);
+  await expect(vault.setProviderKey('vertex', json)).rejects.toThrow('서비스 계정');
+  expect(await vault.readProviderKey('vertex')).toBe(key);
+  const status = await vault.setProviderKey('openai-compat', key);
+  expect(JSON.stringify(status)).not.toContain(key);
+  expect(await readFile(path.join(dir, 'ai-keys.vault'), 'utf8')).not.toContain(key);
+});
+it('reports an unavailable storage backend separately from a missing API key', async () => {
+  const agent = settings(first);
+  const vault = new AiKeyVault(dir, cipher, () => agent);
+  await vault.setProviderKey('gemini', 'original');
+  const unavailable = new AiKeyVault(
+    dir,
+    {
+      encryptString: cipher.encryptString.bind(cipher),
+      decryptString: cipher.decryptString.bind(cipher),
+      isEncryptionAvailable: () => false,
+    },
+    () => agent,
+  );
+  expect((await unavailable.getProviderKeyStatus()).secureStorageAvailable).toBe(false);
+  await expect(unavailable.readProviderKey('gemini')).rejects.toThrow('보안 저장소');
+  await expect(unavailable.setProviderKey('gemini', 'replacement')).rejects.toThrow('보안 저장소');
+  expect(await vault.readProviderKey('gemini')).toBe('original');
 });

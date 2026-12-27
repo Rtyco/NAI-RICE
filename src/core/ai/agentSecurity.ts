@@ -146,6 +146,13 @@ export function compatibleAddress(baseUrl: string) {
   return endpoint.ok ? new URL(endpoint.url).href.replace(/\/+$/, '') : '';
 }
 
+export function agentKeyScope(agent: AgentSettings) {
+  if (agent.provider === 'openai-compat')
+    return 'openai-compat:' + compatibleAddress(agent.baseUrl);
+  if (agent.provider === 'vertex') return 'vertex:' + agent.vertexAuthMode;
+  return agent.provider;
+}
+
 export function agentKeyPreview(status: AgentKeyStatus, agent: AgentSettings) {
   if (agent.provider === 'openai-compat')
     return status.compatiblePreviews?.[compatibleAddress(agent.baseUrl)] ?? '';

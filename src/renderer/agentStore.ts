@@ -9,7 +9,7 @@ import {
 } from '../core/ai/agentCommands';
 import { formatMentionBlock } from '../core/ai/agentMentions';
 import { promptStyleOption } from '../core/ai/agentPrompt';
-import { catalogModelsFor } from '../core/ai/agentSecurity';
+import { agentKeyScope, catalogModelsFor } from '../core/ai/agentSecurity';
 import type {
   AgentContextSummary,
   AgentKeyStatus,
@@ -146,9 +146,22 @@ export async function refreshAgentKeyStatus(): Promise<void> {
   }
 }
 
+async function flushKeySettings(provider: AgentProviderKind) {
+  const agent = useStore.getState().library?.settings.agent;
+  if (!agent || agent.provider !== provider) return false;
+  const scope = agentKeyScope(agent);
+  if (!(await flushSaves())) return false;
+  const current = useStore.getState().library?.settings.agent;
+  if (!current || scope !== agentKeyScope(current))
+    throw new Error(
+      '연결 설정이 변경되었습니다. 서비스와 인증 방식을 확인한 뒤 다시 시도하십시오.',
+    );
+  return true;
+}
+
 export async function saveAgentKey(provider: AgentProviderKind, key: string): Promise<boolean> {
   try {
-    if (!(await flushSaves())) return false;
+    if (!(await flushKeySettings(provider))) return false;
     const keyStatus = await agentApi().agentSaveKey(provider, key);
     set({ keyStatus, testResult: undefined });
     toast('API 키를 보안 저장소에 저장했습니다.');
@@ -163,7 +176,7 @@ export async function importVertexServiceAccountJson(
   jsonText: string,
 ): Promise<{ projectId: string; clientEmail: string } | null> {
   try {
-    if (!(await flushSaves())) return null;
+    if (!(await flushKeySettings('vertex'))) return null;
     const result = await agentApi().agentImportVertexJson(jsonText);
     set({ keyStatus: result.keyStatus, testResult: undefined });
     toast(`Vertex AI 서비스 계정(${result.clientEmail})을 보안 저장소에 저장했습니다.`);
@@ -188,7 +201,7 @@ export async function bindCompatibleKey(baseUrl: string) {
 
 export async function clearAgentKey(provider: AgentProviderKind): Promise<void> {
   try {
-    if (!(await flushSaves())) return;
+    if (!(await flushKeySettings(provider))) return;
     const keyStatus = await agentApi().agentClearKey(provider);
     set({ keyStatus, testResult: undefined });
     if (provider === 'copilot') set({ fetchedModels: [], fetchedModelsKey: '' });

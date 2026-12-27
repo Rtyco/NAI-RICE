@@ -3,6 +3,7 @@ import { CopilotConnection } from './CopilotConnection';
 import { useRef, useState } from 'react';
 import {
   agentKeyPreview,
+  agentKeyScope,
   catalogModelsFor,
   requiresApiKey,
   validateAgentEndpointUrl,
@@ -46,7 +47,9 @@ export function AgentConnectionCard({
   const fetchingModels = useAgentStore((state) => state.fetchingModels);
   const testing = useAgentStore((state) => state.testing);
   const testResult = useAgentStore((state) => state.testResult);
-  const [keyInput, setKeyInput] = useState('');
+  const scope = agentKeyScope(agent);
+  const [keyDraft, setKeyDraft] = useState<{ scope: string; value: string }>();
+  const keyInput = keyDraft?.scope === scope ? keyDraft.value : '';
   const [showJsonPaste, setShowJsonPaste] = useState(false);
   const [jsonPasteInput, setJsonPasteInput] = useState('');
   const vertexFileInputRef = useRef<HTMLInputElement>(null);
@@ -83,9 +86,9 @@ export function AgentConnectionCard({
   };
 
   const onSaveKey = () => {
-    if (!keyInput.trim()) return;
+    if (!keyInput.trim() || !endpoint.ok || !keyStatus.secureStorageAvailable) return;
     void saveAgentKey(agent.provider, keyInput).then((ok) => {
-      if (ok) setKeyInput('');
+      if (ok) setKeyDraft((current) => (current === keyDraft ? undefined : current));
     });
   };
 
@@ -420,8 +423,8 @@ export function AgentConnectionCard({
             endpoint.ok && (
               <div>
                 <p className="hint">
-                  기존 키({keyStatus.unboundKeyPreview})에 연결된 주소가 없습니다. {endpoint.url}
-                  에서 사용하는 키인지 확인하십시오.
+                  기존 키({keyStatus.unboundKeyPreview})에 연결된 주소가 없습니다.{' '}
+                  <bdi>{endpoint.url}</bdi>에서 사용하는 키인지 확인하십시오.
                 </p>
                 <button type="button" onClick={() => void bindCompatibleKey(endpoint.url)}>
                   이 주소에 기존 키 연결
@@ -434,7 +437,7 @@ export function AgentConnectionCard({
               value={keyInput}
               autoComplete="off"
               placeholder={keyStored ? '새 API 키 입력' : 'sk-...'}
-              onChange={(event) => setKeyInput(event.target.value)}
+              onChange={(event) => setKeyDraft({ scope, value: event.target.value })}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') onSaveKey();
               }}
@@ -442,7 +445,7 @@ export function AgentConnectionCard({
             <button
               type="button"
               className="accent"
-              disabled={!keyInput.trim() || !endpoint.ok}
+              disabled={!keyInput.trim() || !endpoint.ok || !keyStatus.secureStorageAvailable}
               onClick={onSaveKey}
             >
               저장
