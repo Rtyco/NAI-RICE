@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import {
+  AGENT_CONTEXT_TOOL_NAMES,
   MCP_ACTIVITY_KIND_LABEL,
   mcpToolTitle,
   RISU_CARD_TOOL_NAMES,
@@ -12,6 +13,7 @@ import { useBoxSelection } from '../../components/useBoxSelection';
 import { mcpApi } from '../../desktop';
 import { cycleMcpTools, mcpToolsStageOf, setPeek, stageTitle, useLayout } from '../../layout';
 import { useMcpStore } from '../../mcpStore';
+import { confirmMcpAgentContextWarning } from '../../mcpWarning';
 import { confirmRisuCardAiWarning } from '../../risuWarning';
 import { toast, useStore } from '../../store';
 import { useShortcut } from '../../useShortcut';
@@ -20,20 +22,23 @@ import { McpToolRunnerPanel } from './McpToolRunnerPanel';
 
 const KIND_LABEL = MCP_ACTIVITY_KIND_LABEL;
 const RISU_TOOLS = RISU_CARD_TOOL_NAMES;
+const AGENT_CONTEXT_TOOLS = AGENT_CONTEXT_TOOL_NAMES;
 
 function blockStateOf(tool: McpToolInfo, mcp: McpSettings) {
   const risu = RISU_TOOLS.has(tool.name) && !mcp.allowRisuCardRead;
+  const agentContext = AGENT_CONTEXT_TOOLS.has(tool.name) && !mcp.allowAgentContextRead;
   const write = tool.kind === 'write' && !mcp.allowWrite;
   const generate = tool.kind === 'generate' && !mcp.allowGenerate;
   const individual = mcp.disabledTools.includes(tool.name);
-  const blocked = risu || write || generate || individual;
+  const blocked = risu || agentContext || write || generate || individual;
   const reasons = [
     risu ? '열린 Risu 카드 접근 꺼짐' : null,
+    agentContext ? '내장 에이전트 컨텍스트 꺼짐' : null,
     write ? '라이브러리 쓰기 꺼짐' : null,
     generate ? '생성 큐 등록 꺼짐' : null,
     individual ? '개별 차단됨' : null,
   ].filter((item): item is string => Boolean(item));
-  return { risu, write, generate, individual, blocked, reasons };
+  return { risu, agentContext, write, generate, individual, blocked, reasons };
 }
 
 export function McpToolsPlayground() {
@@ -130,12 +135,25 @@ export function McpToolsPlayground() {
         const ok = await confirmRisuCardAiWarning({ channel: 'mcp', force: true });
         if (!ok) return;
       }
+      const needsAgentContextUnlock = allowTargets.some(
+        (tool) => blockStateOf(tool, mcp).agentContext,
+      );
+      if (needsAgentContextUnlock) {
+        const ok = await confirmMcpAgentContextWarning();
+        if (!ok) return;
+      }
 
       const nextDisabled = new Set(mcp.disabledTools);
       const patch: Partial<McpSettings> = {};
       if (needsRisuUnlock) {
         patch.allowRisuCardRead = true;
         for (const name of RISU_TOOLS) {
+          if (!allowNames.has(name)) nextDisabled.add(name);
+        }
+      }
+      if (needsAgentContextUnlock) {
+        patch.allowAgentContextRead = true;
+        for (const name of AGENT_CONTEXT_TOOLS) {
           if (!allowNames.has(name)) nextDisabled.add(name);
         }
       }
@@ -324,6 +342,9 @@ export function McpToolsPlayground() {
         }
         args.projectId = testProjectId;
         args.limit = testLimit;
+      }
+      if (activeTool.name === 'get_agent_context') {
+        args.limit = Math.min(50, testLimit);
       }
       if (activeTool.name === 'search_danbooru_tags') {
         const queries = testTagQueries

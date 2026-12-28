@@ -61,4 +61,17 @@ describe('설정 읽기', () => {
       promptFontSize: 13,
     });
   });
+
+  it('이전 MCP 설정에는 이미지 외부 전송과 내장 에이전트 컨텍스트 읽기가 기본 차단으로 들어간다', () => {
+    const library = createDefaultLibrary();
+    const oldMcp: Record<string, unknown> = { ...library.settings.mcp };
+    delete oldMcp.allowImageTransfer;
+    delete oldMcp.allowAgentContextRead;
+    const parsed = librarySchema.parse({
+      ...library,
+      settings: { ...library.settings, mcp: oldMcp },
+    });
+    expect(parsed.settings.mcp.allowImageTransfer).toBe(false);
+    expect(parsed.settings.mcp.allowAgentContextRead).toBe(false);
+  });
 });

@@ -1,7 +1,8 @@
 import { TAG_VALIDATION_OPTIONS } from '../../core/ai/agentPrompt';
-import { RISU_CARD_TOOL_NAMES } from '../../core/ai/toolCatalog';
+import { AGENT_CONTEXT_TOOL_NAMES, RISU_CARD_TOOL_NAMES } from '../../core/ai/toolCatalog';
 import type { McpSettings, TagValidationMode } from '../../core/ai/types';
 import { setMcpTab } from '../mcpStore';
+import { confirmMcpAgentContextWarning, confirmMcpImageTransferWarning } from '../mcpWarning';
 import { confirmRisuCardAiWarning } from '../risuWarning';
 import { NumberField, SelectField, Toggle } from './ui';
 
@@ -37,6 +38,31 @@ export function McpGuardrailsSection({
     });
   };
 
+  const toggleAllowImageTransfer = (allowImageTransfer: boolean) => {
+    if (!allowImageTransfer) {
+      onPatch({ allowImageTransfer: false });
+      return;
+    }
+    void confirmMcpImageTransferWarning().then((ok) => {
+      if (ok) onPatch({ allowImageTransfer: true });
+    });
+  };
+
+  const toggleAllowAgentContextRead = (allowAgentContextRead: boolean) => {
+    if (!allowAgentContextRead) {
+      onPatch({ allowAgentContextRead: false });
+      return;
+    }
+    void confirmMcpAgentContextWarning().then((ok) => {
+      if (ok) {
+        onPatch({
+          allowAgentContextRead: true,
+          disabledTools: mcp.disabledTools.filter((t) => !AGENT_CONTEXT_TOOL_NAMES.has(t)),
+        });
+      }
+    });
+  };
+
   if (variant === 'settings') {
     return (
       <>
@@ -61,9 +87,19 @@ export function McpGuardrailsSection({
           onChange={toggleAllowGenerate}
         />
         <Toggle
+          label="이미지 외부 전송 허용"
+          checked={mcp.allowImageTransfer}
+          onChange={toggleAllowImageTransfer}
+        />
+        <Toggle
           label="열린 Risu 카드 읽기 허용"
           checked={mcp.allowRisuCardRead}
           onChange={toggleAllowRisuCardRead}
+        />
+        <Toggle
+          label="내장 에이전트 컨텍스트 읽기 허용"
+          checked={mcp.allowAgentContextRead}
+          onChange={toggleAllowAgentContextRead}
         />
         <div className="two-column-fields">
           <NumberField
@@ -129,6 +165,17 @@ export function McpGuardrailsSection({
         <span className="pill">{mcp.allowGenerate ? '허용' : '차단'}</span>
       </div>
 
+      <div className={`mcp-guardrail-row ${mcp.allowImageTransfer ? 'warn' : ''}`}>
+        <Toggle
+          label="이미지 외부 전송 허용"
+          checked={mcp.allowImageTransfer}
+          onChange={toggleAllowImageTransfer}
+        />
+        <span className={`pill ${mcp.allowImageTransfer ? 'warn' : ''}`}>
+          {mcp.allowImageTransfer ? '허용 (주의)' : '차단'}
+        </span>
+      </div>
+
       <div className={`mcp-guardrail-row ${mcp.allowRisuCardRead ? 'warn' : ''}`}>
         <Toggle
           label="열린 Risu 카드 읽기 허용"
@@ -137,6 +184,17 @@ export function McpGuardrailsSection({
         />
         <span className={`pill ${mcp.allowRisuCardRead ? 'warn' : ''}`}>
           {mcp.allowRisuCardRead ? '허용 (주의)' : '차단'}
+        </span>
+      </div>
+
+      <div className={`mcp-guardrail-row ${mcp.allowAgentContextRead ? 'warn' : ''}`}>
+        <Toggle
+          label="내장 에이전트 컨텍스트 읽기 허용"
+          checked={mcp.allowAgentContextRead}
+          onChange={toggleAllowAgentContextRead}
+        />
+        <span className={`pill ${mcp.allowAgentContextRead ? 'warn' : ''}`}>
+          {mcp.allowAgentContextRead ? '허용 (주의)' : '차단'}
         </span>
       </div>
 

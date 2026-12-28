@@ -174,6 +174,23 @@ export function McpToolRunnerPanel({
             </div>
           )}
 
+          {tool.name === 'get_agent_context' && (
+            <div className="mcp-tool-inputs">
+              <label className="stack-field">
+                <span>최근 메시지 수</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={Math.min(50, testLimit)}
+                  onChange={(event) =>
+                    onTestLimitChange(Math.max(1, Math.min(50, Number(event.target.value) || 1)))
+                  }
+                />
+              </label>
+            </div>
+          )}
+
           {tool.name === 'list_library' && (
             <div className="mcp-tool-inputs">
               <label className="stack-field">

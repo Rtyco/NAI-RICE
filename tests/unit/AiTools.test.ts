@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiTools, type AiToolsLibraryPort } from '../../electron/services/AiTools';
 import { RisuWorkspace } from '../../electron/services/RisuWorkspace';
 import { TagDictionaryService } from '../../electron/services/TagDictionary';
+import type { AgentSessionState } from '../../src/core/ai/types';
 import type {
   GenerationJobSnapshot,
   GenerationRecord,
@@ -33,7 +34,10 @@ afterEach(async () => {
   }
 });
 
-async function makeFixture(initial?: (lib: Library) => void) {
+async function makeFixture(
+  initial?: (lib: Library) => void,
+  options?: { getAgentState?: () => AgentSessionState | null },
+) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ai-tools-'));
   tempDirs.push(root);
   let current = createDefaultLibrary();
@@ -138,6 +142,7 @@ async function makeFixture(initial?: (lib: Library) => void) {
     requests,
     account,
     risu,
+    getAgentState: options?.getAgentState,
     tagDictionary: sharedTagDictionary,
     onLibraryChanged,
     onGenerationAdded,
@@ -315,8 +320,8 @@ describe('AiTools', () => {
   it('도구 카탈로그와 읽기 전용 도구 테스트 실행기를 안전하게 제공한다', async () => {
     const fixture = await makeFixture();
     const catalog = fixture.tools.getToolCatalog();
-    expect(catalog.length).toBe(22);
-    expect(catalog.filter((tool) => tool.readOnly).length).toBe(9);
+    expect(catalog.length).toBe(23);
+    expect(catalog.filter((tool) => tool.readOnly).length).toBe(10);
 
     const res = await fixture.tools.testReadOnlyTool('list_projects', {});
     expect(res.ok).toBe(true);
@@ -813,5 +818,138 @@ describe('AiTools', () => {
       'long_hair, zzz_nonexistent_xyz_tag',
     );
     expect((offSaved.data as { tagValidation?: unknown }).tagValidation).toBeUndefined();
+  });
+
+  it('외부 MCP는 이미지 외부 전송과 내장 에이전트 컨텍스트 읽기를 기본 차단하고 허용 시에만 반환한다', async () => {
+    const agentState: AgentSessionState = {
+      sessionId: 'session-1',
+      sessionTitle: '리나 표정 정리',
+      projectId: 'proj-1',
+      projectName: '리나',
+      running: false,
+      stepCount: 1,
+      maxSteps: 100,
+      activeReferences: [
+        { key: 'screen', source: 'screen', label: '리나 › 기쁨', detail: '자동 참고' },
+      ],
+      totalUsage: { inputTokens: 10, outputTokens: 5 },
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          text: '기쁨 표정을 좀 더 밝게 다듬어 줘',
+          timestamp: '2026-12-28T00:00:00Z',
+        },
+        {
+          id: 'm2',
+          role: 'assistant',
+          text: 'smile 가중치를 1.1로 조정했습니다.',
+          timestamp: '2026-12-28T00:00:05Z',
+          steps: [
+            {
+              id: 's1',
+              tool: 'upsert_emotion_set',
+              kind: 'write',
+              args: {},
+              status: 'done',
+              resultSummary: '씬 모음 저장 완료',
+            },
+          ],
+        },
+      ],
+    };
+
+    const { root, project, tools, records, getLibrary } = await makeFixture(undefined, {
+      getAgentState: () => agentState,
+    });
+
+    // 1. 기본 MCP 정책에서는 get_agent_context 차단
+    const blockedContext = await tools.callTool('get_agent_context', {});
+    expect(blockedContext.isError).toBe(true);
+    expect(String((blockedContext.data as { error: string }).error)).toContain(
+      '내장 에이전트 컨텍스트 읽기',
+    );
+
+    // 2. 기본 MCP 정책에서는 get_scene_results의 이미지 외부 전송 차단
+    const imageDir = path.join(root, 'projects', project.id);
+    await mkdir(imageDir, { recursive: true });
+    const imageFile = path.join(imageDir, 'sample.png');
+    await writeFile(
+      imageFile,
+      await sharp({
+        create: {
+          width: 64,
+          height: 64,
+          channels: 4,
+          background: { r: 120, g: 80, b: 200, alpha: 1 },
+        },
+      })
+        .png()
+        .toBuffer(),
+    );
+    records.set(project.id, [
+      {
+        id: 'rec-1',
+        kind: 'txt2img',
+        projectId: project.id,
+        emotionId: 'e1',
+        emotionName: '기쁨',
+        createdAt: '2026-12-28T00:00:00Z',
+        file: 'sample.png',
+        width: 64,
+        height: 64,
+        seed: 123,
+        variantIndex: 1,
+        presetName: '기본',
+        characterName: '리나',
+        promptSetName: '기본',
+        emotionSetName: '기본 씬 6종',
+        referenceName: '',
+        prompt: '1girl, smile',
+        negativePrompt: '',
+        characterPrompt: '',
+        characterNegativePrompt: '',
+        emotionPrompt: 'smile',
+        settings: getLibrary().presets[0].generation,
+      },
+    ]);
+    const blockedThumb = await tools.callTool('get_scene_results', {
+      projectId: project.id,
+      includeThumbnails: true,
+    });
+    expect(blockedThumb.isError).toBeUndefined();
+    expect(blockedThumb.images).toBeUndefined();
+    expect(
+      String((blockedThumb.data as { thumbnailsSkipped?: string }).thumbnailsSkipped),
+    ).toContain('MCP 연결 · 권한');
+
+    // 3. 명시적으로 허용하면 이미지 썸네일과 내장 에이전트 컨텍스트를 반환
+    getLibrary().settings.mcp.allowImageTransfer = true;
+    getLibrary().settings.mcp.allowAgentContextRead = true;
+
+    const allowedThumb = await tools.callTool('get_scene_results', {
+      projectId: project.id,
+      includeThumbnails: true,
+    });
+    expect(allowedThumb.images).toHaveLength(1);
+
+    const allowedContext = await tools.callTool('get_agent_context', {
+      limit: 5,
+      includeToolSummaries: true,
+    });
+    expect(allowedContext.isError).toBeUndefined();
+    expect(allowedContext.data).toMatchObject({
+      available: true,
+      sessionId: 'session-1',
+      sessionTitle: '리나 표정 정리',
+      projectName: '리나',
+      totalMessages: 2,
+      activeReferences: [{ source: 'screen', label: '리나 › 기쁨', detail: '자동 참고' }],
+    });
+    const ctxMessages = (
+      allowedContext.data as { messages: Array<{ role: string; tools?: unknown[] }> }
+    ).messages;
+    expect(ctxMessages).toHaveLength(2);
+    expect(ctxMessages[1].tools).toHaveLength(1);
   });
 });

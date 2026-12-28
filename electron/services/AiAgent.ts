@@ -38,6 +38,7 @@ import type {
   RisuCardAttachment,
   ToolExecutionPolicy,
 } from '../../src/core/ai/types';
+import { AGENT_CONTEXT_TOOL_NAMES } from '../../src/core/ai/toolCatalog';
 import { formatRisuCardForAgent } from '../../src/core/importers/RisuCard';
 import { AgentSessionStore, type PersistedAgentSession } from './AgentSessionStore';
 import type { AiKeyVault } from './AiKeyVault';
@@ -300,7 +301,9 @@ export class AiAgentService {
   private computeMetrics(): AgentSessionMetrics {
     const { agent, mcp } = this.deps.getSettings();
     const systemPrompt = buildAgentSystemPrompt(agent, mcp.tagValidation);
-    const definitions = this.deps.tools.definitions();
+    const definitions = this.deps.tools
+      .definitions()
+      .filter((def) => !AGENT_CONTEXT_TOOL_NAMES.has(def.name));
     const liveMeta = this.modelMetaCache.get(profileKey(agent));
     const spec = resolveModelSpec({
       provider: agent.provider,
@@ -1313,7 +1316,10 @@ export class AiAgentService {
 
     const controller = new AbortController();
     this.abortController = controller;
-    const definitions = [...this.deps.tools.definitions(), ASK_PLAN_TOOL_DEFINITION];
+    const definitions = [
+      ...this.deps.tools.definitions().filter((def) => !AGENT_CONTEXT_TOOL_NAMES.has(def.name)),
+      ASK_PLAN_TOOL_DEFINITION,
+    ];
     const runAutoScopes = new Set<AgentAutoScope>();
     const mutatedLinks = new Map<string, AgentTargetLink>();
     const readLinks = new Map<string, AgentTargetLink>();

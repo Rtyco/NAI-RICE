@@ -580,6 +580,7 @@ export type ToolExecutionPolicy = {
   allowExport: boolean;
   allowImageTransfer: boolean;
   allowRisuCardRead: boolean;
+  allowAgentContextRead?: boolean;
   disabledTools?: string[];
   tagValidation?: TagValidationMode;
   freeOnly: boolean;
@@ -601,7 +602,9 @@ export type McpSettings = {
   maxBatchCount: number;
   allowWrite: boolean;
   allowGenerate: boolean;
+  allowImageTransfer: boolean;
   allowRisuCardRead: boolean;
+  allowAgentContextRead: boolean;
   disabledTools: string[];
   tagValidation: TagValidationMode;
   hideRiskWarning: boolean;
@@ -617,7 +620,9 @@ export const DEFAULT_MCP_SETTINGS: McpSettings = {
   maxBatchCount: 40,
   allowWrite: true,
   allowGenerate: true,
+  allowImageTransfer: false,
   allowRisuCardRead: false,
+  allowAgentContextRead: false,
   disabledTools: [],
   tagValidation: 'warn',
   hideRiskWarning: false,

@@ -6,6 +6,8 @@ export const RISU_CARD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'add_risu_asset',
 ]);
 
+export const AGENT_CONTEXT_TOOL_NAMES: ReadonlySet<string> = new Set(['get_agent_context']);
+
 export const MCP_ACTIVITY_KIND_LABEL: Record<McpActivityKind, string> = {
   read: '읽기',
   write: '쓰기',
@@ -20,6 +22,7 @@ const MCP_TOOL_TITLE: Record<string, string> = {
   list_library: '라이브러리 조회',
   get_queue_status: '생성 큐 상태 조회',
   get_scene_results: '씬 생성 결과 조회',
+  get_agent_context: '내장 에이전트 컨텍스트 조회',
   search_danbooru_tags: 'Danbooru 태그 사전 검색',
   validate_prompt_tags: '프롬프트 태그 사전 검증',
   create_project: '새 작업 만들기',

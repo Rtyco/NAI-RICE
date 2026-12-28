@@ -41,7 +41,8 @@ import {
   useAgentStore,
 } from '../agentStore';
 import { setAgentDrawerOpen, useLayout, workspaceModeOf } from '../layout';
-import { openMcpAgentSettings } from '../mcpStore';
+import { openMcpAgentSettings, useMcpStore } from '../mcpStore';
+import { useRisuStore } from '../risuStore';
 import { flushSaves, useStore } from '../store';
 import { patchSettings } from '../views/settings/patchSettings';
 import { AgentSuggestions } from './agent/AgentSuggestions';
@@ -61,6 +62,8 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   const view = useStore((state) => state.view);
   const detailEmotionId = useStore((state) => state.detailEmotionId);
   const workspaceMode = useLayout(workspaceModeOf);
+  const mcpTab = useMcpStore((state) => state.activeTab);
+  const risuCardName = useRisuStore((state) => state.summary?.fields.name);
   const widthClass = useLayout((state) => state.widthClass);
   const session = useAgentStore((state) => state.session);
   const sessions = useAgentStore((state) => state.sessions);
@@ -122,7 +125,11 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
   }, [draft, attachedMentions, attachedCard, library]);
 
   const contextLabel = useMemo(() => {
-    if (workspaceMode === 'mcp') return 'AI · MCP';
+    if (workspaceMode === 'mcp') {
+      if (mcpTab === 'risu') return risuCardName ? `Risu · ${risuCardName}` : 'Risu 카드';
+      if (mcpTab === 'agent') return '에이전트 설정';
+      return 'MCP 서버';
+    }
     if (view.kind === 'free') return '자유 생성';
     if (view.kind === 'project') {
       const project = library?.projects.find((item) => item.id === view.projectId);
@@ -139,7 +146,7 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
       if (item) return item.name;
     }
     return '현재 화면';
-  }, [workspaceMode, view, detailEmotionId, library]);
+  }, [workspaceMode, mcpTab, risuCardName, view, detailEmotionId, library]);
 
   useEffect(() => {
     if (!narrowOverlay) return;
@@ -546,13 +553,16 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
           >
             <span>{agent.model || '모델 미지정'}</span>
           </button>
-          <label className="ai-context-toggle" title="현재 화면 참고">
+          <label
+            className="ai-context-toggle"
+            title={`내장 에이전트에 현재 화면 정보 전달 · ${contextLabel}`}
+          >
             <input
               type="checkbox"
               checked={agent.includeContext}
               onChange={(event) => patchAgent({ includeContext: event.target.checked })}
             />
-            <span>{contextLabel}</span>
+            <span>화면: {contextLabel}</span>
           </label>
           <button
             type="button"

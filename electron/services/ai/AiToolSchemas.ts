@@ -48,6 +48,11 @@ export const getSceneResultsArgsSchema = z.object({
   includeThumbnails: z.boolean().default(false),
 });
 
+export const getAgentContextArgsSchema = z.object({
+  limit: z.number().int().min(1).max(50).default(20),
+  includeToolSummaries: z.boolean().default(false),
+});
+
 export const searchDanbooruTagsArgsSchema = z.object({
   queries: z.array(z.string().trim().min(1).max(120)).min(1).max(20),
   category: z.enum(['general', 'artist', 'copyright', 'character', 'meta', 'nai']).optional(),
@@ -388,6 +393,30 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         emotionName: { type: 'string' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
         includeThumbnails: { type: 'boolean', default: false },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'get_agent_context',
+    description:
+      '내장 AI 에이전트의 현재 대화 세션(제목, 연결 작업, 인용 항목, 최근 메시지)을 조회합니다. MCP 연결 · 권한에서 내장 에이전트 컨텍스트 읽기를 허용한 경우에만 동작합니다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 50,
+          default: 20,
+          description: '최근 메시지 최대 개수 (1~50)',
+        },
+        includeToolSummaries: {
+          type: 'boolean',
+          default: false,
+          description: 'true면 각 응답에서 실행한 도구 이름과 결과 요약을 함께 반환',
+        },
       },
       additionalProperties: false,
     },
@@ -985,6 +1014,7 @@ export function toolKind(name: string): McpActivityKind {
     name === 'list_library' ||
     name === 'get_queue_status' ||
     name === 'get_scene_results' ||
+    name === 'get_agent_context' ||
     name === 'get_open_risu_card' ||
     name === 'get_risu_card_guide' ||
     name === 'search_danbooru_tags' ||

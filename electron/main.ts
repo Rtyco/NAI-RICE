@@ -158,12 +158,14 @@ async function createServices(): Promise<AppServices> {
   const tagDictionary = new TagDictionaryService({
     searchDirs: [app.getAppPath(), path.join(app.getAppPath(), 'dist-renderer')],
   });
+  const agentRef: { current?: AiAgentService } = {};
   const aiTools = new AiTools({
     library,
     queue,
     requests,
     account,
     risu,
+    getAgentState: () => agentRef.current?.getState() ?? null,
     tagDictionary,
     onLibraryChanged: (change) => broadcast('mcp:library-changed', change),
     onGenerationAdded: (record) =>
@@ -188,6 +190,7 @@ async function createServices(): Promise<AppServices> {
     onDraft: (draft) => broadcast('agent:draft', draft),
     onStateChanged: (state) => broadcast('agent:state', state),
   });
+  agentRef.current = aiAgent;
   await aiAgent.initialize();
   const docker = new DockerService({
     appDir: app.getAppPath(),

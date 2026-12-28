@@ -569,10 +569,18 @@ export const mcpSettingsSchema = z.object({
     .boolean()
     .catch(DEFAULT_MCP_SETTINGS.allowGenerate)
     .default(DEFAULT_MCP_SETTINGS.allowGenerate),
+  allowImageTransfer: z
+    .boolean()
+    .catch(DEFAULT_MCP_SETTINGS.allowImageTransfer)
+    .default(DEFAULT_MCP_SETTINGS.allowImageTransfer),
   allowRisuCardRead: z
     .boolean()
     .catch(DEFAULT_MCP_SETTINGS.allowRisuCardRead)
     .default(DEFAULT_MCP_SETTINGS.allowRisuCardRead),
+  allowAgentContextRead: z
+    .boolean()
+    .catch(DEFAULT_MCP_SETTINGS.allowAgentContextRead)
+    .default(DEFAULT_MCP_SETTINGS.allowAgentContextRead),
   disabledTools: z
     .array(z.string().min(1))
     .catch(() => [...DEFAULT_MCP_SETTINGS.disabledTools])

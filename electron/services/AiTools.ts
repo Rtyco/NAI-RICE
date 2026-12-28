@@ -3,8 +3,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import type { z } from 'zod';
-import { RISU_CARD_TOOL_NAMES } from '../../src/core/ai/toolCatalog';
+import { AGENT_CONTEXT_TOOL_NAMES, RISU_CARD_TOOL_NAMES } from '../../src/core/ai/toolCatalog';
 import type {
+  AgentSessionState,
   McpActivityEntry,
   McpSettings,
   McpToolInfo,
@@ -89,6 +90,7 @@ import {
   createProjectArgsSchema,
   enqueueScenesArgsSchema,
   exportProjectArgsSchema,
+  getAgentContextArgsSchema,
   getProjectArgsSchema,
   getRisuCardGuideArgsSchema,
   getSceneResultsArgsSchema,
@@ -203,6 +205,7 @@ export type AiToolsDeps = {
   requests: AiToolsRequestsPort;
   account: { readonly latest: TokenStatus | undefined };
   risu?: AiToolsRisuPort;
+  getAgentState?: () => AgentSessionState | null;
   tagDictionary?: TagDictionaryService;
   onLibraryChanged?: (change: McpExternalLibraryChange) => void;
   onGenerationAdded?: (record: GenerationRecord) => void;
@@ -360,8 +363,9 @@ export class AiTools {
       allowWrite: mcp.allowWrite,
       allowGenerate: mcp.allowGenerate,
       allowExport: true,
-      allowImageTransfer: true,
+      allowImageTransfer: mcp.allowImageTransfer,
       allowRisuCardRead: mcp.allowRisuCardRead,
+      allowAgentContextRead: mcp.allowAgentContextRead,
       disabledTools: mcp.disabledTools,
       tagValidation: mcp.tagValidation,
       freeOnly: mcp.freeOnly,
@@ -489,6 +493,11 @@ export class AiTools {
           '열린 Risu 카드 접근이 꺼져 있습니다. MCP 연결 · 권한에서 허용한 뒤 다시 시도하십시오.',
         );
       }
+      if (AGENT_CONTEXT_TOOL_NAMES.has(name) && !policy.allowAgentContextRead) {
+        throw new Error(
+          '내장 에이전트 컨텍스트 읽기가 꺼져 있습니다. MCP 연결 · 권한에서 허용한 뒤 다시 시도하십시오.',
+        );
+      }
 
       // 비용 안전장치(freeOnly·pauseOnEnqueue·maxBatchCount)와 사전 태그 검증은 채널과 무관하게 항상 강제한다.
       const effectiveMcp: McpSettings = {
@@ -585,6 +594,8 @@ export class AiTools {
         return this.getQueueStatus();
       case 'get_scene_results':
         return this.getSceneResults(getSceneResultsArgsSchema.parse(rawArgs), policy);
+      case 'get_agent_context':
+        return this.getAgentContext(getAgentContextArgsSchema.parse(rawArgs));
       case 'search_danbooru_tags':
         return this.searchDanbooruTags(searchDanbooruTagsArgsSchema.parse(rawArgs));
       case 'validate_prompt_tags':
@@ -1009,12 +1020,65 @@ export class AiTools {
         ...(thumbnailsBlocked
           ? {
               thumbnailsSkipped:
-                '이미지 외부 전송 설정이 꺼져 있어 썸네일을 제외했습니다. AI 에이전트 설정에서 켤 수 있습니다.',
+                policy.source === 'mcp'
+                  ? '이미지 외부 전송이 꺼져 있어 썸네일을 제외했습니다. MCP 연결 · 권한에서 허용할 수 있습니다.'
+                  : '이미지 외부 전송 설정이 꺼져 있어 썸네일을 제외했습니다. AI 에이전트 설정에서 켤 수 있습니다.',
             }
           : {}),
       },
       images,
       summary: `작업 「${project.name}」 결과 ${results.length}개를 조회했습니다.`,
+    };
+  }
+
+  private getAgentContext(args: z.infer<typeof getAgentContextArgsSchema>) {
+    const state = this.deps.getAgentState?.();
+    if (!state) {
+      return {
+        data: {
+          available: false,
+          messages: [],
+          totalMessages: 0,
+        },
+        summary: '내장 에이전트 세션을 찾을 수 없습니다.',
+      };
+    }
+    const recent = state.messages.slice(-args.limit).map((message) => ({
+      role: message.role,
+      text: message.text.length > 4000 ? `${message.text.slice(0, 4000)}…` : message.text,
+      timestamp: message.timestamp,
+      ...(args.includeToolSummaries && message.steps?.length
+        ? {
+            tools: message.steps.map((step) => ({
+              tool: step.tool,
+              status: step.status,
+              summary: step.resultSummary ?? step.summary,
+            })),
+          }
+        : {}),
+    }));
+    const title = state.sessionTitle || '새 대화';
+    return {
+      data: {
+        available: true,
+        sessionId: state.sessionId,
+        sessionTitle: title,
+        projectId: state.projectId,
+        projectName: state.projectName,
+        running: state.running,
+        activeReferences: (state.activeReferences ?? []).map((ref) => ({
+          source: ref.source,
+          label: ref.label,
+          ...(ref.detail ? { detail: ref.detail } : {}),
+        })),
+        totalMessages: state.messages.length,
+        messages: recent,
+      },
+      ...(state.projectId ? { projectId: state.projectId } : {}),
+      ...(state.projectName ? { projectName: state.projectName } : {}),
+      summary: recent.length
+        ? `내장 에이전트 대화 「${title}」 최근 ${recent.length}건 조회`
+        : `내장 에이전트 대화 「${title}」 비어 있음`,
     };
   }
 
