@@ -267,6 +267,7 @@ export class DockerService {
         TS_AUTHKEY: nextAuthKey,
         NAI_RICE_AUTH_MODE: authMode,
         NAI_RICE_WEB_AGENT: input.webAgent ? '1' : '0',
+        NAI_RICE_GITHUB_CLIENT_ID: existingEnv.NAI_RICE_GITHUB_CLIENT_ID,
         NAI_RICE_TAILSCALE_USER: networkMode === 'tailscale' ? allowedUser : '',
         NAI_RICE_ALLOWED_USER: allowedUser,
         NAI_RICE_PROXY_PORT: proxyPort,

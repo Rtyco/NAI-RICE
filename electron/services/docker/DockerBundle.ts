@@ -31,6 +31,7 @@ export type EnvRecord = {
   TS_AUTHKEY: string;
   NAI_RICE_AUTH_MODE: DockerAuthMode;
   NAI_RICE_WEB_AGENT?: string;
+  NAI_RICE_GITHUB_CLIENT_ID?: string;
   NAI_RICE_TAILSCALE_USER: string;
   NAI_RICE_ALLOWED_USER: string;
   NAI_RICE_PROXY_PORT: number;
@@ -266,6 +267,10 @@ export function formatEnvFile(record: EnvRecord): string {
     ['NAI_RICE_AUTH_MODE', authMode],
     ['NAI_RICE_WEB_AGENT', record.NAI_RICE_WEB_AGENT === '1' ? '1' : '0'],
     [
+      'NAI_RICE_GITHUB_CLIENT_ID',
+      validateSingleLine('GitHub Client ID', record.NAI_RICE_GITHUB_CLIENT_ID ?? ''),
+    ],
+    [
       'NAI_RICE_TAILSCALE_USER',
       validateSingleLine('허용 Tailscale 계정', record.NAI_RICE_TAILSCALE_USER),
     ],
@@ -343,6 +348,7 @@ export function renderBundleComposeYml(networkMode: DockerNetworkMode = 'tailsca
       '      - NAI_RICE_RENDERER_DIR=/app/dist-renderer',
       '      - NAI_RICE_AUTH_MODE=${NAI_RICE_AUTH_MODE:-password}',
       '      - NAI_RICE_WEB_AGENT=${NAI_RICE_WEB_AGENT:-0}',
+      '      - NAI_RICE_GITHUB_CLIENT_ID=${NAI_RICE_GITHUB_CLIENT_ID:-}',
       '      - NAI_RICE_PROXY_USER_HEADER=${NAI_RICE_PROXY_USER_HEADER:-}',
       '      - NAI_RICE_ALLOWED_USER=${NAI_RICE_ALLOWED_USER:-}',
       '    volumes:',
@@ -398,6 +404,7 @@ export function renderBundleComposeYml(networkMode: DockerNetworkMode = 'tailsca
     '      - NAI_RICE_RENDERER_DIR=/app/dist-renderer',
     '      - NAI_RICE_AUTH_MODE=${NAI_RICE_AUTH_MODE:-tailscale}',
     '      - NAI_RICE_WEB_AGENT=${NAI_RICE_WEB_AGENT:-0}',
+    '      - NAI_RICE_GITHUB_CLIENT_ID=${NAI_RICE_GITHUB_CLIENT_ID:-}',
     '      - NAI_RICE_TAILSCALE_USER=${NAI_RICE_TAILSCALE_USER:-}',
     '    volumes:',
     '      - ${WORKSPACE_DIR:-./workspace}:/data/workspace',

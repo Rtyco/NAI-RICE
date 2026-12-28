@@ -110,7 +110,7 @@ export function registerAgentHandlers(
   const login = new CopilotLogin(aiVault);
   handle('agent:copilot-login', (action, id, owner) =>
     login.handle(
-      z.enum(['start', 'poll', 'cancel', 'allow-temporary']).parse(action),
+      z.enum(['start', 'start-persistent', 'poll', 'cancel', 'allow-temporary']).parse(action),
       z.string().uuid().parse(id),
       z.object({ sid: z.string(), tab: z.string() }).optional().parse(owner),
     ),

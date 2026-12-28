@@ -4,10 +4,19 @@ import path from 'node:path';
 import type { CopilotLoginAction, CopilotLoginState } from '../../../src/core/ai/types';
 import { createCopilotClient, type CopilotAccount } from './CopilotProvider';
 import type { AiKeyVault } from '../AiKeyVault';
+import type { DeviceGrant } from './CopilotOAuth';
 
 type Client = Awaited<ReturnType<typeof createCopilotClient>>;
 type Step = Awaited<ReturnType<Client['rpc']['account']['authenticate']['advance']>>;
 export type LoginOwner = { sid: string; tab: string };
+type PersistentLogin = {
+  id: string;
+  owner: LoginOwner;
+  controller: AbortController;
+  timer?: NodeJS.Timeout;
+  grant?: DeviceGrant;
+  polling?: boolean;
+};
 type Pending = {
   id: string;
   owner?: LoginOwner;
@@ -34,6 +43,7 @@ async function discard(dir: string) {
 
 export class CopilotLogin {
   private pending?: Pending;
+  private persistent?: PersistentLogin;
   private starting = false;
   constructor(
     private readonly vault: AiKeyVault,
@@ -46,7 +56,56 @@ export class CopilotLogin {
     id: string,
     owner?: LoginOwner,
   ): Promise<CopilotLoginState> {
-    if (action === 'start') return this.start(id, owner);
+    if (action === 'start' || action === 'start-persistent') {
+      if (this.starting || this.pending || this.persistent)
+        throw new Error('이미 GitHub 로그인을 진행 중입니다.');
+      if (action === 'start') return this.start(id, owner);
+      if (!owner || !this.vault.web || !this.vault.oauth)
+        throw new Error('서버의 GitHub OAuth App 설정을 확인하십시오.');
+      const flow: PersistentLogin = { id, owner, controller: new AbortController() };
+      this.persistent = flow;
+      try {
+        await this.vault.assertCopilotDisconnected();
+        flow.grant = await this.vault.oauth.begin(flow.controller.signal);
+        if (this.persistent !== flow) throw new Error(expired);
+        const { code, expiresAt } = flow.grant;
+        flow.timer = setTimeout(() => this.cancelPersistent(flow), expiresAt - Date.now());
+        flow.timer.unref();
+        return { kind: 'waiting', code, expiresAt };
+      } catch (error) {
+        this.cancelPersistent(flow);
+        throw error;
+      }
+    }
+    const flow = this.persistent;
+    if (flow && flow.id === id && flow.owner.sid === owner?.sid && flow.owner.tab === owner.tab) {
+      if (action === 'cancel') {
+        this.cancelPersistent(flow);
+        return { kind: 'cancelled' };
+      }
+      const { grant } = flow;
+      if (action !== 'poll' || !grant || !this.vault.oauth) throw new Error(expired);
+      if (Date.now() >= grant.expiresAt) {
+        this.cancelPersistent(flow);
+        throw new Error(expired);
+      }
+      const waiting = { kind: 'waiting', code: grant.code, expiresAt: grant.expiresAt } as const;
+      if (flow.polling) return waiting;
+      flow.polling = true;
+      try {
+        const account = await this.vault.oauth.poll(grant, flow.controller.signal);
+        if (this.persistent !== flow || Date.now() >= grant.expiresAt) throw new Error(expired);
+        if (!account) return waiting;
+        await this.vault.saveCopilotOAuth(account, flow.controller.signal);
+        this.cancelPersistent(flow);
+        return { kind: 'complete' };
+      } catch (error) {
+        this.cancelPersistent(flow);
+        throw error;
+      } finally {
+        flow.polling = false;
+      }
+    }
     const p = this.pending;
     if (!p || id !== p.id || owner?.sid !== p.owner?.sid || owner?.tab !== p.owner?.tab) {
       if (action === 'cancel') return { kind: 'cancelled' };
@@ -76,19 +135,26 @@ export class CopilotLogin {
     return p.state;
   }
 
+  private cancelPersistent(flow: PersistentLogin) {
+    if (this.persistent !== flow) return;
+    this.persistent = undefined;
+    clearTimeout(flow.timer);
+    flow.controller.abort();
+  }
+
   async stopIfOwnerInvalid(valid: (owner: string) => boolean) {
+    if (this.persistent && !valid(this.persistent.owner.sid))
+      this.cancelPersistent(this.persistent);
     if (this.pending?.owner && !valid(this.pending.owner.sid))
       await this.close(this.pending, false);
   }
 
   private async start(id: string, owner?: LoginOwner): Promise<CopilotLoginState> {
-    if (this.starting || this.pending) throw new Error('이미 GitHub 로그인을 진행 중입니다.');
     this.starting = true;
     let dir: string | undefined;
     let client: Client | undefined;
     try {
-      if (await this.vault.readProviderKey('copilot'))
-        throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
+      await this.vault.assertCopilotDisconnected();
       dir = await mkdtemp(this.vault.copilotPrefix);
       client = await this.create({ directory: dir, temporary: this.vault.web }, dir);
       await client.start();

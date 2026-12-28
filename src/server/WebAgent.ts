@@ -7,6 +7,7 @@ import { targetSchema } from './WebRisu';
 import { RISU_CARD_TOOL_NAMES } from '../core/ai/toolCatalog';
 import { AiAgentService } from '../../electron/services/AiAgent';
 import { AiKeyVault } from '../../electron/services/AiKeyVault';
+import { CopilotOAuth } from '../../electron/services/ai/CopilotOAuth';
 import { registerAgentHandlers, type AgentHandler } from '../../electron/services/ai/agentHandlers';
 import type { TokenCipher } from '../../electron/services/TokenVault';
 import type { AppSettings } from '../core/domain/types';
@@ -21,6 +22,7 @@ type Options = {
   notify: (sid?: string) => void;
   notifyDraft?: (sid: string) => void;
   fetchImpl?: typeof fetch;
+  githubClientId?: string;
 };
 
 const runActions = new Set([
@@ -45,7 +47,15 @@ export class WebAgent {
 
   constructor(private readonly options: Options) {
     const settings = () => this.frozen ?? options.settings();
-    const vault = new AiKeyVault(options.stateDir, options.cipher, () => settings().agent, true);
+    const vault = new AiKeyVault(
+      options.stateDir,
+      options.cipher,
+      () => settings().agent,
+      true,
+      options.githubClientId
+        ? new CopilotOAuth(options.githubClientId, options.fetchImpl)
+        : undefined,
+    );
     this.tools = new WebAgentTools({ ...options.tools, librarySync: options.librarySync });
     this.service = new AiAgentService({
       vault,

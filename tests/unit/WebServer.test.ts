@@ -405,6 +405,51 @@ describe('WebHttpServer security & RPC', () => {
     return { rpc, headers };
   }
 
+  it('restores encrypted GitHub login after server restart and forgets it on disconnect', async () => {
+    const agentFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          device_code: 'private-device',
+          user_code: 'TEST-CODE',
+          verification_uri: 'https://github.com/login/device',
+          expires_in: 900,
+          interval: 1,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ access_token: 'gho_test', refresh_token: 'ghr_test', expires_in: 3600 }),
+      )
+      .mockResolvedValueOnce(Response.json({ login: 'example' }));
+    const config = { webAgent: true, githubClientId: 'client', agentFetch };
+    const first = await bootTestServer(config);
+    const { rpc, headers } = await agentClient(first.baseUrl);
+    const base = { tab: 'first-tab-00000000', args: [] };
+    const id = crypto.randomUUID();
+    const device = await rpc('agent:copilot-login', { ...base, args: ['start-persistent', id] });
+    expect(device).toEqual({ kind: 'waiting', code: 'TEST-CODE', expiresAt: expect.any(Number) });
+    await new Promise((resolve) => setTimeout(resolve, 1050));
+    expect(await rpc('agent:copilot-login', { ...base, args: ['poll', id] })).toEqual({
+      kind: 'complete',
+    });
+    await first.server.stop();
+    const second = await bootTestServer(config, first.root);
+    const next = await agentClient(second.baseUrl, headers.Cookie);
+    const status = await next.rpc('agent:key-status', base);
+    expect(status.copilotAccount).toEqual({ login: 'example', temporary: false });
+    expect(JSON.stringify(status)).not.toMatch(/gho_test|ghr_test|private-device/);
+    const { instanceId, revision } = await next.rpc('library:load');
+    const { state } = await next.rpc('agent:state', base);
+    await next.rpc('agent:clear-key', {
+      ...base,
+      version: { instanceId, revision },
+      sessionId: state.sessionId,
+      args: ['copilot'],
+    });
+    expect((await next.rpc('agent:key-status', base)).stored.copilot).toBe(false);
+    expect(agentFetch).toHaveBeenCalledTimes(3);
+  });
+
   it('serves only the originating tab its live draft and finalizes once', async () => {
     const stream = new TransformStream<Uint8Array, Uint8Array>();
     const writer = stream.writable.getWriter();

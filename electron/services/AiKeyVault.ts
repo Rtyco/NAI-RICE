@@ -11,6 +11,7 @@ import type {
   VertexAuthMode,
 } from '../../src/core/ai/types';
 import { copilotPrefix, removeCopilotAccount } from './ai/CopilotLogin';
+import { type CopilotOAuth, parseOAuthRecord, type OAuthRecord } from './ai/CopilotOAuth';
 import { savedCopilotAccount, type CopilotAccount } from './ai/CopilotProvider';
 import { atomicWrite } from './fsUtils';
 
@@ -24,6 +25,7 @@ const AGENT_PROVIDERS: AgentProviderKind[] = [
 
 /** 암호화한 키와 토큰을 base64로 저장한다. */
 type AiVaultFile = {
+  copilotOAuth?: string;
   mcpToken?: string;
   compatibleKeys?: Record<string, string>;
   vertexKeys?: Partial<Record<VertexAuthMode, string>>;
@@ -47,6 +49,9 @@ function readVaultFile(text: string): AiVaultFile {
     }
   }
   return {
+    ...(typeof value.copilotOAuth === 'string' && value.copilotOAuth
+      ? { copilotOAuth: value.copilotOAuth }
+      : {}),
     ...(typeof value.mcpToken === 'string' && value.mcpToken ? { mcpToken: value.mcpToken } : {}),
     ...(value.vertexKeys && typeof value.vertexKeys === 'object'
       ? { vertexKeys: value.vertexKeys }
@@ -66,12 +71,14 @@ export class AiKeyVault {
   private readonly filePath: string;
   readonly copilotPrefix: string;
   private temporaryCopilot?: string;
+  private verifiedUntil = 0;
 
   constructor(
     userDataDirectory: string,
     private readonly cipher: TokenCipher,
     private readonly settings?: () => AgentSettings,
     readonly web = false,
+    readonly oauth?: CopilotOAuth,
   ) {
     this.filePath = path.join(userDataDirectory, 'ai-keys.vault');
     this.copilotPrefix = copilotPrefix(userDataDirectory, this.web);
@@ -250,6 +257,7 @@ export class AiKeyVault {
     const file = await this.load();
     if (!this.cipher.isEncryptionAvailable()) {
       if (
+        (provider === 'copilot' && file.copilotOAuth) ||
         file.providerKeys?.[provider] ||
         (provider === 'openai-compat' && file.compatibleKeys) ||
         (provider === 'vertex' && file.vertexKeys)
@@ -261,7 +269,54 @@ export class AiKeyVault {
       return this.compatibleKey(file, compatibleAddress(agent?.baseUrl ?? ''));
     if (provider === 'vertex')
       return this.vertexKey(file, agent?.vertexAuthMode ?? 'service-account');
+    if (provider === 'copilot' && this.web && file.copilotOAuth) return this.oauthToken();
     return this.singleKey(file, provider);
+  }
+
+  private async oauthToken() {
+    // GitHub rotates refresh tokens. Read and replace the pair under the same vault lock.
+    return withVaultLock(this.filePath, async () => {
+      const file = await this.load();
+      if (!file.copilotOAuth) return;
+      let saved = parseOAuthRecord(this.decrypt(file.copilotOAuth));
+      if (!this.oauth || saved.clientId !== this.oauth.clientId)
+        throw new Error('로그인에 사용한 GitHub OAuth App의 Client ID를 확인하십시오.');
+      if (saved.expiresAt && saved.expiresAt <= Date.now() + 60000 && saved.refreshToken) {
+        saved = await this.oauth.renew(saved);
+        file.copilotOAuth = this.cipher.encryptString(JSON.stringify(saved)).toString('base64');
+        await this.write(file);
+        this.verifiedUntil = 0;
+      }
+      if (saved.expiresAt && saved.expiresAt <= Date.now())
+        throw new Error('GitHub 인증이 만료되었습니다. 연결을 해제한 뒤 다시 로그인하십시오.');
+      if (this.verifiedUntil <= Date.now()) {
+        const login = await this.oauth.user(saved.token);
+        if (login !== saved.login)
+          throw new Error('GitHub 계정이 변경되었습니다. 연결을 해제한 뒤 다시 로그인하십시오.');
+        this.verifiedUntil = Date.now() + 300000;
+      }
+      return saved.token;
+    });
+  }
+
+  async assertCopilotDisconnected() {
+    const file = await this.load();
+    if (file.copilotOAuth || this.singleKey(file, 'copilot'))
+      throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
+  }
+
+  async saveCopilotOAuth(account: OAuthRecord, signal: AbortSignal) {
+    if (!this.web || !this.oauth || account.clientId !== this.oauth.clientId)
+      throw new Error('GitHub OAuth App 설정을 확인하십시오.');
+    this.requireCipher('GitHub 인증 정보');
+    await withVaultLock(this.filePath, async () => {
+      await this.assertCopilotDisconnected();
+      const file = await this.load();
+      signal.throwIfAborted();
+      file.copilotOAuth = this.cipher.encryptString(JSON.stringify(account)).toString('base64');
+      await this.write(file);
+      this.verifiedUntil = Date.now() + 300000;
+    });
   }
 
   private singleKey(file: AiVaultFile, provider: AgentProviderKind) {
@@ -275,8 +330,7 @@ export class AiKeyVault {
 
   async saveCopilotAccount(account: CopilotAccount) {
     return withVaultLock(this.filePath, async () => {
-      if (await this.readProviderKey('copilot'))
-        throw new Error('기존 Copilot 연결을 먼저 해제하십시오.');
+      await this.assertCopilotDisconnected();
       if (this.web) {
         this.temporaryCopilot = JSON.stringify(account);
         return;
@@ -292,8 +346,11 @@ export class AiKeyVault {
     return withVaultLock(this.filePath, async () => {
       if (provider === 'copilot' && !trimmed.startsWith('github_pat_'))
         throw new Error('Copilot Requests 권한을 가진 GitHub 개인용 세분화 토큰을 입력하십시오.');
-      if (provider === 'copilot' && savedCopilotAccount(await this.readProviderKey(provider)))
-        throw new Error('GitHub 연결을 먼저 해제하십시오.');
+      if (provider === 'copilot') {
+        const file = await this.load();
+        if (file.copilotOAuth || savedCopilotAccount(this.singleKey(file, provider)))
+          throw new Error('GitHub 연결을 먼저 해제하십시오.');
+      }
       return this.storeKey(provider, trimmed, agent);
     });
   }
@@ -331,6 +388,11 @@ export class AiKeyVault {
         }
         if (account) await removeCopilotAccount(account, this.copilotPrefix);
         this.temporaryCopilot = undefined;
+        if (file.copilotOAuth) {
+          delete file.copilotOAuth;
+          this.verifiedUntil = 0;
+          await this.write(file);
+        }
       }
       if (file.providerKeys && provider in file.providerKeys) {
         const next = { ...file.providerKeys };
@@ -404,6 +466,12 @@ export class AiKeyVault {
     for (const provider of AGENT_PROVIDERS) {
       if (provider !== 'openai-compat' && provider !== 'vertex')
         inspect(provider, () => {
+          if (provider === 'copilot' && this.web && file.copilotOAuth) {
+            const { login } = parseOAuthRecord(this.decrypt(file.copilotOAuth));
+            copilotAccount = { login, temporary: false };
+            previews.copilot = login;
+            return;
+          }
           const key = this.singleKey(file, provider);
           if (!key) return;
           const account = provider === 'copilot' ? savedCopilotAccount(key) : undefined;
@@ -420,6 +488,7 @@ export class AiKeyVault {
       vertexApiKeyPreview,
       vertexAccount,
       copilotAccount,
+      ...(this.web ? { copilotLoginPersistence: Boolean(this.oauth?.clientId) } : {}),
       secureStorageAvailable,
       ...(unreadable.size ? { unreadable: [...unreadable] } : {}),
     };

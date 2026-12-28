@@ -25,6 +25,8 @@ services:
       - NAI_RICE_WORKSPACE_DIR=/data/workspace
       - NAI_RICE_STATE_DIR=/data/state
       - NAI_RICE_RENDERER_DIR=/app/dist-renderer
+      - NAI_RICE_WEB_AGENT=${NAI_RICE_WEB_AGENT:-0}
+      - NAI_RICE_GITHUB_CLIENT_ID=${NAI_RICE_GITHUB_CLIENT_ID:-}
     volumes:
       - ${WORKSPACE_DIR:-./docker-data/workspace}:/data/workspace
       - ${STATE_DIR:-./docker-data/state}:/data/state

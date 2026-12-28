@@ -8,6 +8,7 @@ import {
   useAgentStore,
 } from '../../../agentStore';
 import { agentApi, appApi } from '../../../desktop';
+import { Toggle } from '../../../components/ui';
 import { errorMessage, toast, flushSaves } from '../../../store';
 
 type Login = { id: string; timer?: ReturnType<typeof setTimeout> };
@@ -26,6 +27,7 @@ export function CopilotConnection({ modelCacheKey }: { modelCacheKey: string }) 
   const [state, setState] = useState<CopilotLoginState | 'starting'>();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [remember, setRemember] = useState(false);
   const current = useRef<Login | undefined>(undefined);
   useEffect(
     () => () => {
@@ -39,7 +41,7 @@ export function CopilotConnection({ modelCacheKey }: { modelCacheKey: string }) 
 
   async function advance(login: Login, action: CopilotLoginAction) {
     try {
-      if (action === 'start' && !(await flushSaves()))
+      if ((action === 'start' || action === 'start-persistent') && !(await flushSaves()))
         throw new Error('설정을 저장한 뒤 다시 시도하십시오.');
       if (current.current !== login) return;
       const result = await agentApi().agentCopilotLogin(action, login.id);
@@ -89,7 +91,10 @@ export function CopilotConnection({ modelCacheKey }: { modelCacheKey: string }) 
     setError('');
     setState('starting');
     setInput('');
-    void advance(login, 'start');
+    void advance(
+      login,
+      remember && keyStatus.copilotLoginPersistence ? 'start-persistent' : 'start',
+    );
   }
 
   function openGitHub(code: string) {
@@ -110,6 +115,9 @@ export function CopilotConnection({ modelCacheKey }: { modelCacheKey: string }) 
           <code>{keyStatus.previews.copilot}</code>
         </div>
         {account?.temporary && <p className="hint">서버를 다시 시작하면 로그인이 해제됩니다.</p>}
+        {account && !account.temporary && keyStatus.copilotLoginPersistence !== undefined && (
+          <p className="hint">서버에 로그인 정보를 암호화하여 저장했습니다.</p>
+        )}
         <button
           type="button"
           className="danger-quiet"
@@ -124,6 +132,21 @@ export function CopilotConnection({ modelCacheKey }: { modelCacheKey: string }) 
     <div className="agent-key-box">
       {!state ? (
         <>
+          {keyStatus.copilotLoginPersistence ? (
+            <>
+              <Toggle label="서버에 로그인 정보 저장" checked={remember} onChange={setRemember} />
+              {remember && (
+                <p className="hint">
+                  서버에 암호화하여 저장합니다. 이 서버에 접속한 모든 기기에서 같은 계정을
+                  사용합니다.
+                </p>
+              )}
+            </>
+          ) : keyStatus.copilotLoginPersistence === false ? (
+            <p className="hint">
+              서버에 GitHub OAuth App의 Client ID가 설정되지 않아 임시 로그인만 가능합니다.
+            </p>
+          ) : null}
           <button
             type="button"
             className="accent"

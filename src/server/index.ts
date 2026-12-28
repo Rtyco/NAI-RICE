@@ -61,6 +61,7 @@ export type ServerBootOptions = {
   allowedUser?: string;
   version?: string;
   webAgent?: boolean;
+  githubClientId?: string;
   agentFetch?: typeof fetch;
 };
 
@@ -173,6 +174,7 @@ export async function createWebServer(options: ServerBootOptions) {
           onGenerationAdded: (record) => broadcast('generation:added', toGenerationSummary(record)),
         },
         fetchImpl: options.agentFetch,
+        githubClientId: options.githubClientId,
         notifyDraft: (sid) => serverRef.current?.broadcast('agent:draft', {}, sid),
         notify: (sid) => serverRef.current?.broadcast('agent:changed', {}, sid),
       })
@@ -258,6 +260,7 @@ async function main(): Promise<void> {
     trustProxy: process.env.NAI_RICE_TRUST_PROXY !== '0',
     authMode,
     webAgent: process.env.NAI_RICE_WEB_AGENT === '1',
+    githubClientId: process.env.NAI_RICE_GITHUB_CLIENT_ID?.trim(),
     allowedTailscaleUser: process.env.NAI_RICE_TAILSCALE_USER || undefined,
     proxyUserHeader: process.env.NAI_RICE_PROXY_USER_HEADER || undefined,
     allowedUser:

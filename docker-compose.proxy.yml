@@ -30,6 +30,7 @@ services:
       # Authelia/Cloudflare Access/Basic Auth 등 프록시가 인증 헤더를 주입할 때만 proxy로 바꾸십시오.
       - NAI_RICE_AUTH_MODE=${NAI_RICE_AUTH_MODE:-password}
       - NAI_RICE_WEB_AGENT=${NAI_RICE_WEB_AGENT:-0}
+      - NAI_RICE_GITHUB_CLIENT_ID=${NAI_RICE_GITHUB_CLIENT_ID:-}
       - NAI_RICE_PROXY_USER_HEADER=${NAI_RICE_PROXY_USER_HEADER:-}
       - NAI_RICE_ALLOWED_USER=${NAI_RICE_ALLOWED_USER:-}
     volumes:

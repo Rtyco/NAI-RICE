@@ -278,7 +278,8 @@ export const AGENT_MODEL_CATALOG: Record<string, AgentModelOption[]> = {
   ],
 };
 
-export type CopilotLoginAction = 'start' | 'poll' | 'cancel' | 'allow-temporary';
+export type CopilotLoginAction =
+  'start' | 'start-persistent' | 'poll' | 'cancel' | 'allow-temporary';
 export type CopilotLoginState =
   | { kind: 'waiting'; code: string; expiresAt: number }
   | { kind: 'consent' }
@@ -291,6 +292,7 @@ export type AgentKeyStatus = {
   unboundKeyPreview?: string;
   vertexApiKeyPreview?: string;
   copilotAccount?: { login: string; temporary: boolean };
+  copilotLoginPersistence?: boolean;
   stored: Record<AgentProviderKind, boolean>;
   previews: Record<AgentProviderKind, string>;
   vertexAccount?: {
