@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { appIcons } from './scripts/appIcons';
 
 const DEV_SERVER = '127.0.0.1:5173';
 
@@ -20,7 +21,7 @@ function devServerCsp(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), devServerCsp()],
+  plugins: [react(), devServerCsp(), appIcons()],
   root: '.',
   base: './',
   server: {

@@ -4,6 +4,7 @@ node_modules
 dist-electron
 dist-renderer
 dist-server
+public/app-icons
 release
 release-*
 coverage

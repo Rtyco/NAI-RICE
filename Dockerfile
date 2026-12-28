@@ -7,6 +7,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY tsconfig.json index.html vite.renderer.config.ts vite.server.config.ts ./
+COPY build/icon.png ./build/icon.png
+COPY scripts/appIcons.ts ./scripts/appIcons.ts
 COPY public ./public
 COPY src ./src
 COPY electron ./electron
