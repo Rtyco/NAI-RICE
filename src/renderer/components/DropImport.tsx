@@ -81,24 +81,35 @@ export function DropZone() {
   const depth = useRef(0);
   useEffect(() => {
     const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes('Files'));
+    const inDedicatedOverlay = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest('.ai-agent-drawer'));
+    const reset = () => {
+      depth.current = 0;
+      setActive(false);
+    };
     const onEnter = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       depth.current += 1;
-      setActive(true);
+      setActive(!inDedicatedOverlay(event.target));
     };
     const onLeave = (event: DragEvent) => {
       if (!hasFiles(event)) return;
+      if (event.relatedTarget === null) {
+        reset();
+        return;
+      }
       depth.current = Math.max(0, depth.current - 1);
       if (!depth.current) setActive(false);
     };
     const onOver = (event: DragEvent) => {
-      if (hasFiles(event)) event.preventDefault();
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      setActive(!inDedicatedOverlay(event.target));
     };
     const onDrop = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
-      depth.current = 0;
-      setActive(false);
+      reset();
       const files = [...(event.dataTransfer?.files ?? [])];
       void (async () => {
         for (const file of files)
@@ -118,12 +129,19 @@ export function DropZone() {
           await run('붙여 넣은 이미지를 읽는 중', () => importDroppedFile(file));
       })();
     };
+    // 내부 드롭 영역(Risu 카드·AI 서랍 등)이 stopPropagation()을 불러도 오버레이는 반드시 닫는다.
+    window.addEventListener('drop', reset, true);
+    window.addEventListener('dragend', reset);
+    window.addEventListener('blur', reset);
     window.addEventListener('paste', onPaste);
     window.addEventListener('dragenter', onEnter);
     window.addEventListener('dragleave', onLeave);
     window.addEventListener('dragover', onOver);
     window.addEventListener('drop', onDrop);
     return () => {
+      window.removeEventListener('drop', reset, true);
+      window.removeEventListener('dragend', reset);
+      window.removeEventListener('blur', reset);
       window.removeEventListener('dragenter', onEnter);
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('dragover', onOver);
@@ -131,6 +149,27 @@ export function DropZone() {
       window.removeEventListener('paste', onPaste);
     };
   }, []);
+
+  // OS 파일 드래그 중에는 일반 pointer 이벤트가 오지 않으므로, 드래그가 끝난 뒤 잔류가 남는 즉시 정리한다.
+  useEffect(() => {
+    if (!active) return;
+    const clear = () => {
+      depth.current = 0;
+      setActive(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') clear();
+    };
+    window.addEventListener('pointermove', clear);
+    window.addEventListener('pointerdown', clear);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointermove', clear);
+      window.removeEventListener('pointerdown', clear);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [active]);
+
   if (!active) return null;
   return (
     <div className="drop-overlay">

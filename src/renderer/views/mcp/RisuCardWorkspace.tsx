@@ -111,6 +111,21 @@ export function RisuCardWorkspace() {
     if (summary?.portraitAssetId) void ensureRisuThumb(summary.portraitAssetId);
   }, [summary?.portraitAssetId]);
 
+  useEffect(() => {
+    if (!dragOver) return;
+    const clear = () => setDragOver(false);
+    window.addEventListener('drop', clear, true);
+    window.addEventListener('dragend', clear);
+    window.addEventListener('blur', clear);
+    window.addEventListener('pointermove', clear);
+    return () => {
+      window.removeEventListener('drop', clear, true);
+      window.removeEventListener('dragend', clear);
+      window.removeEventListener('blur', clear);
+      window.removeEventListener('pointermove', clear);
+    };
+  }, [dragOver]);
+
   const onDragOver = (event: DragEvent<HTMLElement>) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();

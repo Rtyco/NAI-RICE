@@ -156,6 +156,21 @@ export function AiAgentDrawer({ open = true }: { open?: boolean }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [narrowOverlay, openPopover]);
 
+  useEffect(() => {
+    if (!dragOver) return;
+    const clear = () => setDragOver(false);
+    window.addEventListener('drop', clear, true);
+    window.addEventListener('dragend', clear);
+    window.addEventListener('blur', clear);
+    window.addEventListener('pointermove', clear);
+    return () => {
+      window.removeEventListener('drop', clear, true);
+      window.removeEventListener('dragend', clear);
+      window.removeEventListener('blur', clear);
+      window.removeEventListener('pointermove', clear);
+    };
+  }, [dragOver]);
+
   if (!agent) return null;
 
   const endpoint = validateAgentEndpointUrl(agent.provider, agent.baseUrl);
